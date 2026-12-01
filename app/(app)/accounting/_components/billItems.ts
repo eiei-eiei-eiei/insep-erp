@@ -18,6 +18,7 @@ import {
   entryCalc,
   itemDiscBahtFromPct,
   effectiveVatMode,
+  itemsAsEntered,
   priceFromInput,
   reinterpretPrice,
   unitPriceOf,
@@ -53,9 +54,13 @@ export function makeItemHandlers(
 ) {
   const setItem = (i: number, patch: Partial<BillItem>) =>
     setItems((prev) => prev.map((it, idx) => (idx === i ? { ...it, ...patch } : it)));
-  /** ส่วนลดบาทของแถว คิดจากฐานตามโหมด (โหมด in = บาทรวม VAT) */
+  /**
+   * ส่วนลดบาทของแถว คิดจาก **ราคาที่เห็นในช่อง** (โหมด in = บาทรวม VAT)
+   * D188 — เดิมใช้ `mode` (โหมดที่มีผล) ⇒ เลือก "รวม VAT" แต่ไม่ติ๊ก VAT แล้วส่วนลด % คิดจาก
+   * ราคาที่ถอด VAT แล้ว (ไม่ใช่เลขบนจอ) · ราคาที่ป้อนเข้าสูตรเท่ากับเลขบนจอเสมอแล้ว (itemsAsEntered)
+   */
   const discOf = (it: Pick<BillItem, "exVat" | "inVat">, qty: number, pct: number) =>
-    itemDiscBahtFromPct(qty, unitPriceOf(mode, it.exVat, it.inVat), pct);
+    itemDiscBahtFromPct(qty, unitPriceOf(inputMode, it.exVat, it.inVat), pct);
   return {
     setItem,
     /** ตัวเลขในช่องราคา (ตามโหมดที่ผู้ใช้เลือก) */
@@ -70,7 +75,7 @@ export function makeItemHandlers(
     onDiscPct: (i: number, v: number) => setItem(i, { discPct: v, discBaht: discOf(items[i], qn(items[i].quantity), v) }),
     onDiscBaht: (i: number, v: number) => {
       const it = items[i];
-      const gross = qn(it.quantity) * unitPriceOf(mode, it.exVat, it.inVat);
+      const gross = qn(it.quantity) * unitPriceOf(inputMode, it.exVat, it.inVat);
       setItem(i, { discBaht: v, discPct: gross > 0 ? round2((v / gross) * 100) : 0 });
     },
     removeItem: (i: number) => setItems((p) => p.filter((_, idx) => idx !== i)),
@@ -124,9 +129,15 @@ export function useBillAmounts(input: {
   const customBase = whtBaseInput === "" ? null : whtBaseInput;
   const calcBase = ignoreWhtBase ? null : customBase;
 
+  /**
+   * D188 — รายการที่ "ป้อนเข้าสูตร" = เลขที่ผู้ใช้เห็นในช่อง (รวม VAT แต่ไม่ติ๊ก VAT = ราคาที่พิมพ์)
+   * 🚨 ทั้งยอดบิล (entryCalc) และรายการที่บันทึก (buildItemInputs) ต้องใช้ชุดนี้ชุดเดียว
+   *    ไม่งั้นยอดบิลกับ ex_vat ของรายการในบิลใบเดียวกันจะไม่ตรงกัน
+   */
+  const calcItems = useMemo(() => itemsAsEntered(items, vatMode, hasVat), [items, vatMode, hasVat]);
   const calc = useMemo(
-    () => entryCalc({ items: items.map((it) => ({ quantity: qn(it.quantity), exVat: it.exVat, inVat: it.inVat, discBaht: it.discBaht })), discount, hasVat, hasWht, whtRate, vatMode, whtBase: calcBase }),
-    [items, discount, hasVat, hasWht, whtRate, vatMode, calcBase],
+    () => entryCalc({ items: calcItems.map((it) => ({ quantity: qn(it.quantity), exVat: it.exVat, inVat: it.inVat, discBaht: it.discBaht })), discount, hasVat, hasWht, whtRate, vatMode, whtBase: calcBase }),
+    [calcItems, discount, hasVat, hasWht, whtRate, vatMode, calcBase],
   );
 
   const effAfterDisc = manualAmt ? ovAfterDisc : calc.amountAfterDiscount;
@@ -141,6 +152,8 @@ export function useBillAmounts(input: {
 
   return {
     calc,
+    /** D188 — ส่งเข้า buildItemInputs เสมอ (ห้ามส่ง items ดิบ) */
+    calcItems,
     manualAmt, setManualAmt,
     ovAfterDisc, setOvAfterDisc,
     ovVat, setOvVat,

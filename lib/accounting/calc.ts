@@ -128,6 +128,26 @@ export function effectiveVatMode(mode: VatMode | undefined, hasVat: boolean): Va
 }
 
 /**
+ * D188 — ราคาที่ "ป้อนเข้าสูตร" ต้องเป็นเลขที่ผู้ใช้เห็นในช่องเสมอ
+ *
+ * 🪤 บั๊กที่แก้: โหมด "รวม VAT" เก็บเลขที่พิมพ์ไว้ที่ `inVat` แล้วเติม `exVat = inVat ÷ 1.07` ให้
+ *    พอ **ไม่ติ๊ก VAT** โหมดที่มีผลตกกลับ "ex" ⇒ สูตรอ่าน `exVat` ที่ถอด VAT ไปแล้ว แต่ไม่มี VAT
+ *    บวกกลับ ⇒ พิมพ์ 100 ได้บิล 93.46 เงินหายเงียบ ๆ 6.54% (D113 เหลือช่องเดียว `exVat` เลยมองไม่เห็นบนจอ)
+ *    ยิ่ง D114 จำโหมดไว้หลังบันทึก บิลถัดไปที่ไม่มี VAT ก็โดนต่อ
+ * ★ เจตนาเดิม (D98 ข้อ 5 · connector `lib/connector/bill.ts`): ไม่มี VAT = ยอดคือ "ราคาที่พิมพ์ × จำนวน"
+ *    ⇒ แปลงเหมือนผู้ใช้พิมพ์เลขเดียวกันในโหมด "ไม่รวม VAT" (priceFromInput("ex", …)) ทุกตัวอักษร
+ * 🚨 ไม่แตะ entryCalc (golden A3/A21 เดิมไม่ขยับ) — แก้ที่ของที่ส่งเข้าสูตร ทั้งยอดบิลและรายการที่บันทึก
+ */
+export function itemsAsEntered<T extends { exVat: number; inVat?: number }>(
+  items: readonly T[],
+  mode: VatMode | undefined,
+  hasVat: boolean,
+): T[] {
+  if (mode !== "in" || hasVat) return [...items];
+  return items.map((it) => ({ ...it, ...priceFromInput("ex", num(it.inVat)) }));
+}
+
+/**
  * ราคา/หน่วย ที่เป็นฐานของ "ยอดรวมบรรทัด" และ "ส่วนลด %" ตามโหมด
  * ⇒ itemTotal() / itemDiscBahtFromPct() ใช้ตัวเดิมได้ทั้งสองโหมด (A4 ไม่ถูกแตะ)
  * 🪤 โหมด "in" ผลของ itemTotal คือยอด **รวม VAT** ของบรรทัดนั้น ไม่ใช่ฐานภาษี

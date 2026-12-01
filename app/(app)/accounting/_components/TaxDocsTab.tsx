@@ -150,9 +150,10 @@ export function TaxDocsTab({
       const mark = await markReportRunAction("phor_por_30", period, realEntity);
       if (w) { w.document.write(taxReportHtml(period, b.entity, b.taxReport)); w.document.close(); }
       setMsg(mark.ok
-        ? { ok: true, text: w
-            ? "สร้าง ภพ.30 แล้ว (บันทึกยอดยกไป — สร้างซ้ำเดือนเดิมจะทับของเดิม ไม่ซ้ำ)"
-            : "บันทึกยอด ภพ.30 แล้ว แต่เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาต popup แล้วกดสร้างใหม่เพื่อพิมพ์" }
+        // สำเร็จบางส่วน (บันทึกแล้วแต่ไม่ได้หน้าพิมพ์) = เหลือง ไม่ใช่เขียว (D79) · เทสเบราว์เซอร์ 2026-12-01
+        ? w
+          ? { ok: true, text: "สร้าง ภพ.30 แล้ว (บันทึกยอดยกไป — สร้างซ้ำเดือนเดิมจะทับของเดิม ไม่ซ้ำ)" }
+          : { ok: false, warn: true, text: "บันทึกยอด ภพ.30 แล้ว แต่เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาต popup แล้วกดสร้างใหม่เพื่อพิมพ์" }
         : { ok: false, warn: true, text: `บันทึกยอด ภพ.30 แล้ว แต่ติ๊กเช็กลิสต์ไม่สำเร็จ — ${mark.error ?? ""} (ปุ่มบันทึกจ่ายจะยังกดไม่ได้จนกว่าจะติ๊กผ่าน)` });
       reload();
       setPayReload((n) => n + 1);
@@ -167,9 +168,9 @@ export function TaxDocsTab({
       const mark = await markReportRunAction("pnd_3_53", period, realEntity);
       if (w) { w.document.write(whtReportHtml(period, b.entity, b.whtReport)); w.document.close(); }
       setMsg(mark.ok
-        ? { ok: true, text: w
-            ? "สร้าง ภงด.3/53 แล้ว — พิมพ์/บันทึก PDF จากแท็บใหม่"
-            : "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาต popup แล้วลองใหม่" }
+        ? w
+          ? { ok: true, text: "สร้าง ภงด.3/53 แล้ว — พิมพ์/บันทึก PDF จากแท็บใหม่" }
+          : { ok: false, warn: true, text: "ติ๊กเช็กลิสต์ ภงด.3/53 แล้ว แต่เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาต popup แล้วกดสร้างใหม่เพื่อพิมพ์" }
         : { ok: false, warn: true, text: `ออกรายงาน ภงด.3/53 แล้ว แต่ติ๊กเช็กลิสต์ไม่สำเร็จ — ${mark.error ?? ""} (ปุ่มบันทึกจ่ายจะยังกดไม่ได้จนกว่าจะติ๊กผ่าน)` });
       // 🪤 ห้ามติ๊กเช็กลิสต์เองฝั่ง client — เคยเขียน setRuns() ตรง ๆ แล้วเช็กลิสต์ขึ้นว่า
       //    "สร้างแล้ว" ทั้งที่ DB ปฏิเสธการเขียน (RLS) = หน้าจอโกหกโดยไม่มีอะไรฟ้อง

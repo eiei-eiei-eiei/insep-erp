@@ -10,7 +10,6 @@ import {
   inVatFromExVat,
   reverseWht,
   splitInstallments,
-  unitPriceOf,
   lineTotalHeader,
   unitPriceHeader,
   itemsHintText,
@@ -293,7 +292,7 @@ export function EntryTab({ boot, entityId, ambiguous }: { boot: Bootstrap; entit
   function doSave() {
     const err = validate();
     if (err) { setMsg({ ok: false, text: err.text }); flagError(err.field); return; }
-    const itemInputs = buildItemInputs(items, effVatMode, calc.baseAmount);
+    const itemInputs = buildItemInputs(amt.calcItems, effVatMode, calc.baseAmount); // D188 — ชุดเดียวกับที่คิดยอดบิล
 
     if (isInst && !isAdvance) {
       // D179 — งวดคิดหัก ณ ที่จ่ายจากยอดเต็มของแต่ละงวด (splitInstallments) ไม่รู้จักยอดที่กรอกเอง
@@ -488,7 +487,7 @@ export function EntryTab({ boot, entityId, ambiguous }: { boot: Bootstrap; entit
                   <td><NumBox value={priceOf(it)} blankZero onChange={(v) => onPrice(i, v === "" ? 0 : v)} /></td>
                   <td><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></td>
                   <td><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></td>
-                  <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), unitPriceOf(effVatMode, it.exVat, it.inVat), it.discBaht))}</td>
+                  <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), priceOf(it), it.discBaht))}</td>
                   <td><button type="button" onClick={() => removeItem(i)} title="ลบรายการนี้" className="text-crit hover:text-crit">✕</button></td>
                 </tr>
               ))}
@@ -519,7 +518,7 @@ export function EntryTab({ boot, entityId, ambiguous }: { boot: Bootstrap; entit
                 <label className="block"><span className="mb-0.5 block text-faint">ลด %</span><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></label>
                 <label className="block"><span className="mb-0.5 block text-faint">ลด บาท</span><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></label>
               </div>
-              <div className="mt-2 text-right text-sm font-medium text-muted">{lineTotalHeader(effVatMode)} ฿{fmt(itemTotal(qn(it.quantity), unitPriceOf(effVatMode, it.exVat, it.inVat), it.discBaht))}</div>
+              <div className="mt-2 text-right text-sm font-medium text-muted">{lineTotalHeader(effVatMode)} ฿{fmt(itemTotal(qn(it.quantity), priceOf(it), it.discBaht))}</div>
             </div>
           ))}
         </div>

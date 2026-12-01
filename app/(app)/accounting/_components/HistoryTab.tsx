@@ -143,7 +143,8 @@ export function HistoryTab({ boot, period, entityId, active }: { boot: Bootstrap
         {rangeErr && <p className="mt-1 text-sm text-warn">{rangeErr}</p>}
       </Card>
 
-      <Card title={`ผลลัพธ์ (${shown.length})`}>
+      {/* ช่วงเวลาผิด = ไม่มีผลลัพธ์ · เดิมหัวการ์ดยังโชว์จำนวนของช่วงก่อนหน้าค้างไว้ (เทสเบราว์เซอร์ 2026-12-01) */}
+      <Card title={rangeErr ? "ผลลัพธ์" : `ผลลัพธ์ (${shown.length})`}>
         <LoadError err={err} onRetry={reload} what="ประวัติราคา" />
         {refreshing && <p className="mb-2 text-xs text-brand">กำลังโหลดข้อมูลล่าสุด…</p>}
         {capNote && <p className="mb-2 text-xs text-warn">{capNote}</p>}

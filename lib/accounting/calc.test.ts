@@ -8,6 +8,7 @@ import {
   itemTotal,
   exVatFromInVat,
   priceFromInput,
+  itemsAsEntered,
   reinterpretPrice,
   unitPriceHeader,
   inVatFromExVat,
@@ -558,5 +559,54 @@ describe("A24 — ไม่กรองบัญชี · บิลซื้อ�
       expect(t).not.toContain("จะรวมเป็นต้นทุน");
       expect(t).toContain("แก้ราคาเป็นยอดที่จ่ายจริงรวม VAT");
     }
+  });
+});
+
+describe("D188 — รวม VAT แต่ไม่ติ๊ก VAT: ราคาที่ป้อนเข้าสูตร = เลขที่พิมพ์", () => {
+  const typed = [
+    { quantity: 1, discBaht: 0, ...priceFromInput("in", 100) },
+    { quantity: 1, discBaht: 0, ...priceFromInput("in", 50) },
+  ];
+
+  it("🚩 บั๊กที่เจอในเบราว์เซอร์: พิมพ์ 100 + 50 ไม่มี VAT ต้องได้บิล 150.00 ไม่ใช่ 140.19", () => {
+    const items = itemsAsEntered(typed, "in", false);
+    const c = entryCalc({ items, discount: 0, hasVat: false, hasWht: false, whtRate: 0, vatMode: "in" });
+    expect(c.amountAfterDiscount).toBe(150);
+    expect(c.vatAmount).toBe(0);
+    expect(c.netAmount).toBe(150);
+    // ก่อนแก้: ส่ง items ดิบเข้าไป = ได้ 140.19 (ล็อกไว้ว่าเทสนี้แดงด้วยเหตุผลที่ถูก)
+    expect(entryCalc({ items: typed, discount: 0, hasVat: false, hasWht: false, whtRate: 0, vatMode: "in" }).netAmount).toBe(140.19);
+  });
+
+  it("ได้เท่ากับพิมพ์เลขเดียวกันในโหมด ไม่รวม VAT ทุกตัวอักษร (ยอด + รายการที่บันทึก)", () => {
+    for (const v of [0, 0.01, 9.99, 70.09, 75, 100, 1234.56]) {
+      const asIn = itemsAsEntered([{ quantity: 3, discBaht: 1, ...priceFromInput("in", v) }], "in", false);
+      const asEx = [{ quantity: 3, discBaht: 1, ...priceFromInput("ex", v) }];
+      expect(asIn).toEqual(asEx);
+      const base = { discount: 2, hasVat: false, hasWht: true, whtRate: 3 };
+      expect(entryCalc({ ...base, items: asIn, vatMode: "in" })).toEqual(entryCalc({ ...base, items: asEx, vatMode: "ex" }));
+    }
+  });
+
+  it("ติ๊ก VAT หรือโหมด ไม่รวม VAT = ไม่แตะเลย (golden เดิมไม่ขยับ)", () => {
+    expect(itemsAsEntered(typed, "in", true)).toEqual(typed);
+    const ex = [{ quantity: 2, discBaht: 0, exVat: 70.09, inVat: 75 }];
+    expect(itemsAsEntered(ex, "ex", false)).toEqual(ex);
+    expect(itemsAsEntered(ex, undefined, true)).toEqual(ex);
+  });
+
+  it("🚨 ฟอร์มบันทึก/แก้บิล ส่งชุดเดียวกับที่คิดยอดลง buildItemInputs (อ่านซอร์ส)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const code = (f: string) => readFileSync(f, "utf8").split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n");
+    for (const f of ["app/(app)/accounting/_components/EntryTab.tsx", "app/(app)/accounting/_components/BillsTab.tsx"]) {
+      const s = code(f);
+      expect(s).toContain("buildItemInputs(amt.calcItems,");
+      expect(s).not.toMatch(/buildItemInputs\(items,/);
+      expect(s).not.toMatch(/unitPriceOf\(effVatMode/);
+    }
+    const hook = code("app/(app)/accounting/_components/billItems.ts");
+    expect(hook).toMatch(/entryCalc\(\{ items: calcItems\.map/);
+    // ส่วนลด % ของแถวคิดจากเลขบนจอ (โหมดที่ผู้ใช้เลือก) ไม่ใช่โหมดที่มีผล
+    expect(hook).toMatch(/itemDiscBahtFromPct\(qty, unitPriceOf\(inputMode,/);
   });
 });

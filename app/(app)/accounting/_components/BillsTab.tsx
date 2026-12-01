@@ -4,7 +4,7 @@ import { useConfirm, SuggestInput } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { searchBillsAction, getBillDetailAction, voidTransactionAction, updateTransactionAction, getItemHistoryAction } from "../actions";
-import { entryCalc, itemTotal, detectVatMode, unitPriceOf, unitPriceHeader, lineTotalHeader, itemsHintText, missingInvoiceWarn } from "@/lib/accounting/calc";
+import { entryCalc, itemTotal, detectVatMode, unitPriceHeader, lineTotalHeader, itemsHintText, missingInvoiceWarn } from "@/lib/accounting/calc";
 import { taxDateOnNoChange, taxDateOnTxDateChange } from "@/lib/accounting/entryForm";
 import { qn, emptyItem, makeItemHandlers, buildItemInputs, useBillAmounts, hasContent, type BillItem } from "./billItems";
 import { WhtBaseField } from "./WhtBaseField";
@@ -365,7 +365,7 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
     if (!category) { setMsg({ ok: false, text: "เลือกหมวดหมู่" }); return; }
     if (moveErr) { setMsg({ ok: false, text: moveErr }); return; }
     if (items.every((it) => !hasContent(it, effVatMode))) { setMsg({ ok: false, text: "ต้องมีรายการอย่างน้อย 1 รายการ" }); return; }
-    const itemInputs = buildItemInputs(items, effVatMode, calc.baseAmount);
+    const itemInputs = buildItemInputs(amt.calcItems, effVatMode, calc.baseAmount); // D188 — ชุดเดียวกับที่คิดยอดบิล
     run(() => updateTransactionAction(txId, {
       transaction_date: txDate, type, account_name: accountName, category, contact_name: contactName, contact_id: resolvedContactId, description,
       base_amount: calc.baseAmount, discount, amount_after_discount: effAfterDisc, vat_amount: effVat,
@@ -444,7 +444,7 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
                       <td><NumBox value={priceOf(it)} blankZero onChange={(v) => onPrice(i, v === "" ? 0 : v)} /></td>
                       <td><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></td>
                       <td><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></td>
-                      <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), unitPriceOf(effVatMode, it.exVat, it.inVat), it.discBaht))}</td>
+                      <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), priceOf(it), it.discBaht))}</td>
                       <td><button type="button" onClick={() => removeItem(i)} title="ลบรายการนี้" className="text-crit hover:text-crit">✕</button></td>
                     </tr>
                   ))}

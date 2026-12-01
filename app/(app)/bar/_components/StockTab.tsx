@@ -461,7 +461,7 @@ function ItemsEditor({
                   </td>
                   <td>
                     <div className="ml-auto w-24">
-                      <NumBox value={r.packSize} onChange={(v) => set(idx, { packSize: v })} blankZero placeholder="700" />
+                      <NumBox value={r.packSize} onChange={(v) => set(idx, { packSize: v })} blankZero placeholder="เช่น 700" />
                     </div>
                   </td>
                   <td>
@@ -469,7 +469,7 @@ function ItemsEditor({
                       <TextInput
                         value={r.packLabel}
                         onChange={(e) => set(idx, { packLabel: e.target.value })}
-                        placeholder="ขวด (700 ml)"
+                        placeholder="เช่น ขวด (700 ml)"
                       />
                     </div>
                   </td>
@@ -925,7 +925,7 @@ function NewItemsModal({
                   </td>
                   <td>
                     <div className="ml-auto w-24">
-                      <NumBox value={r.packSize} onChange={(v) => set(idx, { packSize: v })} blankZero placeholder="700" />
+                      <NumBox value={r.packSize} onChange={(v) => set(idx, { packSize: v })} blankZero placeholder="เช่น 700" />
                     </div>
                   </td>
                   <td>
@@ -933,7 +933,7 @@ function NewItemsModal({
                       <TextInput
                         value={r.packLabel}
                         onChange={(e) => set(idx, { packLabel: e.target.value })}
-                        placeholder="ขวด (700 ml)"
+                        placeholder="เช่น ขวด (700 ml)"
                       />
                     </div>
                   </td>
