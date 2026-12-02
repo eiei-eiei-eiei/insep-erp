@@ -32,9 +32,9 @@ beforeAll(async () => {
     { tenant_id: A.tenantId, account_id: "T-ACC-SET", account_name: SETTING_ONLY, entity_ids: [], opening_balance: 0 },
   ])).error);
   must("ค่าตั้ง", (await db.from("app_settings").insert([
-    // D190 — sales_revenue_account เป็นค่าต่อกิจการ (CHECK บังคับ entity_id) · bar_* ยังเป็นค่ากลางจนเฟส 4
+    // D190/D191 — sales_revenue_account · bar_* เป็นค่าต่อกิจการ (CHECK บังคับ entity_id)
     { tenant_id: A.tenantId, entity_id: A.entityId, kind: "sales_revenue_account", value: OLD },
-    { tenant_id: A.tenantId, kind: "bar_cash_account", value: SETTING_ONLY },
+    { tenant_id: A.tenantId, entity_id: A.entityId, kind: "bar_cash_account", value: SETTING_ONLY },
   ])).error);
   must("ขาลงบัญชี", (await db.from("pay_post_legs").insert({
     tenant_id: A.tenantId, code: "tnet", name: "ทดสอบสุทธิ", amount_source: "net", category: "เงินเดือน", account_name: OLD,

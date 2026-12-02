@@ -249,7 +249,7 @@ describe("Y6 — ยกเลิกรายการในบิลบาร์
 
   it("🚨 เปิดปัดเศษ: 99.75 (ปัด +0.25 = 100) → ยกเลิก 29.50 → 70.25 ปัดเป็น 70 (ไม่ใช่ 70.50)", async () => {
     must("เปิดปัดเศษ", (await db().from("app_settings").insert({
-      tenant_id: A.tenantId, kind: "bar_round_cash", value: "1",
+      tenant_id: A.tenantId, entity_id: A.entityId, kind: "bar_round_cash", value: "1",
     })).error);
     await seedSale("T-Y6-RND", [70.25, 29.5], { sub_total: 99.75, discount: 0, discount_pct: null, rounding: 0.25, grand_total: 100 });
     await voidLine("T-Y6-RND", 2);

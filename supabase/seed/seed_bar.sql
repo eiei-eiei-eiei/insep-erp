@@ -163,20 +163,21 @@ begin
   -- ── ค่าตั้งค่าของบาร์ ──────────────────────────────────────────────────────
   --    🚨 `bar_promptpay_id` เป็นเบอร์ทดสอบ — **ต้องเปลี่ยนเป็นเบอร์จริงก่อนใช้งานจริง**
   --       และสแกนยืนยันชื่อบัญชีปลายทางด้วยตาหนึ่งครั้ง (เลขผิด = เงินเข้าคนอื่นเงียบ ๆ)
-  delete from app_settings where tenant_id = v_tenant and kind like 'bar\_%';  -- เฉพาะ tenant นี้
-  insert into app_settings (tenant_id, kind, value, sort) values
-    (v_tenant, 'bar_entity',          v_entity,      90),
-    (v_tenant, 'bar_promptpay_type',  'mobile',      91),
-    (v_tenant, 'bar_promptpay_id',    '0812345678',  92),
-    (v_tenant, 'bar_day_start',       '18:00',       93),
-    (v_tenant, 'bar_day_end',         '03:00',       94),
-    (v_tenant, 'bar_round_cash',      '0',           95),
-    (v_tenant, 'bar_block_negative',  '0',           96),
-    (v_tenant, 'bar_receipt_footer',  'ขอบคุณครับ (ทดสอบ)', 97),
-    (v_tenant, 'bar_channels',        'บูธทดสอบ Craft Fest', 98),
-    (v_tenant, 'bar_channels',        'งานทดสอบวันเกิด',     99);
+  --    ★ D191 (0120): ค่าตั้งบาร์เป็น **ของกิจการ** (CHECK บังคับ entity_id) · เลิก bar_entity (บาร์ = กิจการบนแถบบน)
+  --       🪤 ลบ/เขียนเฉพาะของกิจการ v_entity — รุ่นก่อนลบค่าตั้งบาร์ทั้ง tenant (= พร้อมเพย์ของบาร์จริงหายไปด้วย)
+  delete from app_settings where tenant_id = v_tenant and entity_id = v_entity and kind like 'bar\_%';
+  insert into app_settings (tenant_id, entity_id, kind, value, sort) values
+    (v_tenant, v_entity, 'bar_promptpay_type',  'mobile',      91),
+    (v_tenant, v_entity, 'bar_promptpay_id',    '0812345678',  92),
+    (v_tenant, v_entity, 'bar_day_start',       '18:00',       93),
+    (v_tenant, v_entity, 'bar_day_end',         '03:00',       94),
+    (v_tenant, v_entity, 'bar_round_cash',      '0',           95),
+    (v_tenant, v_entity, 'bar_block_negative',  '0',           96),
+    (v_tenant, v_entity, 'bar_receipt_footer',  'ขอบคุณครับ (ทดสอบ)', 97),
+    (v_tenant, v_entity, 'bar_channels',        'บูธทดสอบ Craft Fest', 98),
+    (v_tenant, v_entity, 'bar_channels',        'งานทดสอบวันเกิด',     99);
 
-  raise notice 'seed_bar เสร็จ — กิจการ %, tenant %', v_entity, v_tenant;
+  raise notice 'seed_bar เสร็จ — กิจการ %, tenant % · ⚠️ เปิดหน้าบาร์ต้องเลือกกิจการนี้บนแถบบน (D191)', v_entity, v_tenant;
 end $$;
 
 -- ── ยืนยันว่าลงครบ ──────────────────────────────────────────────────────────

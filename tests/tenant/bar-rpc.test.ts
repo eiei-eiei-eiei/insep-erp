@@ -626,7 +626,9 @@ describe("⑦ ลงบัญชีรายวัน — จุดเชื่�
     await rpc(asA, "fn_bar_unpost_day", { p_entity: E(), p_date: DAY });
 
     // ตั้งบัญชีเงินสด
-    await admin().from("app_settings").insert({ tenant_id: A.tenantId, kind: "bar_cash_account", value: CASH_ACC });
+    // D191 — ค่าตั้งบาร์เป็นของกิจการ (CHECK 0120 บังคับ entity_id)
+    const set = await admin().from("app_settings").insert({ tenant_id: A.tenantId, entity_id: E(), kind: "bar_cash_account", value: CASH_ACC });
+    expect(set.error, set.error?.message).toBeNull();
     try {
       const r2 = await rpc(asA, "fn_bar_post_day", { p_entity: E(), p_date: DAY, p_account: account });
       expect(r2.error, r2.error?.message).toBeNull();
