@@ -7,6 +7,7 @@ import { fmt, Field, Select, TextInput, LoadError } from "./ui";
 import type { OrderRow } from "./types";
 import type { CompanyInfo } from "@/lib/sales/company";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { CN_REASONS, CN_REASON_KEYS, cnInputError, cnInvoiceLines, cnWhtNote, partialRemaining, partialTotals, type CnReason } from "@/lib/sales/creditNote";
 import { getCreditNotesAction, getOrderItemsAction, getOrderPaymentsAction, getPartialCreditPlanAction, issueCreditNoteAction } from "../actions";
 import { openPrintWindow, printCreditNote, type OrderLike } from "./print";
@@ -28,6 +29,8 @@ export function CreditNoteDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [err, setErr] = useState(false);
@@ -67,6 +70,7 @@ export function CreditNoteDialog({
     const w = openPrintWindow(); // เปิดก่อน await กัน popup blocker
     setBusy(true);
     const r = await issueCreditNoteAction(
+      entityId,
       order.quNo,
       mode === "return" ? { mode, qtys: input.mode === "return" ? input.qtys : {}, restock } : { mode, gross: Number(gross) || 0 },
       { reason, detail, date, refundAccount: account },

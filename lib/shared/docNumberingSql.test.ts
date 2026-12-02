@@ -174,7 +174,8 @@ describe("ฝั่งขาย: ชุด RC (ข้อ 4) · เลขตา�
     expect([...s().matchAll(/rpc\("fn_next_doc_no"/g)].length).toBe(1);
     expect(s()).not.toMatch(/rpc\("fn_next_sales_doc"/);
     expect(s()).toMatch(
-      /const \{ data, error \} = await supabase\.rpc\("fn_next_doc_no", \{ p_type: type, p_entity: null, p_date: docDate \}\)/,
+      // D190 — เลขขายนับต่อกิจการ: ส่งกิจการของจอ (เดิม p_entity: null = DB ตัดสินจาก sales_doc_entity)
+      /const \{ data, error \} = await supabase\.rpc\("fn_next_doc_no", \{ p_type: type, p_entity: entityId, p_date: docDate \}\)/,
     );
   });
 

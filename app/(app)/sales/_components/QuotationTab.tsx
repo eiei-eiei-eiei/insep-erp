@@ -14,6 +14,7 @@ import {
   type QuotationPayload,
 } from "../actions";
 import { InstallmentEditor } from "./InstallmentEditor";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { amountsVat } from "@/lib/sales/docVat";
 import { defaultPlanRows, planError, planRowAmounts, planTermsLines, rowPercent, rowsFromPlan, type PlanRowInput } from "@/lib/sales/installments";
 import { printQuotation, openPrintWindow } from "./print";
@@ -35,6 +36,8 @@ export function QuotationTab({
   editOrder: OrderRow | null;
   onDoneEdit: () => void;
 }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const [customers, setCustomers] = useState<CustomerRow[]>(boot.customers);
   const [selCustId, setSelCustId] = useState("");
   const [items, setItems] = useState<OrderItem[]>([]);
@@ -157,7 +160,7 @@ export function QuotationTab({
       if (w) setMsg({ ok: true, warn: true, text: w });
     };
     if (editOrder) {
-      run(() => updateQuotationAction(editOrder.quNo, payload), `อัปเดต ${editOrder.quNo} แล้ว (ไม่มีอะไรเปลี่ยน — ยังเป็นฉบับเดิม)`, (data) => {
+      run(() => updateQuotationAction(entityId, editOrder.quNo, payload), `อัปเดต ${editOrder.quNo} แล้ว (ไม่มีอะไรเปลี่ยน — ยังเป็นฉบับเดิม)`, (data) => {
         // D168 — บอกว่ากลายเป็นฉบับไหน · ไม่มีอะไรเปลี่ยน = ข้อความปริยายข้างบน
         const d = data as { warning?: string; rev?: number } | undefined;
         if (d?.warning) warnIfAny(data);
@@ -166,7 +169,7 @@ export function QuotationTab({
       });
     } else {
       const w = openPrintWindow(); // เปิดก่อน await กัน popup blocker (มือถือ/iPad)
-      run(() => saveQuotationAction(payload), "สร้างใบเสนอราคาแล้ว", (data) => {
+      run(() => saveQuotationAction(entityId, payload), "สร้างใบเสนอราคาแล้ว", (data) => {
         warnIfAny(data);
         const res = data as { qu_no: string; qu_expire: string };
         printQuotation(boot.company, {

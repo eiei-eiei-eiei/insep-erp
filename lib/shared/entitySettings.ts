@@ -1,0 +1,64 @@
+/**
+ * lib/shared/entitySettings — ค่าตั้ง (app_settings) ต่อกิจการ (ทาง Y เฟส 3 · D190 · migration 0118)
+ *
+ * `app_settings.entity_id` : null = ค่ากลางทั้ง tenant · มีค่า = ของกิจการนั้น
+ * ตัวอ่านมีที่เดียวคือ SQL `settings_for(kinds, entity)` — ของกิจการ → ไม่มี ⇒ ค่ากลาง (สเปกส่วนที่ 6)
+ *
+ * 🚨 ฝาแฝด SQL: `ENTITY_SETTING_KINDS` ↔ CHECK `app_settings_entity_scope_check` ใน 0118
+ *    (entitySettings.test.ts อ่าน SQL มาเทียบ) — kind ในลิสต์นี้ **ต้องมี** entity_id · นอกลิสต์ **ห้ามมี**
+ *    ⇒ ลืมส่งกิจการ = DB ล้มดัง ไม่ตกเป็นค่ากลางเงียบ ๆ (= บัญชีรับเงินของกิจการหนึ่งไปโผล่อีกกิจการ)
+ * 🔁 เฟส 4-6 (บาร์ · เงินเดือน · LINE) เติม kind ของตัวเองที่นี่ + migration ใหม่ที่แก้ CHECK
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { mapDbError } from "./dbError";
+
+export const ENTITY_SETTING_KINDS = [
+  "sales_revenue_account",
+  "sales_cash_account",
+  "pos_walkin_contact",
+] as const;
+export type EntitySettingKind = (typeof ENTITY_SETTING_KINDS)[number];
+
+export function isEntitySettingKind(kind: string): kind is EntitySettingKind {
+  return (ENTITY_SETTING_KINDS as readonly string[]).includes(kind);
+}
+
+export type SettingRow = { kind: string; value: string; entity_id: string | null; sort: number };
+
+/**
+ * อ่านค่าตั้งหลาย kind ของกิจการหนึ่ง (ของกิจการ → ไม่มี ⇒ ค่ากลาง) — เรียงตาม sort
+ * 🚨 D89: อ่านไม่ได้ = throw (คืนว่างเงียบ ๆ = "ยังไม่ได้ตั้ง" ทั้งที่ตั้งไว้แล้ว)
+ */
+export async function readSettings(
+  db: SupabaseClient,
+  kinds: readonly string[],
+  entityId: string | null,
+): Promise<SettingRow[]> {
+  const { data, error } = await db.rpc("settings_for", { p_kinds: kinds, p_entity: entityId });
+  if (error) throw new Error(`อ่านค่าตั้งไม่สำเร็จ: ${mapDbError(error)}`);
+  return ((data ?? []) as SettingRow[]).map((r) => ({ ...r, value: String(r.value ?? "") }));
+}
+
+/** ค่าแรกของ kind (ค่าตั้งแบบแถวเดียว) · ไม่มี = "" */
+export function settingValue(rows: readonly SettingRow[], kind: string): string {
+  return rows.find((r) => r.kind === kind)?.value ?? "";
+}
+
+/**
+ * เขียนค่าตั้งต่อกิจการ 1 kind (ลบแถวเดิมของกิจการนั้นแล้ว insert · ว่าง = ลบอย่างเดียว)
+ * ★ แตะเฉพาะแถวของกิจการนี้ — ค่าของกิจการอื่น/ค่ากลางไม่ขยับ
+ * 🪤 ผู้เรียกต้อง guardScreenEntity ก่อน (RLS ปัดแถวกิจการอื่นทิ้งเงียบ ๆ = ลบได้ 0 แถวแล้ว insert ล้มด้วยข้อความงง ๆ)
+ */
+export async function saveEntitySetting(
+  db: SupabaseClient,
+  entityId: string,
+  kind: EntitySettingKind,
+  value: string,
+): Promise<string | null> {
+  const del = await db.from("app_settings").delete().eq("kind", kind).eq("entity_id", entityId);
+  if (del.error) return mapDbError(del.error);
+  const v = value.trim();
+  if (!v) return null;
+  const { error } = await db.from("app_settings").insert({ kind, value: v, entity_id: entityId });
+  return error ? mapDbError(error) : null;
+}

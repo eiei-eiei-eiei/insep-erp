@@ -96,6 +96,8 @@ describe("S21 SQL (0104)", () => {
     expect(src).toContain("inv_paid_before     = coalesce((p_update->>'invPaidBefore')::numeric, inv_paid_before)");
   });
   it("backfill: เฉพาะออเดอร์แบ่งงวดที่มี inv_no · ไม่เขียนทับค่าที่มีแล้ว · หาเวลาจาก edit_log", () => {
+    // ★ backfill อยู่ในไฟล์ 0104 เท่านั้น (นิยามล่าสุดของฟังก์ชันย้ายไป 0118 แล้ว — D190)
+    const src = readFileSync(`${dir}/${files.find((f) => f.includes("_sales_inv_paid_before"))!}`, "utf8");
     expect(src).toContain("o.inv_no is not null and o.inv_paid_before is null");
     expect(src).toMatch(/exists \(select 1 from sales_installments i/);
     expect(src).toContain("p.created_at <= e.at");

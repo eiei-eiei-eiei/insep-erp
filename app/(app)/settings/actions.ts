@@ -4,6 +4,8 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { mapDbError } from "@/lib/shared/dbError";
 import { toFilingMethod } from "@/lib/accounting/taxFiling";
+import { guardScreenEntity } from "@/lib/shared/screenEntity";
+import { saveEntitySetting } from "@/lib/shared/entitySettings";
 import type { DocNumberCfg, DocNumberPreview, DocType } from "@/lib/shared/docNumbering";
 import { DATE_FORMATS, DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND } from "@/lib/shared/dateFormat";
 
@@ -129,32 +131,19 @@ export async function saveEntityInfoAction(input: {
   return { ok: true };
 }
 
-/** กิจการที่ใช้ออกเอกสารการค้า (app_settings.sales_doc_entity) — 1 แถวต่อ kind */
-export async function saveDocEntityAction(entityId: string): Promise<SaveResult> {
-  const supabase = await createClient();
-  const id = entityId.trim();
-  if (!id) return fail("เลือกกิจการที่ใช้ออกเอกสารก่อน");
-
-  await supabase.from("app_settings").delete().eq("kind", "sales_doc_entity");
-  const { error } = await supabase.from("app_settings").insert({ kind: "sales_doc_entity", value: id });
-  if (error) return fail(mapDbError(error));
-
-  revalidatePath("/settings/company");
-  revalidatePath("/sales");
-  return { ok: true };
-}
+// 🔁 D190 (ทาง Y Q9) — `saveDocEntityAction` (sales_doc_entity) ถูกลบ: กิจการที่ออกเอกสารขาย = กิจการที่เลือกบนแถบบน
+//    (kind เดิมคงไว้ใน CHECK · แถวเก่าไม่มีใครอ่าน แบบ tax_account D124)
 
 /**
- * กิจการ + บัญชีเงินที่ **รับรายได้จากการขาย** (D80)
+ * บัญชีเงินที่ **รับรายได้จากการขาย** ของกิจการหนึ่ง (D80 · D190 ต่อกิจการ)
  *
  * 🚨 ก่อนหน้านี้ค่าคู่นี้ (`sales_revenue_entity` / `sales_revenue_account`) **ไม่มีที่ไหนเขียนเลย
  *    สักจุดในทั้งระบบ** — ตั้งได้ทางเดียวคือยิง SQL เอง · ผลคือลูกค้าใหม่กด "รับมัดจำ & ส่งคลัง"
  *    แล้วตัน ปิดการขายใบแรกไม่ได้เลย และข้อความ error ยังชี้ให้ไปเปิดไฟล์เอกสารแทนหน้าตั้งค่า
  *    (ตระกูล D74/D77: ฟีเจอร์ที่ไม่มีทางเข้าถึง = บั๊กที่ยังไม่ถูกนับ)
  *
- * 🪤 **แยกจาก `saveDocEntityAction` โดยตั้งใจ** ด้วยเหตุผลเดียวกับ D63 —
- *    "กิจการที่ออกเอกสาร" กับ "กิจการที่รับเงิน" เป็นคนละเรื่องและตั้งต่างกันได้
- *    รวมเป็นดร็อปดาวน์เดียวเมื่อไหร่ = แก้อันหนึ่งแล้วอีกอันย้ายตามเงียบ ๆ
+ * 🔁 D190 — เลิกเลือก "กิจการที่รับรายได้" (ยุบแล้ว) · บันทึกเป็นค่าของ `entityId` = กิจการที่เลือกบนแถบบน
+ *    (ผ่าน guardScreenEntity — แท็บค้างกิจการเก่า = บล็อก ไม่ไปตั้งบัญชีให้ผิดบริษัท)
  *
  * ★ ชื่อบัญชีต้องตรงกับ `bank_accounts.account_name` เป๊ะ (ฝั่งขายเอาไปเขียนลง
  *   `transactions.account_name` ตรง ๆ) → หน้าจอให้เลือกจากดร็อปดาวน์ ไม่ให้พิมพ์เอง
@@ -171,19 +160,18 @@ export async function saveSalesRevenueAction(input: {
   // เลือกบัญชีเดียวกับบัญชีหลัก = ไม่ได้แยก → เก็บเป็น "ไม่ตั้ง" (ความหมายเดียวกัน ไม่มีค่าค้างให้งง)
   const cashRaw = (input.cashAccountName ?? "").trim();
   const cashAccountName = cashRaw === input.accountName.trim() ? "" : cashRaw;
-  if (!entityId) return fail("เลือกกิจการที่รับรายได้ก่อน");
+  if (!entityId) return fail("ไม่รู้ว่าหน้านี้เป็นของกิจการไหน — รีเฟรชหน้านี้ก่อนบันทึก");
   if (!accountName) return fail("เลือกบัญชีที่เงินเข้าก่อน");
+  // RLS app_settings_w = cap ของ kind (admin) + กิจการที่เลือกอยู่ — ด่านก่อนเพื่อข้อความที่ตรงเรื่อง
+  const g = await guardScreenEntity(supabase, entityId, "admin");
+  if (g) return fail(g);
 
   for (const [kind, value] of [
-    ["sales_revenue_entity", entityId],
     ["sales_revenue_account", accountName],
-    ["sales_cash_account", cashAccountName],
-  ] as [string, string][]) {
-    const del = await supabase.from("app_settings").delete().eq("kind", kind);
-    if (del.error) return fail(mapDbError(del.error));
-    if (!value) continue; // ว่าง = ไม่ตั้ง
-    const { error } = await supabase.from("app_settings").insert({ kind, value });
-    if (error) return fail(mapDbError(error));
+    ["sales_cash_account", cashAccountName], // ว่าง = ลบค่าตั้ง (เงินสดกลับไปลงบัญชีหลัก)
+  ] as const) {
+    const err = await saveEntitySetting(supabase, entityId, kind, value);
+    if (err) return fail(err);
   }
 
   revalidatePath("/settings/company");

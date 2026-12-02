@@ -23,7 +23,6 @@ function healthy(): DefinerRow[] {
   return [
     ...closed,
     row({ name: "entity_is_vat", takes_p_tenant: true, src: "select coalesce((select is_vat from entities e where e.tenant_id = p_tenant), true)" }),
-    row({ name: "fn_excise_months_open", takes_p_tenant: true, src: "select not exists (select 1 from log_product where tenant_id = p_tenant)" }),
     row({ name: "my_tenant", src: "select tenant_id from profiles where id = auth.uid()" }),
     row({ name: "my_role", src: "select role from profiles where id = auth.uid()" }),
     row({ name: "my_entities", src: "select allowed_entity_ids from profiles where id = auth.uid()" }),

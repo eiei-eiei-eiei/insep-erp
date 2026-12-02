@@ -6,6 +6,7 @@ import { showToast } from "@/lib/shared/toast";
 import { fmt, NumInput, TextInput, todayISO, useSaver } from "./ui";
 import type { OrderRow } from "./types";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import {
   isLocked, isSent, nextUnpaid, planError, rowsFromPlan, type Installment, type PlanRowInput,
 } from "@/lib/sales/installments";
@@ -41,6 +42,8 @@ export function PlanPanel({
   onPrint: (docType: string) => void;
   onChanged: () => void;
 }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const plan = [...(order.installments ?? [])].sort((a, b) => a.seq - b.seq);
   const pays = order.instPayments ?? [];
@@ -53,7 +56,7 @@ export function PlanPanel({
   const voidSaver = useSaver();
 
   function voidInvoice(i: Installment) {
-    voidSaver.run(() => voidInstallmentInvoiceAction(order.quNo, i.seq), `ยกเลิกใบแจ้งหนี้งวดที่ ${i.seq} แล้ว`, onChanged);
+    voidSaver.run(() => voidInstallmentInvoiceAction(entityId, order.quNo, i.seq), `ยกเลิกใบแจ้งหนี้งวดที่ ${i.seq} แล้ว`, onChanged);
   }
 
   const btn = "rounded border px-2 py-1 text-[11px] font-semibold transition whitespace-nowrap";
@@ -160,6 +163,8 @@ function shownPercent(amount: number, net: number): string {
 function InstallmentInvoiceDialog({
   order, inst, onClose, onDone,
 }: { order: OrderRow; inst: Installment; onClose: () => void; onDone: () => void }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const [docDate, setDocDate] = useState(todayISO());
   const [days, setDays] = useState(7);
   const { pending, run } = useSaver();
@@ -167,7 +172,7 @@ function InstallmentInvoiceDialog({
     const d = new Date(`${docDate}T00:00:00`);
     d.setDate(d.getDate() + (days || 0));
     const due = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    run(() => issueInstallmentInvoiceAction({ quNo: order.quNo, seq: inst.seq, docDate, dueDate: due }), "", onDone);
+    run(() => issueInstallmentInvoiceAction({ entityId, quNo: order.quNo, seq: inst.seq, docDate, dueDate: due }), "", onDone);
   }
   return (
     // ออกใบแจ้งหนี้ (เอกสารมีเลข) = ห้ามส่ง onSubmit (กฎข้อ 3)
@@ -209,6 +214,8 @@ function InstallmentInvoiceDialog({
 
 /** ปรับงวดที่ยังไม่ล็อก (รับแล้ว/ออกใบแจ้งหนี้แล้วคงไว้) — ตัวแก้ชุดเดียวกับใบเสนอราคา */
 function ReplanDialog({ order, onClose, onDone }: { order: OrderRow; onClose: () => void; onDone: () => void }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const plan = [...(order.installments ?? [])].sort((a, b) => a.seq - b.seq);
   const net = order.netPayable || order.grandTotal;
   const locked = plan.filter(isLocked);
@@ -233,7 +240,7 @@ function ReplanDialog({ order, onClose, onDone }: { order: OrderRow; onClose: ()
         <>
           <ModalCancel onClick={onClose} />
           <Button
-            onClick={() => run(() => setOrderPlanAction(order.quNo, rows), "บันทึกแผนงวดแล้ว", onDone)}
+            onClick={() => run(() => setOrderPlanAction(entityId, order.quNo, rows), "บันทึกแผนงวดแล้ว", onDone)}
             disabled={pending || !!err || remain <= 0}
             tone="primary"
           >

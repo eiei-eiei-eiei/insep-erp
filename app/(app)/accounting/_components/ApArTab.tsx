@@ -113,8 +113,13 @@ export function ApArTab({ boot, entityId, active }: { boot: Bootstrap; entityId:
       <AdvanceCard boot={boot} entityId={entityId} active={active} />
       {table("เจ้าหนี้ (AP) — เราต้องจ่าย", data.payable, data.totalAP, "text-crit")}
       {table("ลูกหนี้ (AR) — เขาต้องจ่ายเรา", data.receivable, data.totalAR, "text-ok")}
-      <Card title={`ยอดค้างจากออเดอร์ขาย (${data.salesOutstanding.length}) — อ่านอย่างเดียว`}>
-        {data.salesOutstanding.length === 0 ? <p className="text-sm text-faint">ไม่มียอดค้างจากออเดอร์ขาย</p> : (
+      <Card title={`ยอดค้างจากออเดอร์ขาย${data.salesEntity ? ` ของกิจการ ${data.salesEntity}` : ""} (${data.salesOutstanding.length}) — อ่านอย่างเดียว`}>
+        {/* D190 — ออเดอร์ขายเป็นของกิจการที่เลือกบนแถบบนเท่านั้น (ไม่ตามตัวกรองกิจการของหน้านี้) */}
+        {data.salesHidden ? (
+          <p className="text-sm text-faint">
+            ออเดอร์ขายแสดงตามกิจการที่เลือกบนแถบบน (ตอนนี้ {data.salesEntity || "—"}) — จะดูออเดอร์ของกิจการ {entityId} ให้สลับแถบบนเป็นกิจการนั้น
+          </p>
+        ) : data.salesOutstanding.length === 0 ? <p className="text-sm text-faint">ไม่มียอดค้างจากออเดอร์ขาย</p> : (
           <div className="overflow-x-auto">
             <table className="tbl">
               <thead><tr className="text-left text-faint"><th>ออเดอร์</th><th>ลูกค้า</th><th>สถานะ</th><th className="num">ยอดค้าง</th></tr></thead>

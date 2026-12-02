@@ -7,6 +7,7 @@ import { fmt, Field, Select, TextInput, LoadError } from "./ui";
 import type { OrderRow } from "./types";
 import type { CompanyInfo } from "@/lib/sales/company";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { CN_REASONS, CN_REASON_KEYS, cnInputError, cnWhtNote, type CnReason } from "@/lib/sales/creditNote";
 import { CANCEL_ORDER_DETAIL } from "@/lib/sales/cancelledDocs";
 import { cancelLockedText } from "@/lib/production/monthClose";
@@ -32,6 +33,8 @@ export function CancelOrderDialog({
   onClose: () => void;
   onDone: () => void;
 }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [err, setErr] = useState(false);
@@ -60,7 +63,7 @@ export function CancelOrderDialog({
     // ★ เปิดหน้าต่างพิมพ์ก่อน await (กัน popup blocker) — ยกเลิกไม่สำเร็จก็ปิดทิ้ง
     const w = credit ? openPrintWindow() : null;
     setBusy(true);
-    const r = await cancelOrderAction(order.quNo, credit ? { reason, detail, date, refundAccount: account } : undefined);
+    const r = await cancelOrderAction(entityId, order.quNo, credit ? { reason, detail, date, refundAccount: account } : undefined);
     setBusy(false);
     if (!r.ok) { w?.close(); setError(r.error ?? "ยกเลิกไม่สำเร็จ"); return; }
     const res = r.data as { cn_no?: string | null; excise_locked_months?: string[] } | undefined;

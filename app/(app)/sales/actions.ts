@@ -13,6 +13,8 @@ import { planError, planRowAmounts, percentToStore, isSent, type PlanRowInput } 
 import { getSalesBootstrap, getOrders, getOrderItems, getOrderPayments, getOrderPlan, getPendingWarehouse, getWarehouseStock, getSyncHistory, getOrderState, getSaleMenuFull, getMenuLinkOptions, getCancelPlan, getCreditNotes, getCreditNoteNos, getPartialCreditPlan } from "./data";
 import { cancelMode, cnInputError, cnReasonText, cnTotals, partialTotals, CANCEL_AFTER_PARTIAL_TEXT, type CnReason } from "@/lib/sales/creditNote";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
+import { guardScreenEntity } from "@/lib/shared/screenEntity";
+import { saveEntitySetting } from "@/lib/shared/entitySettings";
 import {
   saveQuotationCore,
   withPlan,
@@ -38,8 +40,8 @@ async function db() {
 }
 
 // ── read wrappers ────────────────────────────────────────────────────────────
-export async function getSalesBootstrapAction() {
-  return getSalesBootstrap();
+export async function getSalesBootstrapAction(entityId: string) {
+  return getSalesBootstrap(entityId);
 }
 export async function getOrdersAction() {
   return getOrders();
@@ -69,6 +71,8 @@ export async function getMenuLinkOptionsAction() {
 
 // ── จัดการเมนูขาย (sale_menu CRUD) — role main (RLS sale_menu_w = main) ────────
 export async function saveSaleMenuAction(input: {
+  /** ทาง Y (D190) — กิจการของจอ: เมนูขายเป็นของกิจการ (ชี้สินค้าในทะเบียนของกิจการเดียวกัน · FK 0116) */
+  entityId: string;
   id?: number;
   menuName: string;
   price: number;
@@ -77,7 +81,11 @@ export async function saveSaleMenuAction(input: {
   multiplier: number;
 }): Promise<SaveResult> {
   const supabase = await db();
+  // 🪤 D189 — เขียนตรงต้องผ่านด่านก่อน (RLS ปัดแถวกิจการอื่นทิ้งเงียบ ๆ = แก้ได้ 0 แถวแต่จอขึ้นว่าสำเร็จ)
+  const g = await guardScreenEntity(supabase, input.entityId, "sales.config");
+  if (g) return fail(g);
   const row = {
+    entity_id: input.entityId,
     menu_name: input.menuName.trim(),
     price: input.price,
     category: input.category || null,
@@ -85,37 +93,37 @@ export async function saveSaleMenuAction(input: {
     multiplier: input.multiplier || 1,
   };
   const { error } = input.id
-    ? await supabase.from("sale_menu").update(row).eq("id", input.id)
+    ? await supabase.from("sale_menu").update(row).eq("id", input.id).eq("entity_id", input.entityId)
     : await supabase.from("sale_menu").insert(row);
   if (error) return fail(mapDbError(error));
   revalidatePath("/sales");
   return { ok: true };
 }
 
-export async function deleteSaleMenuAction(id: number): Promise<SaveResult> {
+export async function deleteSaleMenuAction(entityId: string, id: number): Promise<SaveResult> {
   const supabase = await db();
-  const { error } = await supabase.from("sale_menu").delete().eq("id", id);
+  const g = await guardScreenEntity(supabase, entityId, "sales.config");
+  if (g) return fail(g);
+  const { error } = await supabase.from("sale_menu").delete().eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/sales");
   return { ok: true };
 }
 
-export async function saveQuotationAction(input: QuotationPayload): Promise<SaveResult> {
+export async function saveQuotationAction(entityId: string, input: QuotationPayload): Promise<SaveResult> {
   const supabase = await db();
-  const res = await saveQuotationCore(supabase, input);
+  const res = await saveQuotationCore(supabase, entityId, input);
   if (!res.ok) return fail(res.error);
   // D146 — แผนงวดบันทึกหลังได้เลข QU · ล้ม = ใบเสนอราคาอยู่แล้วแต่ไม่มีแผน → บอกเหลือง ไม่ใช่เขียว (D79)
-  const warning = input.plan?.length ? await savePlanAfter(res.quNo, input.plan) : "";
+  const warning = input.plan?.length ? await savePlanAfter(entityId, res.quNo, input.plan) : "";
   await sendLine(supabase, `🛒 ออเดอร์ใหม่\n[${res.quNo}] ${input.customer.name}\n${res.itemCount} รายการ | ยอด ฿${res.grandTotal.toLocaleString("th-TH", { minimumFractionDigits: 0 })}`);
   revalidatePath("/sales");
   return { ok: true, data: { ok: true, qu_no: res.quNo, order_no: res.orderNo, qu_expire: res.quExpire, warning } };
 }
 
-export async function updateQuotationAction(quNo: string, input: QuotationPayload): Promise<SaveResult> {
+export async function updateQuotationAction(entityId: string, quNo: string, input: QuotationPayload): Promise<SaveResult> {
   const supabase = await db();
-  const config = await loadRevenueConfig(supabase);
-  const vat = await resolveSalesVat(supabase, config.entityId);
-  if ('conflict' in vat) return fail(vat.conflict);
+  const vat = await resolveSalesVat(supabase, entityId);
   // D146 — งวดที่ออกใบแจ้งหนี้/รับเงินแล้ว = ยอดสุทธิห้ามเปลี่ยน (DB บล็อกซ้ำด้วยสถานะ — 0102)
   const current = await getOrderState(quNo);
   if (current?.installments?.some((i) => i.paid || i.invNo)) {
@@ -124,15 +132,15 @@ export async function updateQuotationAction(quNo: string, input: QuotationPayloa
   const { p, items, totals } = buildQuotationDbPayload(withPlan(input), vat.isVat);
   const planErr = quotationPlanError(input, totals.netPayable, vat.isVat);
   if (planErr) return fail(planErr);
-  const { data, error } = await supabase.rpc("fn_update_quotation", { p_qu_no: quNo, p, p_items: items });
+  const { data, error } = await supabase.rpc("fn_update_quotation", { p_entity: entityId, p_qu_no: quNo, p, p_items: items });
   if (error) return fail(mapDbError(error));
   const res = data as { ok: boolean; error?: string; qu_no?: string; warning?: string; fp_before?: string; rev?: number };
   if (!res.ok) return fail(res.error ?? "แก้ไขไม่สำเร็จ");
   // ยอดสุทธิอาจเปลี่ยน → ตั้งแผนใหม่ทั้งชุด (ส่งว่าง = ยกเลิกแผน กลับเป็นจ่ายครั้งเดียว)
-  if (input.plan?.length || current?.installments?.length) res.warning = await savePlanAfter(quNo, input.plan ?? []);
+  if (input.plan?.length || current?.installments?.length) res.warning = await savePlanAfter(entityId, quNo, input.plan ?? []);
   // D168 — ปิดรอบหลังบันทึกแผนงวดแล้ว (แก้แค่เงื่อนไขงวดก็นับเป็นฉบับแก้ไข) · ไม่เปลี่ยนอะไร = ไม่นับ
   //   🚨 ล้ม = ใบถูกแก้แล้วแต่ไม่ได้นับ → เหลือง ไม่ใช่เขียว (D79) ไม่งั้นใบที่พิมพ์ไม่บอกว่าเป็นฉบับแก้ไข
-  const rv = await supabase.rpc("fn_quotation_close_revision", { p_qu_no: quNo, p_fp_before: res.fp_before ?? null });
+  const rv = await supabase.rpc("fn_quotation_close_revision", { p_entity: entityId, p_qu_no: quNo, p_fp_before: res.fp_before ?? null });
   const rvRes = rv.data as { ok?: boolean; rev?: number; error?: string } | null;
   if (rv.error || !rvRes?.ok) {
     const why = rv.error ? mapDbError(rv.error) : rvRes?.error ?? "";
@@ -146,9 +154,9 @@ export async function updateQuotationAction(quNo: string, input: QuotationPayloa
   return { ok: true, data: res };
 }
 
-export async function processOrderActionAction(quNo: string, action: OrderAction, payload: ActionPayload): Promise<SaveResult> {
+export async function processOrderActionAction(entityId: string, quNo: string, action: OrderAction, payload: ActionPayload): Promise<SaveResult> {
   const supabase = await db();
-  const res = await applyOrderActionCore(supabase, quNo, action, payload);
+  const res = await applyOrderActionCore(supabase, entityId, quNo, action, payload);
   if (!res.ok) return fail(res.error);
 
   // LINE หลัง commit (silent fail)
@@ -167,6 +175,7 @@ export async function processOrderActionAction(quNo: string, action: OrderAction
  * 🚨 ไม่แตะยอด/VAT/เลขเอกสาร/วันที่ — แก้แล้วพิมพ์ใบเดิมซ้ำได้ด้วยเลขเดิม
  */
 export async function editPaymentMethodAction(input: {
+  entityId: string;
   quNo: string;
   seq: number;
   method: string;
@@ -175,9 +184,10 @@ export async function editPaymentMethodAction(input: {
   if (!(PAY_METHODS as readonly string[]).includes(input.method)) return fail("วิธีชำระไม่ถูกต้อง");
   if (input.method === "เช็ค" && !input.chequeDetail.trim()) return fail("เปลี่ยนเป็นเช็ค ต้องกรอกรายละเอียดเช็คด้วย");
   const supabase = await db();
-  const config = await loadRevenueConfig(supabase);
+  const config = await loadRevenueConfig(supabase, input.entityId);
   const account = config.accountName ? revenueAccountFor(input.method, config) : null;
   const { data, error } = await supabase.rpc("fn_sales_edit_payment", {
+    p_entity: input.entityId,
     p_qu_no: input.quNo,
     p_seq: input.seq,
     p_method: input.method,
@@ -191,8 +201,8 @@ export async function editPaymentMethodAction(input: {
 }
 
 /** บันทึกแผนงวดหลังสร้าง/แก้ใบเสนอราคา — คืนข้อความเตือน (ว่าง = สำเร็จ) */
-async function savePlanAfter(quNo: string, plan: PlanRowInput[]): Promise<string> {
-  const r = await setOrderPlanAction(quNo, plan);
+async function savePlanAfter(entityId: string, quNo: string, plan: PlanRowInput[]): Promise<string> {
+  const r = await setOrderPlanAction(entityId, quNo, plan);
   return r.ok ? "" : `บันทึกใบเสนอราคาแล้ว แต่แผนงวดไม่ถูกบันทึก — ${r.error} · กดแก้ไขใบเสนอราคาแล้วตั้งงวดใหม่`;
 }
 
@@ -208,7 +218,7 @@ export async function getOrderPlanAction(quNo: string) {
  * ★ ยอดเป็นบาทคิดที่นี่ด้วย `planRowAmounts()` (งวดสุดท้ายรับเศษ · งวดที่กรอกเป็นเงินใช้ยอดนั้น D164) · RPC ตรวจผลรวมซ้ำ
  * ★ ส่งว่างตอนยังไม่มีงวดล็อก = ยกเลิกแผน (กลับเป็นจ่ายครั้งเดียว)
  */
-export async function setOrderPlanAction(quNo: string, rows: PlanRowInput[]): Promise<SaveResult> {
+export async function setOrderPlanAction(entityId: string, quNo: string, rows: PlanRowInput[]): Promise<SaveResult> {
   const supabase = await db();
   const order = await getOrderState(quNo);
   if (!order) return fail("ไม่พบออเดอร์นี้ในระบบ");
@@ -234,7 +244,7 @@ export async function setOrderPlanAction(quNo: string, rows: PlanRowInput[]): Pr
       due_date: r.dueDate || null, ship_point: r.shipPoint,
     }));
   }
-  const { data, error } = await supabase.rpc("fn_sales_set_plan", { p_qu_no: quNo, p_rows: payload });
+  const { data, error } = await supabase.rpc("fn_sales_set_plan", { p_entity: entityId, p_qu_no: quNo, p_rows: payload });
   if (error) return fail(mapDbError(error));
   revalidatePath("/sales");
   return { ok: true, data };
@@ -244,7 +254,7 @@ export async function setOrderPlanAction(quNo: string, rows: PlanRowInput[]): Pr
  * ใบแจ้งหนี้ของงวดถัดไป (ยังไม่ลงบัญชี — เหมือนใบแจ้งหนี้มัดจำ D45) · เลขชุดใบแจ้งหนี้ของวันที่บนเอกสาร
  */
 export async function issueInstallmentInvoiceAction(input: {
-  quNo: string; seq: number; docDate?: string; dueDate?: string;
+  entityId: string; quNo: string; seq: number; docDate?: string; dueDate?: string;
 }): Promise<SaveResult> {
   const dateErr = docDateError(input.docDate);
   if (dateErr) return fail(dateErr);
@@ -252,11 +262,12 @@ export async function issueInstallmentInvoiceAction(input: {
   const supabase = await db();
   let invNo: string;
   try {
-    invNo = await nextSalesDocNo(supabase, "sales_inv", docDate);
+    invNo = await nextSalesDocNo(supabase, input.entityId, "sales_inv", docDate);
   } catch (e) {
     return fail((e as Error).message);
   }
   const { data, error } = await supabase.rpc("fn_sales_installment_invoice", {
+    p_entity: input.entityId,
     p_qu_no: input.quNo, p_seq: input.seq, p_inv_no: invNo,
     p_inv_date: docDate, p_due_date: input.dueDate || null,
   });
@@ -266,9 +277,9 @@ export async function issueInstallmentInvoiceAction(input: {
 }
 
 /** ยกเลิกใบแจ้งหนี้ของงวดที่ยังไม่รับเงิน (เพื่อปรับยอดงวด) — หัวหน้าฝ่ายขายขึ้นไป */
-export async function voidInstallmentInvoiceAction(quNo: string, seq: number): Promise<SaveResult> {
+export async function voidInstallmentInvoiceAction(entityId: string, quNo: string, seq: number): Promise<SaveResult> {
   const supabase = await db();
-  const { data, error } = await supabase.rpc("fn_sales_void_installment_invoice", { p_qu_no: quNo, p_seq: seq });
+  const { data, error } = await supabase.rpc("fn_sales_void_installment_invoice", { p_entity: entityId, p_qu_no: quNo, p_seq: seq });
   if (error) return fail(mapDbError(error));
   revalidatePath("/sales");
   return { ok: true, data };
@@ -278,9 +289,9 @@ export async function voidInstallmentInvoiceAction(quNo: string, seq: number): P
  * D45 — ยกเลิกใบแจ้งหนี้ค่ามัดจำ → กลับสถานะ 'รอคอนเฟิร์ม' (แก้ใบเสนอราคาต่อได้)
  * ปลอดภัย: สถานะ 'รอชำระมัดจำ' ยังไม่มีรายการบัญชี/สต็อกเกิดขึ้น · role main เท่านั้น
  */
-export async function voidDepositInvoiceAction(quNo: string): Promise<SaveResult> {
+export async function voidDepositInvoiceAction(entityId: string, quNo: string): Promise<SaveResult> {
   const supabase = await db();
-  const { data, error } = await supabase.rpc("fn_void_deposit_invoice", { p_qu_no: quNo });
+  const { data, error } = await supabase.rpc("fn_void_deposit_invoice", { p_entity: entityId, p_qu_no: quNo });
   if (error) return fail(mapDbError(error));
   const res = data as { ok: boolean; error?: string; dep_inv_no?: string };
   if (!res.ok) return fail(res.error ?? "ยกเลิกใบแจ้งหนี้มัดจำไม่สำเร็จ");
@@ -293,11 +304,12 @@ export async function voidDepositInvoiceAction(quNo: string): Promise<SaveResult
  * @param shipDate วันที่ของออกจริง (D100 เฟส 3) — ลงฟอร์ม ภส. · ไม่ส่ง = วันนี้ตามเวลาไทย
  *   🚨 ห้ามล่วงหน้า (ตรวจ 2 ชั้น: ที่นี่ + ใน RPC)
  */
-export async function confirmFulfillmentAction(quNo: string, userName: string, shipDate?: string): Promise<SaveResult> {
+export async function confirmFulfillmentAction(entityId: string, quNo: string, userName: string, shipDate?: string): Promise<SaveResult> {
   const supabase = await db();
   const dErr = shipDateError(shipDate, bangkokDateISO());
   if (dErr) return fail(dErr);
   const { data, error } = await supabase.rpc("fn_confirm_fulfillment", {
+    p_entity: entityId,
     p_qu_no: quNo,
     p_user: userName,
     p_date: shipDate || null,
@@ -346,9 +358,9 @@ async function currentUserName(supabase: Awaited<ReturnType<typeof db>>): Promis
  * ขายหน้าร้าน (D86) — แกนอยู่ที่ `posSaleCore` ใน lib/sales/orderCore (D172 · ใช้ร่วมกับ Claude connector)
  * ★ ที่นี่เหลือแค่สิ่งที่เป็นของหน้าเว็บ: ชื่อผู้ใช้จาก session · revalidate · LINE (ข้อความเดียวต่อบิล)
  */
-export async function posSaleAction(input: PosSalePayload): Promise<SaveResult> {
+export async function posSaleAction(entityId: string, input: PosSalePayload): Promise<SaveResult> {
   const supabase = await db();
-  const res = await posSaleCore(supabase, input, await currentUserName(supabase));
+  const res = await posSaleCore(supabase, entityId, input, await currentUserName(supabase));
   if (!res.ok) return fail(res.error);
   revalidatePath("/sales");
   revalidatePath("/accounting");
@@ -356,27 +368,30 @@ export async function posSaleAction(input: PosSalePayload): Promise<SaveResult> 
   return { ok: true, data: res.data };
 }
 
-/** ตั้งลูกค้าปริยายของหน้าขายหน้าร้าน (RLS: `app_setting_cap('pos_walkin_contact') = sales.config`) */
-export async function savePosWalkinContactAction(contactId: string): Promise<SaveResult> {
+/**
+ * ตั้งลูกค้าปริยายของหน้าขายหน้าร้าน (RLS: `app_setting_cap('pos_walkin_contact') = sales.config`)
+ * ★ D190 — ค่าตั้งต่อกิจการ (คู่ค้าใช้ร่วมทั้ง tenant แต่แต่ละกิจการเลือกลูกค้าขาจรของตัวเอง)
+ */
+export async function savePosWalkinContactAction(entityId: string, contactId: string): Promise<SaveResult> {
   const supabase = await db();
   const id = contactId.trim();
   if (!id) return fail("ยังไม่ได้เลือกลูกค้า");
-  // 🪤 unique เป็น (tenant_id, kind, value) ไม่ใช่ (tenant_id, kind) → upsert ทับไม่ได้
-  //    ค่า 1 แถวต่อ kind ทั้งแอปใช้แพตเทิร์น ลบก่อนแล้วค่อย insert (settings/actions.ts:102-103)
-  await supabase.from("app_settings").delete().eq("kind", "pos_walkin_contact");
-  const { error } = await supabase.from("app_settings").insert({ kind: "pos_walkin_contact", value: id });
-  if (error) return fail(mapDbError(error));
+  const g = await guardScreenEntity(supabase, entityId, "sales.config");
+  if (g) return fail(g);
+  const err = await saveEntitySetting(supabase, entityId, "pos_walkin_contact", id);
+  if (err) return fail(err);
   revalidatePath("/sales");
   return { ok: true };
 }
 
 // ── ปรับสต็อกทั่วไป manual ────────────────────────────────────────────────────
 export async function manualStockMoveAction(
+  entityId: string,
   input: { itemCode: string; actionType: "IN" | "OUT" | "ADJUST"; qty: number; refNo?: string; remarks?: string },
   userName: string,
 ): Promise<SaveResult> {
   const supabase = await db();
-  const { data, error } = await supabase.rpc("fn_manual_stock_move", { p: input, p_user: userName });
+  const { data, error } = await supabase.rpc("fn_manual_stock_move", { p_entity: entityId, p: input, p_user: userName });
   if (error) return fail(mapDbError(error));
   const res = data as { ok: boolean; error?: string; newStock?: number };
   if (!res.ok) return fail(res.error ?? "ปรับสต็อกไม่สำเร็จ");
@@ -424,6 +439,7 @@ export async function getPartialCreditPlanAction(quNo: string) {
  * 🚨 ห้ามรับยอดจาก client ตรง ๆ — คิดใหม่ที่ server จากข้อมูลใน DB เสมอ
  */
 export async function issueCreditNoteAction(
+  entityId: string,
   quNo: string,
   input: { mode: "return"; qtys: Record<number, number>; restock: boolean } | { mode: "discount"; gross: number },
   meta: { reason: string; detail: string; date: string; refundAccount: string },
@@ -436,6 +452,7 @@ export async function issueCreditNoteAction(
   if (typeof t === "string") return fail(t);
   const supabase = await db();
   const { data, error } = await supabase.rpc("fn_sales_credit_note", {
+    p_entity: entityId,
     p_qu_no: quNo,
     p_cn: {
       kind: input.mode, reason: meta.reason, detail: meta.detail.trim(), date: meta.date,
@@ -460,6 +477,7 @@ export async function getCreditNoteNosAction() {
  * 🚨 ใบกำกับอยู่งวดที่ยื่น ภพ.30 แล้ว/เดือนก่อน → RPC ปฏิเสธการยกเลิกแบบเดิมเอง (ยิง API ตรงก็ไม่รอด)
  */
 export async function cancelOrderAction(
+  entityId: string,
   quNo: string,
   credit?: { reason: string; detail: string; date: string; refundAccount: string },
 ): Promise<SaveResult> {
@@ -478,7 +496,7 @@ export async function cancelOrderAction(
       reason_text: cnReasonText(credit.reason as CnReason, credit.detail),
     };
   }
-  const { data, error } = await supabase.rpc("fn_cancel_order", { p_qu_no: quNo, p_credit });
+  const { data, error } = await supabase.rpc("fn_cancel_order", { p_entity: entityId, p_qu_no: quNo, p_credit });
   if (error) return fail(mapDbError(error));
   // D91 — RPC บอกกลับมาด้วยว่าซ่อนคู่ จ่าย/รับ ออกจากฟอร์ม ภส. ให้หรือไม่ และติดเดือนไหนอยู่
   //        (เดือนที่ปิดบัญชีสรรพสามิตไปแล้วต้องไม่ถูกแก้ย้อนหลัง) → หน้าจอเอาไปบอกผู้ใช้ต่อ

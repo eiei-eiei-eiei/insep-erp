@@ -31,6 +31,7 @@ export const ENTITY_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
  */
 export const ENTITY_SCOPED_MODULES: readonly ModuleKey[] = [
   "production", // เฟส 2 · D189 (migration 0116)
+  "sales", // เฟส 3 · D190 (migration 0118)
 ];
 
 /** รหัสกิจการที่ยอมส่งต่อ — ตัวอักษร/ตัวเลข/ขีด ไม่เกิน 40 ตัว (รหัสจริงแบบ EID01) */

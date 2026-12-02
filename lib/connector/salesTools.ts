@@ -13,6 +13,7 @@ import { dateArg, money } from "./reports";
 import type { ConnectorAccess } from "./access";
 import type { ConnectorMe } from "./session";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readSettings, settingValue } from "@/lib/shared/entitySettings";
 
 /**
  * เครื่องมือฝั่งขายของ Claude connector (D172)
@@ -80,26 +81,48 @@ function orderSummary(r: Record<string, unknown>) {
   };
 }
 
-/** ข้อมูลที่ pos_preview / pos_sell ต้องใช้ — อ่านด้วยสิทธิ์ผู้ใช้ */
+/**
+ * กิจการที่ connector ทำงานอยู่ (ทาง Y Q14 · D190) — connector ไม่มี cookie ⇒ `my_current_entity()`
+ * ตกไปชั้น `profiles.last_entity_id` = กิจการล่าสุดที่ผู้ใช้เลือกบนแถบบนของแอป
+ * 🚨 D89: อ่านไม่ได้/ไม่มีสิทธิ์กิจการใดเลย = หยุด (ห้ามเดากิจการหลัก)
+ */
+async function currentEntity(db: SupabaseClient): Promise<{ id: string; name: string } | string> {
+  const [cur, ents] = await Promise.all([db.rpc("my_current_entity"), db.from("entities").select("entity_id, name")]);
+  if (cur.error || ents.error) return "อ่านกิจการที่เลือกอยู่ไม่สำเร็จ: " + mapDbError(cur.error ?? ents.error);
+  const id = String(cur.data ?? "");
+  if (!id) return "บัญชีนี้ยังไม่มีสิทธิ์เข้ากิจการใดเลย — ให้เจ้าของเปิดสิทธิ์กิจการที่ ตั้งค่า → ผู้ใช้";
+  return { id, name: String((ents.data ?? []).find((e) => e.entity_id === id)?.name ?? id) };
+}
+
+/** ข้อมูลที่ pos_preview / pos_sell ต้องใช้ — อ่านด้วยสิทธิ์ผู้ใช้ (RLS เห็นแค่เมนู/สต็อกของกิจการที่เลือก · 0118) */
 async function posContext({ db }: Ctx) {
-  const [menu, stockP, wh, st] = await Promise.all([
+  const ent = await currentEntity(db);
+  if (typeof ent === "string") return ent;
+  const [menu, stockP, wh] = await Promise.all([
     db.from("sale_menu").select("menu_name, price, category, product_id, multiplier").order("menu_name"),
     db.from("stock_product").select("product_id, balance"),
     db.from("warehouse_stock").select("item_code, qty"),
-    db.from("app_settings").select("kind, value").eq("kind", "pos_walkin_contact"),
   ]);
-  const bad = menu.error ?? stockP.error ?? wh.error ?? st.error;
+  const bad = menu.error ?? stockP.error ?? wh.error;
   if (bad) return "อ่านเมนู/สต็อกไม่สำเร็จ: " + mapDbError(bad);
-  // ★ ตรวจค่าตั้งการรับรายได้ก่อนเปิดการ์ด — ไม่งั้นกดขายแล้วได้ใบเสนอราคาค้างครึ่งทาง
-  const config = await loadRevenueConfig(db);
-  if (!config.entityId || !config.accountName) {
-    return "ยังไม่ได้ตั้งกิจการ/บัญชีที่รับรายได้จากการขาย — ไปที่ ตั้งค่า → กิจการ → การ์ด “กิจการและบัญชีที่รับรายได้จากการขาย” (ต้องเป็นเจ้าของกิจการ)";
+  let walkinId: string;
+  let config: Awaited<ReturnType<typeof loadRevenueConfig>>;
+  let vat: { isVat: boolean };
+  try {
+    walkinId = settingValue(await readSettings(db, ["pos_walkin_contact"], ent.id), "pos_walkin_contact");
+    // ★ ตรวจค่าตั้งการรับรายได้ก่อนเปิดการ์ด — ไม่งั้นกดขายแล้วได้ใบเสนอราคาค้างครึ่งทาง
+    config = await loadRevenueConfig(db, ent.id);
+    vat = await resolveSalesVat(db, ent.id);
+  } catch (e) {
+    return (e as Error).message;
   }
-  const vat = await resolveSalesVat(db, config.entityId);
-  if ("conflict" in vat) return vat.conflict;
+  if (!config.accountName) {
+    return `ยังไม่ได้ตั้งบัญชีที่รับรายได้จากการขายของกิจการ ${ent.id} (${ent.name}) — ไปที่ ตั้งค่า → กิจการ → การ์ด “บัญชีที่รับรายได้จากการขาย” (ต้องเป็นเจ้าของกิจการ · เลือกกิจการนี้บนแถบบนก่อน)`;
+  }
   return {
+    entity: ent,
     menu: menuWithStock(menu.data ?? [], stockP.data ?? [], wh.data ?? []),
-    walkinId: String(st.data?.[0]?.value ?? ""),
+    walkinId,
     isVat: vat.isVat,
   };
 }
@@ -130,6 +153,8 @@ async function buildPosCard(
   return {
     card: "pos",
     tenant_slug: ctx.me.tenantSlug,
+    entity_id: pc.entity.id,
+    entity_name: pc.entity.name,
     previewed_at: openedAt,
     sale_date: bangkokDateISO(),
     customer: { id: String(c.data.contact_id), name: String(c.data.name ?? "") },
@@ -174,16 +199,17 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
       annotations: { readOnlyHint: true },
     },
     async (a) => {
+      // D190 — ลูกค้าขาจรเป็นค่าต่อกิจการ (settings_for ของกิจการที่เลือกอยู่) · คู่ค้าใช้ร่วมทั้ง tenant
       const [cs, st] = await Promise.all([
         db.from("contacts").select("contact_id, name, tax_id, branch, phone, contact_type, roles").order("name"),
-        db.from("app_settings").select("value").eq("kind", "pos_walkin_contact").limit(1),
+        readSettings(db, ["pos_walkin_contact"], null).then((rows) => ({ rows, error: null as string | null }), (e: Error) => ({ rows: [], error: e.message })),
       ]);
-      if (cs.error || st.error) return text("อ่านทะเบียนลูกค้าไม่สำเร็จ: " + mapDbError(cs.error ?? st.error), true);
+      if (cs.error || st.error) return text("อ่านทะเบียนลูกค้าไม่สำเร็จ: " + (cs.error ? mapDbError(cs.error) : st.error), true);
       const q = String(a.query ?? "").trim().toLowerCase();
       const rows = (cs.data ?? []).filter(customerOnly).filter((c) =>
         !q || [c.name, c.tax_id, c.phone].some((v) => String(v ?? "").toLowerCase().includes(q)),
       );
-      const walk = String(st.data?.[0]?.value ?? "");
+      const walk = settingValue(st.rows, "pos_walkin_contact");
       return json({
         customers: rows.slice(0, 30).map((c) => ({ contact_id: c.contact_id, name: c.name, tax_id: c.tax_id || null, branch: c.branch || null, phone: c.phone || null })),
         more: Math.max(0, rows.length - 30),
@@ -390,6 +416,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
         previewed_at: z.string().describe("previewed_at from the card — guards against selling the same card twice"),
         expected_total: z.number().describe("grand total shown on the card — refuses if prices changed since"),
         method: z.enum(POS_METHODS),
+        entity_id: z.string().optional().describe("entity_id from the card — refuses if the user switched business since"),
       },
       _meta: { ui: { resourceUri: POS_CARD_URI, visibility: ["app"] } },
     },
@@ -400,6 +427,11 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
       // ★ คิดใหม่ทั้งหมดจาก DB — ไม่เชื่อยอด/ราคาที่การ์ดส่งมา
       const card = await buildPosCard(ctx, a, a.previewed_at);
       if (typeof card === "string") return text(card, true);
+      // 🚨 D190 — การ์ดเปิดตอนเลือกกิจการหนึ่ง แล้วผู้ใช้สลับกิจการบนแถบบนของแอปก่อนกดขาย
+      //    = เมนู/สต็อก/เลขเอกสาร/บัญชี เป็นของอีกกิจการ → ห้ามขายเงียบ ๆ
+      if (a.entity_id && a.entity_id !== card.entity_id) {
+        return text(`ไม่ขาย: การ์ดนี้เปิดตอนเลือกกิจการ ${a.entity_id} แต่ตอนนี้แอปเลือกกิจการ ${card.entity_id} (${card.entity_name}) อยู่ — ให้ Claude เปิดการ์ดใหม่`, true);
+      }
       if (card.errors.length) return text("ไม่ขาย: " + card.errors.join(" · "), true);
       // 🚨 ราคาเมนูเปลี่ยนระหว่างเปิดการ์ดกับกดขาย = ยอดที่ผู้ใช้เห็นไม่ใช่ยอดที่จะขาย
       if (Math.abs(card.totals.grand_total - Number(a.expected_total)) > 0.005) {
@@ -427,6 +459,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
 
       const res = await posSaleCore(
         db,
+        card.entity_id,
         {
           customer: card.customer,
           items: card.lines.map((l) => ({ name: l.name, price: l.price, qty: l.qty })),

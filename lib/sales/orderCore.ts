@@ -7,6 +7,7 @@ import { processOrder, neededSerials, type OrderAction, type ActionPayload, type
 import { defaultRevenueCat } from "@/lib/sales/revenueCats";
 import { legacyDepositError, planActionError, planError, receiveAmountError, shipNowError, type PlanRowInput } from "@/lib/sales/installments";
 import { orderStateFor, customerIdFor, orderItemsFor, type SalesDb } from "@/lib/sales/orderLoaders";
+import { readSettings, settingValue } from "@/lib/shared/entitySettings";
 
 /**
  * แกนของแอปขาย (D172) — สร้างใบเสนอราคา · ประมวลผล action ออเดอร์ (ขอเลขเอกสาร + ลงบัญชี) · ขายหน้าร้าน
@@ -16,6 +17,10 @@ import { orderStateFor, customerIdFor, orderItemsFor, type SalesDb } from "@/lib
  * 🚨 ไม่มี side effect ของหน้าเว็บในไฟล์นี้: ไม่ revalidatePath · ไม่ส่ง LINE (lib/line ใช้ service role
  *    ซึ่ง connector ห้ามแตะ) — ผู้เรียกตัดสินเองจาก `lineMsg`
  * 🚨 ไม่มี service role ในไฟล์นี้ (connectorRoute.test.ts อ่านซอร์สตรวจ)
+ * ★ ทาง Y เฟส 3 (D190): ทุกตัวรับ `entityId` = "กิจการของจอ" (หน้าเว็บ) หรือกิจการล่าสุดที่เลือกในแอป (connector)
+ *   ⇒ ออเดอร์ · เลขเอกสาร · บิลรายรับ · หัวเอกสาร · บัญชีรับเงิน เป็นของกิจการเดียวกันเสมอ
+ *   (เลิก sales_doc_entity / sales_revenue_entity — 2 นิยามของ "กิจการของขาย" ที่เป็นต้นเหตุ R1)
+ *   ส่งกิจการเก่าจากแท็บที่ค้างจอ = entity_guard ใน DB บล็อกพร้อมบอกให้รีเฟรช
  */
 
 const failC = (error: string) => ({ ok: false as const, error });
@@ -94,19 +99,18 @@ export function buildQuotationDbPayload(input: QuotationPayload, isVat: boolean)
  */
 export async function saveQuotationCore(
   supabase: SalesDb,
+  entityId: string,
   input: QuotationPayload,
 ): Promise<
   | { ok: true; quNo: string; orderNo: string; quExpire: string; grandTotal: number; itemCount: number }
   | { ok: false; error: string }
 > {
-  const config = await loadRevenueConfig(supabase);
-  const vat = await resolveSalesVat(supabase, config.entityId);
-  if ("conflict" in vat) return { ok: false, error: vat.conflict };
+  const vat = await resolveSalesVat(supabase, entityId);
   const { p, items, totals } = buildQuotationDbPayload(withPlan(input), vat.isVat);
   // D146 — แผนงวดผิดต้องรู้ก่อนสร้างใบเสนอราคา (ไม่งั้นได้ใบเสนอราคาที่ไม่มีแผนค้างไว้)
   const planErr = quotationPlanError(input, totals.netPayable, vat.isVat);
   if (planErr) return { ok: false, error: planErr };
-  const { data, error } = await supabase.rpc("fn_save_quotation", { p, p_items: items });
+  const { data, error } = await supabase.rpc("fn_save_quotation", { p_entity: entityId, p, p_items: items });
   if (error) return { ok: false, error: mapDbError(error) };
   const res = data as { ok: boolean; qu_no: string; order_no: string; qu_expire: string };
   return {
@@ -120,47 +124,20 @@ export async function saveQuotationCore(
 }
 
 /**
- * สถานะ VAT ของกิจการที่ออกเอกสาร — **อ่านจาก DB ฝั่ง server เสมอ** (4.3)
+ * สถานะ VAT ของกิจการที่ขาย (= กิจการของจอ) — **อ่านจาก DB ฝั่ง server เสมอ** (4.3)
  *
  * 🚨 ห้ามรับค่านี้จาก client เด็ดขาด — หน้าเว็บส่ง `isVat: true` มาเองได้
  *    = ผู้ไม่จด VAT ออกใบกำกับภาษี (ผิด ประมวลรัษฎากร ม.86/13)
  *    (ด่านสุดท้ายคือ trigger ใน 0036 แต่ไม่ควรปล่อยให้ไปตายที่นั่น — error จะอ่านไม่รู้เรื่อง)
- *
- * คืน `null` เมื่อกิจการที่ออกเอกสารกับกิจการที่รับรายได้ **มีสถานะ VAT ต่างกัน** →
- * ผู้เรียกต้องปฏิเสธ ไม่ใช่เดาข้างใดข้างหนึ่ง (จะได้ใบเสนอราคาคิด VAT แต่ลงบัญชีไม่มี VAT)
+ * 🔁 D190: เดิมมีกรณี "กิจการออกเอกสาร ≠ กิจการรับรายได้ และ VAT ต่างกัน" ต้องปฏิเสธ —
+ *    ทาง Y ยุบเหลือกิจการเดียว (ออเดอร์ = เอกสาร = บิลรายรับ) กรณีนั้นจึงไม่มีอีก
+ * 🚨 D89: อ่านไม่ได้ต้องฟ้อง (เดาว่าจด VAT = ใบกำกับของกิจการที่ไม่จด)
  */
-export async function resolveSalesVat(
-  supabase: SalesDb,
-  revenueEntityId: string,
-): Promise<{ isVat: boolean } | { conflict: string }> {
-  const [{ data: st }, { data: ents }] = await Promise.all([
-    supabase.from("app_settings").select("kind, value").in("kind", ["sales_doc_entity", "sales_revenue_entity"]),
-    supabase.from("entities").select("entity_id, is_vat"),
-  ]);
-  const rows = ents ?? [];
-  const vatOf = (id: string) => rows.find((e) => e.entity_id === id)?.is_vat;
-
-  const docId =
-    (st ?? []).find((r) => r.kind === "sales_doc_entity")?.value ||
-    (st ?? []).find((r) => r.kind === "sales_revenue_entity")?.value ||
-    revenueEntityId;
-
-  const docVat = vatOf(docId);
-  // ไม่พบกิจการ = ถือว่าจด VAT (พฤติกรรมเดิม) — อย่าบล็อกคนที่ยังไม่ได้ตั้งค่าให้ครบ
-  const isVat = docVat !== false;
-
-  if (revenueEntityId && revenueEntityId !== docId) {
-    const revVat = vatOf(revenueEntityId);
-    if (revVat !== undefined && revVat !== docVat) {
-      return {
-        conflict:
-          `กิจการที่ออกเอกสาร (${docId}) กับกิจการที่รับรายได้ (${revenueEntityId}) ` +
-          `มีสถานะ VAT ต่างกัน — ระบบไม่เดาให้ว่าจะคิด VAT หรือไม่ ` +
-          `เพราะจะได้เอกสารกับบัญชีที่ตัวเลขไม่ตรงกัน · ไปแก้ที่ บัญชี → ตั้งค่า ให้ตรงกันก่อน`,
-      };
-    }
-  }
-  return { isVat };
+export async function resolveSalesVat(supabase: SalesDb, entityId: string): Promise<{ isVat: boolean }> {
+  const { data, error } = await supabase.from("entities").select("is_vat").eq("entity_id", entityId).maybeSingle();
+  if (error) throw new Error(`อ่านสถานะ VAT ของกิจการไม่สำเร็จ: ${mapDbError(error)}`);
+  // ไม่พบกิจการ = ถือว่าจด VAT (พฤติกรรมเดิม) — ด่านจริงคือ entity_guard + trigger 0036
+  return { isVat: data?.is_vat !== false };
 }
 
 export type SalesDocType = "sales_inv" | "sales_tax" | "sales_rcpt";
@@ -170,24 +147,29 @@ export type SalesDocType = "sales_inv" | "sales_tax" | "sales_rcpt";
  *    ตอนนี้ตัวออกเลขมีด่านสิทธิ์/รูปแบบที่ raise ได้จริง ต้องหยุดทั้งรายการแทน
  * ★ จุดเดียวในไฟล์ที่ขอเลข (docNumberingSql.test.ts ล็อก) — ใบแจ้งหนี้รายงวด (D145) ก็มาทางนี้
  */
-export async function nextSalesDocNo(supabase: SalesDb, type: SalesDocType, docDate: string): Promise<string> {
-  const { data, error } = await supabase.rpc("fn_next_doc_no", { p_type: type, p_entity: null, p_date: docDate });
+export async function nextSalesDocNo(
+  supabase: SalesDb,
+  entityId: string,
+  type: SalesDocType,
+  docDate: string,
+): Promise<string> {
+  // ★ D190 — เลขขายนับต่อกิจการ: ส่งกิจการของจอ (DB ตรวจว่าตรงกับที่เลือกอยู่ + ตัวนำหน้าไม่ชนกิจการอื่น)
+  const { data, error } = await supabase.rpc("fn_next_doc_no", { p_type: type, p_entity: entityId, p_date: docDate });
   if (error || !data) throw new Error(error ? mapDbError(error) : "ออกเลขเอกสารไม่สำเร็จ");
   return data as string;
 }
 
-/** config รายรับขาย (บัญชี + กิจการ) จาก app_settings — go-live ต้องตั้งค่า */
-export async function loadRevenueConfig(supabase: SalesDb) {
-  const { data } = await supabase
-    .from("app_settings")
-    .select("kind, value")
-    .in("kind", ["sales_revenue_account", "sales_revenue_entity", "sales_cash_account"]);
-  const get = (k: string) => (data ?? []).find((r) => r.kind === k)?.value as string | undefined;
+/**
+ * config รายรับขายของกิจการ (บัญชีรับเงิน + บัญชีเงินสด) — ค่าตั้งต่อกิจการ (D190 · settings_for)
+ * ★ `entityId` = กิจการของออเดอร์/จอ = กิจการที่บิลรายรับลง (DB บังคับซ้ำใน fn_apply_order_action)
+ */
+export async function loadRevenueConfig(supabase: SalesDb, entityId: string) {
+  const rows = await readSettings(supabase, ["sales_revenue_account", "sales_cash_account"], entityId);
   return {
-    accountName: get("sales_revenue_account") ?? "",
-    entityId: get("sales_revenue_entity") ?? "",
+    accountName: settingValue(rows, "sales_revenue_account"),
+    entityId,
     // D142 — ไม่ตั้ง = เงินสดลงบัญชีหลักเหมือนเดิม (revenueAccountFor ตัดสิน)
-    cashAccountName: get("sales_cash_account") ?? "",
+    cashAccountName: settingValue(rows, "sales_cash_account"),
   };
 }
 
@@ -202,6 +184,7 @@ export async function loadRevenueConfig(supabase: SalesDb) {
  */
 export async function applyOrderActionCore(
   supabase: SalesDb,
+  entityId: string,
   quNo: string,
   action: OrderAction,
   payload: ActionPayload,
@@ -210,15 +193,16 @@ export async function applyOrderActionCore(
   | { ok: false; error: string }
 > {
   const order = await orderStateFor(supabase, quNo);
-  if (!order) return { ok: false, error: "ไม่พบออเดอร์นี้ในระบบ" };
+  if (!order) return { ok: false, error: "ไม่พบออเดอร์นี้ในกิจการที่เลือกอยู่ — ถ้าเพิ่งสลับกิจการบนแถบบน ให้รีเฟรชหน้านี้" };
 
-  const config = await loadRevenueConfig(supabase);
-  // ต้องมีกิจการรับรายได้ก่อน (RECEIVE_REVENUE ลง transactions ต้องมี entity_id ที่มีจริง)
+  const config = await loadRevenueConfig(supabase, entityId);
+  // ต้องมีบัญชีรับรายได้ของกิจการนี้ก่อน (RECEIVE_REVENUE ลง transactions.account_name)
+  //   🔁 D190: เดิมเช็ค "กิจการที่รับรายได้" (ยุบแล้ว — กิจการ = กิจการของออเดอร์เสมอ) ⇒ เหลือบัญชีต่อกิจการ
+  //   ★ กิจการที่ 2 เพิ่งเปิดขาย = ยังไม่มีบัญชีของตัวเอง → หยุดตรงนี้ ไม่ลงบิลที่ไม่มีบัญชี/ลงบัญชีของบริษัทอื่น
   const needsRevenue = actionPostsRevenue(action); // แหล่งเดียวกับประโยคบนจอ (D100)
-  if (needsRevenue && !config.entityId) {
-    // 🪤 ของเดิมชี้ให้ไปเปิดไฟล์เอกสาร + บอกชื่อ kind ใน DB ทั้งที่ **ไม่มีหน้าจอให้ตั้งเลย**
-    //    (D80) — ตอนนี้ตั้งได้จากในแอปแล้ว ข้อความต้องพาไปถึงที่
-    return { ok: false, error: "ยังไม่ได้ตั้งกิจการที่รับรายได้จากการขาย — ไปที่ ตั้งค่า → กิจการ → การ์ด “กิจการและบัญชีที่รับรายได้จากการขาย”" };
+  if (needsRevenue && !config.accountName) {
+    // 🪤 D80 — ข้อความต้องพาไปถึงหน้าที่ตั้งได้จริง
+    return { ok: false, error: `ยังไม่ได้ตั้งบัญชีที่รับรายได้จากการขายของกิจการ ${entityId} — ไปที่ ตั้งค่า → กิจการ → การ์ด “บัญชีที่รับรายได้จากการขาย” (ตั้งค่าตามกิจการที่เลือกบนแถบบน)` };
   }
 
   // ── D145 — แบ่งชำระหลายงวด: ปุ่มต้องตรงกับชนิดออเดอร์ · รับตามลำดับ · ยอดงวดสุดท้ายต้องเต็ม ──
@@ -255,8 +239,7 @@ export async function applyOrderActionCore(
 
   // generate เลข INV/TAX เฉพาะที่ needed (atomic ผ่าน counters)
   // 4.3 — กิจการไม่จด VAT ไม่มีสิทธิ์ได้เลขใบกำกับภาษี (ด่านสุดท้ายคือ trigger ใน 0036)
-  const vat = await resolveSalesVat(supabase, config.entityId);
-  if ('conflict' in vat) return { ok: false, error: vat.conflict };
+  const vat = await resolveSalesVat(supabase, entityId);
   const need = neededSerials(action, order, vat.isVat, { seq: payload.installmentSeq, amount: payload.amount });
   const gen: GeneratedSerials = {};
 
@@ -277,12 +260,12 @@ export async function applyOrderActionCore(
   const payType = vat.isVat ? "sales_tax" : "sales_rcpt";
 
   /** ขอเลขเอกสาร 1 ใบ ของวันที่บนเอกสาร (ดู nextSalesDocNo) */
-  const nextDoc = (type: SalesDocType) => nextSalesDocNo(supabase, type, docDate);
+  const nextDoc = (type: SalesDocType) => nextSalesDocNo(supabase, entityId, type, docDate);
   /** เลขที่เขียนบนใบกระดาษไปแล้ว — ต้องยังไม่มีเอกสารใช้ (สิทธิ์ sales.config ตรวจใน RPC) */
   async function manualDoc(type: "sales_inv" | "sales_tax" | "sales_rcpt", no: string): Promise<string> {
     const bad = manualNoError(no);
     if (bad) throw new Error(bad);
-    const { data, error } = await supabase.rpc("fn_doc_manual_check", { p_type: type, p_no: no });
+    const { data, error } = await supabase.rpc("fn_doc_manual_check", { p_type: type, p_entity: entityId, p_no: no });
     if (error) throw new Error(mapDbError(error));
     if (data === true) throw new Error(`เลข ${no} มีเอกสารใช้อยู่แล้ว — ตรวจเลขบนใบกระดาษอีกครั้ง`);
     return no;
@@ -307,6 +290,7 @@ export async function applyOrderActionCore(
   const result = processOrder(order, action, { ...payload, docDate }, items, gen, contact, { ...config, isVat: vat.isVat });
 
   const { data, error } = await supabase.rpc("fn_apply_order_action", {
+    p_entity: entityId,
     p_qu_no: quNo,
     p_update: result.update,
     p_revenue: result.revenue,
@@ -357,6 +341,7 @@ export type PosSalePayload = {
  */
 export async function posSaleCore(
   supabase: SalesDb,
+  entityId: string,
   input: PosSalePayload,
   userName: string,
 ): Promise<{ ok: false; error: string } | { ok: true; data: PosSaleResult; lineMsg: string }> {
@@ -380,7 +365,7 @@ export async function posSaleCore(
   const category = defaultRevenueCat((cats.data ?? []).map((r) => String(r.value ?? "")));
 
   // ① สร้างออเดอร์ (ไม่ยิง LINE — บิลเดียวต้องได้ข้อความเดียว)
-  const saved = await saveQuotationCore(supabase, {
+  const saved = await saveQuotationCore(supabase, entityId, {
     customer: input.customer,
     items: input.items,
     discount: input.discount,
@@ -395,7 +380,7 @@ export async function posSaleCore(
   if (!saved.ok) return failC(saved.error);
 
   // ② รับเงินเต็มจำนวน + ลงบัญชี (ยอดมาจาก outstanding_balance ของใบที่เพิ่งสร้าง)
-  const paid = await applyOrderActionCore(supabase, saved.quNo, "FULL_PAYMENT_AND_SEND", {
+  const paid = await applyOrderActionCore(supabase, entityId, saved.quNo, "FULL_PAYMENT_AND_SEND", {
     method: input.method,
     docDate,
     manualNos: input.manualNo?.trim() ? { pay: input.manualNo.trim() } : undefined,
@@ -409,6 +394,7 @@ export async function posSaleCore(
 
   // ③ ตัดสต็อก (คลังทั่วไป + สต็อกสุราที่เข้าฟอร์ม ภส.)
   const { data: fulfilData, error: fulfilErr } = await supabase.rpc("fn_confirm_fulfillment", {
+    p_entity: entityId,
     p_qu_no: saved.quNo,
     p_user: userName || "pos",
     p_date: docDate, // ★ ฟอร์ม ภส. วันเดียวกับใบเสร็จ (D100 เฟส 3)

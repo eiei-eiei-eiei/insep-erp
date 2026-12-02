@@ -9,6 +9,7 @@ import { printSalesDocs, type CompanyInfo, type OrderLike } from "./print";
 import { can, toRole } from "@/lib/shared/roles";
 import { Modal, ModalCancel, todayISO } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { shipDateError, shipDateNote } from "@/lib/sales/backdate";
 import { Button, SkeletonCard, SkeletonTable } from "@/lib/shared/page";
 
@@ -34,6 +35,8 @@ export function WarehouseTab({ role, company, active, hasProduction }: { role: s
 }
 
 function PendingOrders({ canWrite, company, active, txt }: { canWrite: boolean; company: CompanyInfo; active: boolean; txt: SalesProductionText }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const [orders, setOrders] = useState<WarehouseOrder[]>([]);
   const [loading, setLoading] = useState(true);
@@ -80,7 +83,7 @@ function PendingOrders({ canWrite, company, active, txt }: { canWrite: boolean; 
     setAsk(null);
     setMsg(null);
     setBusy(o.quNo);
-    confirmFulfillmentAction(o.quNo, "warehouse", date).then((r) => {
+    confirmFulfillmentAction(entityId, o.quNo, "warehouse", date).then((r) => {
       setBusy(null);
       if (r.ok) {
         setMsg({ ok: true, text: `จัดส่ง ${o.orderNo} + ตัดสต็อกเรียบร้อย` });
@@ -182,6 +185,8 @@ function PendingOrders({ canWrite, company, active, txt }: { canWrite: boolean; 
 }
 
 function StockPanel({ canWrite, active, txt }: { canWrite: boolean; active: boolean; txt: SalesProductionText }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const [stock, setStock] = useState<StockItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -218,7 +223,7 @@ function StockPanel({ canWrite, active, txt }: { canWrite: boolean; active: bool
     if (!form.itemCode || !form.qty) return setMsg({ ok: false, text: "เลือกสินค้า + ระบุจำนวน" });
     setMsg(null);
     setPending(true);
-    manualStockMoveAction(form, "warehouse").then((r) => {
+    manualStockMoveAction(entityId, form, "warehouse").then((r) => {
       setPending(false);
       if (r.ok) {
         const d = r.data as { newStock: number };

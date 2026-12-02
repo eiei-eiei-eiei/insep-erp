@@ -14,6 +14,8 @@ import { ModuleTabs, PageHeader } from "@/lib/shared/page";
 import { slugFromLabel, tabsFor } from "@/lib/shared/tabs";
 import { can, toRole, ROLE_LABEL } from "@/lib/shared/roles";
 import { useTabUrl } from "../../_components/useTabUrl";
+import { ScreenEntityBadge, ScreenEntityProvider } from "@/lib/shared/screenEntityContext";
+import type { ScreenEntity } from "@/lib/shared/screenEntity";
 
 type Tab = string;
 
@@ -21,7 +23,7 @@ type Tab = string;
 //   (แถบเมนูด้านบนต้องอ่านชุดเดียวกันไปทำดร็อปดาวน์ ไม่งั้นสองที่จะเพี้ยนกันวันใดวันหนึ่ง)
 //   ที่นี่ slug = key เดิม (create/orders/warehouse/sync/manage) จึงไม่ต้องแปลงชื่อ
 
-export function SalesApp({ boot }: { boot: SalesBoot }) {
+export function SalesApp({ boot, entity }: { boot: SalesBoot; entity: ScreenEntity }) {
   const role = toRole(boot.role);
   const allowedTabs = tabsFor("sales", role);
   const allowed = allowedTabs.map((t) => t.slug);
@@ -46,8 +48,11 @@ export function SalesApp({ boot }: { boot: SalesBoot }) {
   }
 
   return (
+    // ทาง Y (D190) — ทุกแท็บอ่าน useScreenEntity() แล้วส่ง entityId ไปกับทุกปุ่มบันทึก
+    <ScreenEntityProvider value={entity}>
     <div>
       <PageHeader icon={<IconCart size={24} />} title="ขาย">
+        <ScreenEntityBadge entity={entity} />
         <span className="text-faint">บทบาท <b>{ROLE_LABEL[role]}</b></span>
       </PageHeader>
 
@@ -76,5 +81,6 @@ export function SalesApp({ boot }: { boot: SalesBoot }) {
       {visited.has("sync") && <div className={show("sync")}><SyncHistoryTab active={tab === "sync"} /></div>}
       {visited.has("manage") && <div className={show("manage")}><MenuTab active={tab === "manage"} hasProduction={boot.hasProduction} /></div>}
     </div>
+    </ScreenEntityProvider>
   );
 }

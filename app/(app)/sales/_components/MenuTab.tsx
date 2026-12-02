@@ -9,12 +9,15 @@ import type { SaleMenuRow } from "../data";
 
 import { salesProductionText, menuCategoryOptions } from "@/lib/sales/productionText";
 import { SkeletonTable } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type LinkOpts = { products: { id: string; name: string }[]; warehouse: { id: string; name: string }[] };
 
 const EMPTY = { id: 0, menuName: "", price: 0, category: "สุรา", productId: "", multiplier: 1 };
 
 export function MenuTab({ active, hasProduction }: { active: boolean; hasProduction: boolean }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   // D133 — ไม่มีโมดูลผลิต = เมนูใหม่เป็นหมวด "ทั่วไป" และไม่มีหมวด "สุรา" ให้เลือก
   const empty = { ...EMPTY, category: salesProductionText(hasProduction).defaultMenuCategory };
   const [rows, setRows] = useState<SaleMenuRow[]>([]);
@@ -56,14 +59,14 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
   }
   function save() {
     if (!form.menuName.trim()) return setMsg({ ok: false, text: "กรอกชื่อเมนู" });
-    run(() => saveSaleMenuAction(form), form.id ? "แก้ไขเมนูแล้ว" : "เพิ่มเมนูแล้ว", () => {
+    run(() => saveSaleMenuAction({ ...form, entityId }), form.id ? "แก้ไขเมนูแล้ว" : "เพิ่มเมนูแล้ว", () => {
       reset();
       refresh();
     });
   }
   async function del(r: SaleMenuRow) {
     if (!(await ask({ title: `ลบเมนู "${r.menuName}"?`, confirmText: "ลบเมนู", danger: true }))) return;
-    run(() => deleteSaleMenuAction(r.id), "ลบเมนูแล้ว", () => {
+    run(() => deleteSaleMenuAction(entityId, r.id), "ลบเมนูแล้ว", () => {
       if (form.id === r.id) reset();
       refresh();
     });

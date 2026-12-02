@@ -13,6 +13,7 @@ import { can, toRole } from "@/lib/shared/roles";
 import { todayISO } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { manualNoError, saleDateError, saleDateNote } from "@/lib/sales/backdate";
 
 const METHODS: string[] = [...POS_METHODS];
@@ -25,6 +26,8 @@ const METHODS: string[] = [...POS_METHODS];
  */
 export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean }) {
   // ★ ชื่อ df ไม่ใช่ d — ในไฟล์นี้มี `const d = r.data` ในฟังก์ชันขายอยู่แล้ว (กันชื่อบังกัน)
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const df = useDateFmt();
   const canConfig = can(toRole(boot.role), "sales.config");
   const [menu, setMenu] = useState<MenuRow[]>(boot.menu);
@@ -96,7 +99,7 @@ export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean 
     const t = totals;
     const w = openPrintWindow(); // เปิดก่อน await กัน popup blocker (มือถือ/iPad)
     try {
-      const r = await posSaleAction({
+      const r = await posSaleAction(entityId, {
         customer: { id: customer.id, name: customer.name },
         items: snap,
         discount,
@@ -160,7 +163,7 @@ export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean 
       );
       clearBill();
       // ดึงสต็อกใหม่ ไม่งั้นบิลถัดไปเตือนจากตัวเลขเก่า
-      const fresh = await getSalesBootstrapAction();
+      const fresh = await getSalesBootstrapAction(entityId);
       setMenu(fresh.menu);
     } finally {
       setBusy(false);
@@ -168,7 +171,7 @@ export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean 
   }
 
   function saveWalkin(id: string) {
-    savePosWalkinContactAction(id).then((r) => {
+    savePosWalkinContactAction(entityId, id).then((r) => {
       if (!r.ok) {
         setMsg({ ok: false, text: r.error ?? "บันทึกไม่สำเร็จ" });
         return;

@@ -131,14 +131,20 @@ export async function getApAr(entityId: string) {
     }
   }
 
-  // ยอดค้างออเดอร์ขาย (ถ้ามีตาราง/ข้อมูล) — read-only (sales_orders ไม่มี entity_id)
+  // ยอดค้างออเดอร์ขาย — read-only
+  // 🔁 D190 (ทาง Y เฟส 3): ออเดอร์ขายเห็นได้เฉพาะ "กิจการที่เลือกบนแถบบน" (RLS 0118) ไม่ใช่ตัวกรองกิจการของหน้าบัญชี
+  //    ⇒ บอกบนจอว่าเป็นออเดอร์ของกิจการไหน · กรองบัญชีเป็นกิจการอื่น = ไม่โชว์ (ไม่งั้นเอาออเดอร์ของ X ไปปนหน้าของ Y)
+  const cur = await supabase.rpc("my_current_entity");
+  const salesEntity = cur.error ? "" : String(cur.data ?? "");
+  const salesHidden = !(!entityId || entityId === "ALL" || entityId === salesEntity);
   let salesOutstanding: SalesOutstandingRow[] = [];
-  const so = await supabase
-    .from("sales_orders")
-    .select("qu_no, order_no, customer_name, outstanding_balance, status")
-    .gt("outstanding_balance", 0);
-  if (!so.error) {
-    salesOutstanding = (so.data ?? []).map((r) => ({
+  if (!salesHidden) {
+    // ★ ทนพังโดยตั้งใจ (readGuard.test) — ลูกค้าที่ไม่ได้ซื้อโมดูลขายอ่านไม่ได้ ห้ามทำให้หน้าลูกหนี้พังทั้งหน้า
+    const so = await supabase
+      .from("sales_orders")
+      .select("qu_no, order_no, customer_name, outstanding_balance, status")
+      .gt("outstanding_balance", 0);
+    if (!so.error) salesOutstanding = (so.data ?? []).map((r) => ({
       quNo: (r.qu_no as string) ?? "",
       orderNo: (r.order_no as string) ?? "",
       customerName: (r.customer_name as string) ?? "",
@@ -163,6 +169,10 @@ export async function getApAr(entityId: string) {
     payableByContact: groupBy(payable),
     receivableByContact: groupBy(receivable),
     salesOutstanding,
+    /** D190 — ออเดอร์ขายข้างบนเป็นของกิจการนี้ (กิจการที่เลือกบนแถบบน) */
+    salesEntity,
+    /** D190 — ตัวกรองกิจการของหน้าบัญชี ≠ แถบบน → ไม่โชว์ออเดอร์ (บอกให้สลับแถบบน) */
+    salesHidden,
   };
 }
 

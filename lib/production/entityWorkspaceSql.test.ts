@@ -68,15 +68,16 @@ const EXEMPT: Record<string, string> = {
   trg_update_stock_product: "trigger บน log_product — ส่ง entity ของแถวต่อ",
   recompute_stock_product: "ซ่อมสต็อกทั้ง tenant ทุกกิจการ (ด่าน tenant + prod.write ในตัว · 0074)",
   fn_excise_months_open:
-    "อ่านอย่างเดียวคืน boolean · ผู้เรียกคือ definer ฝั่งขาย (ยกเลิก/ลดหนี้) ที่ส่งกิจการของออเดอร์ — " +
-    "ใส่ด่านตรงนี้ = ยกเลิกออเดอร์ล้มเมื่อแถบบนอยู่กิจการอื่น (ขายยังไม่ทำตามกิจการจนเฟส 3)",
+    "อ่านอย่างเดียวคืน boolean · 🔁 D190 (0118): ปิดจาก authenticated + นับเฉพาะแถวของกิจการ — " +
+    "ผู้เรียกมีแต่ definer ที่ผ่าน entity_guard แล้ว (fn_cancel_order = sales.config · fn_excise_recompute_hidden = prod.*)",
   fn_raw_spirit_remaining: "invoker อ่านอย่างเดียว (RLS คุม) · ผู้เรียกเดียวคือ fn_open_redistill_lot ที่ผ่านด่านแล้ว",
   fn_doc_nos: "invoker อ่านอย่างเดียว (RLS คุม) · ผู้เรียกคือตัวออกเลขที่ผ่าน fn_doc_issue_guard แล้ว",
   fn_mig_truncate: "service role เท่านั้น (D82)",
   fn_mig_set_triggers: "service role เท่านั้น (D82)",
-  fn_confirm_fulfillment: "ฝั่งขาย — เฟส 3 (ใช้กิจการของออเดอร์ · DB บังคับสินค้ากิจการเดียวกันด้วย FK 0116)",
-  fn_cancel_order: "ฝั่งขาย — เฟส 3",
-  fn_sales_credit_note: "ฝั่งขาย — เฟส 3",
+  // 🔁 D190 (0118) — ฝั่งขายมีด่าน entity_guard แล้ว · ตรวจที่ lib/sales/entityWorkspaceSql.test.ts (เทสนี้คุมแค่ฝั่งผลิต)
+  fn_confirm_fulfillment: "ฝั่งขาย — ด่านอยู่ใน 0118 (lib/sales/entityWorkspaceSql.test.ts)",
+  fn_cancel_order: "ฝั่งขาย — ด่านอยู่ใน 0118 (lib/sales/entityWorkspaceSql.test.ts)",
+  fn_sales_credit_note: "ฝั่งขาย — ด่านอยู่ใน 0118 (lib/sales/entityWorkspaceSql.test.ts)",
 };
 
 describe("D189 · ฟังก์ชันผลิตเรียก entity_guard (นิยามล่าสุด)", () => {

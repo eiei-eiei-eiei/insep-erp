@@ -4,12 +4,12 @@ import { getTenantPlan } from "@/lib/shared/tenant-plan";
 import { companySectionsFor } from "@/lib/shared/moduleScope";
 
 export default async function CompanySettingsPage() {
-  const [{ entities, docEntityId, revenueEntityId, revenueAccountName, cashAccountName, accounts }, plan] = await Promise.all([
+  const [{ entities, current, revenueAccountName, cashAccountName, accounts }, plan] = await Promise.all([
     getCompanySettings(),
     getTenantPlan(),
   ]);
 
-  if (entities.length === 0) {
+  if (entities.length === 0 || !current) {
     return (
       <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
         ยังไม่มีข้อมูลกิจการ (entities) — ติดต่อผู้ดูแลระบบเพื่อเปิดกิจการก่อน
@@ -20,8 +20,7 @@ export default async function CompanySettingsPage() {
     <CompanyCard
       sections={companySectionsFor(plan.modules)}
       entities={entities}
-      docEntityId={docEntityId}
-      revenueEntityId={revenueEntityId}
+      current={current}
       revenueAccountName={revenueAccountName}
       cashAccountName={cashAccountName}
       accounts={accounts}

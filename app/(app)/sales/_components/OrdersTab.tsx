@@ -7,6 +7,7 @@ import type { SalesBoot, OrderRow, OrderItem } from "./types";
 import { Card, NumInput, Select, StatusBadge, TextInput, useSaver, fmt, LoadError } from "./ui";
 import { todayISO } from "./ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { getOrdersAction, getOrderItemsAction, getOrderPaymentsAction, getOrderPlanAction, processOrderActionAction, voidDepositInvoiceAction, getCreditNotesAction, getCreditNoteNosAction } from "../actions";
 import { planTermsLines } from "@/lib/sales/installments";
 import { type OrderAction, type ActionPayload } from "@/lib/sales/orders";
@@ -39,6 +40,8 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
   // 🚨 ยกเลิกออเดอร์ / ยกเลิกใบแจ้งหนี้มัดจำ = **void ใบกำกับภาษีที่ออกไปแล้ว + คืนสต็อก**
   //    จึงเป็นระดับหัวหน้า ไม่ใช่ทุกคนที่ทำงานขายได้ (ผู้ใช้ตัดสิน D85)
   //    ★ แยกจาก canWrite โดยตั้งใจ — RPC ฝั่ง DB ก็เช็ค sales.config ซ้ำอีกชั้น
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const canCancel = can(toRole(boot.role), "sales.config");
   const [orders, setOrders] = useState<OrderRow[]>([]);
@@ -194,7 +197,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
       danger: true,
     }))) return;
     setMsg(null);
-    voidDepositInvoiceAction(o.quNo).then((r) => {
+    voidDepositInvoiceAction(entityId, o.quNo).then((r) => {
       if (r.ok) {
         setMsg({ ok: true, text: `ยกเลิกใบแจ้งหนี้มัดจำของ ${o.quNo} แล้ว` });
         refresh();
@@ -543,6 +546,8 @@ function PaymentDialog({
   onClose: () => void;
   onDone: (text: string) => void;
 }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const isDepositInvoice = action === "ISSUE_INVOICE_DEPOSIT"; // D45 — วางบิลมัดจำ (ยังไม่รับเงิน)
   const isInstallment = action === "RECEIVE_INSTALLMENT"; // D147
@@ -589,7 +594,7 @@ function PaymentDialog({
         ? { inv: manualFields.inv ? manualInv.trim() : "", pay: manualFields.pay ? manualPay.trim() : "" }
         : undefined,
     };
-    run(() => processOrderActionAction(order.quNo, action, payload), "", (data) => {
+    run(() => processOrderActionAction(entityId, order.quNo, action, payload), "", (data) => {
       const d = data as { warning?: string };
       onDone(
         d.warning ? `บันทึกแล้ว — ${d.warning}`

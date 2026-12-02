@@ -11,6 +11,7 @@ import {
   type EditPaymentResult, type SalesPayment,
 } from "@/lib/sales/payments";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { editPaymentMethodAction, getOrderItemsAction, getOrderPaymentsAction } from "../actions";
 import { openPrintWindow, printSalesDocs, type OrderLike } from "./print";
 import { Button, SkeletonText } from "@/lib/shared/page";
@@ -34,6 +35,8 @@ export function EditPaymentDialog({
   /** แก้สำเร็จ → ให้หน้าจัดการออเดอร์โหลดใหม่ (ช่องวิธีชำระของออเดอร์เปลี่ยนด้วย) */
   onChanged: () => void;
 }) {
+  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const [payments, setPayments] = useState<SalesPayment[] | null>(null);
   const [err, setErr] = useState(false);
@@ -72,7 +75,7 @@ export function EditPaymentDialog({
   function save(p: SalesPayment) {
     const chequeDetail = method === "เช็ค" ? chequeText(bank, chequeNo, chequeDate) : "";
     run(
-      () => editPaymentMethodAction({ quNo: order.quNo, seq: p.seq, method, chequeDetail }),
+      () => editPaymentMethodAction({ entityId, quNo: order.quNo, seq: p.seq, method, chequeDetail }),
       "",
       (data) => {
         showToast({ ok: true, text: editPaymentDoneText(method, data as EditPaymentResult) });

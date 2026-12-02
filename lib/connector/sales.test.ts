@@ -124,7 +124,7 @@ describe("C9 — checkPos", () => {
 
 describe("C9 — การ์ดขายหน้าร้าน", () => {
   const base: PosCardData = {
-    card: "pos", tenant_slug: "x", previewed_at: "2026-11-14T10:00:00.000Z", sale_date: "2026-11-14",
+    card: "pos", tenant_slug: "x", entity_id: "EID01", entity_name: "กิจการทดสอบ", previewed_at: "2026-11-14T10:00:00.000Z", sale_date: "2026-11-14",
     customer: { id: "C-1", name: "ลูกค้าทั่วไป" }, items: [], lines: [], discount: 0,
     totals: { grand_incl: 700, before_vat: 654.21, vat: 45.79, grand_total: 700 },
     is_vat: true, doc_title: posDocTitle(true), method: "เงินสด", methods: [...POS_METHODS], errors: [], warnings: [],
@@ -194,7 +194,7 @@ describe("C9 — 🚨 กติกาอ่านซอร์ส", () => {
 
   it("🚨 หน้าขายหน้าร้านในแอปกับ connector ใช้แกนเดียวกัน", () => {
     const act = code("app/(app)/sales/actions.ts");
-    expect(act).toMatch(/posSaleCore\(supabase, input, await currentUserName\(supabase\)\)/);
+    expect(act).toMatch(/posSaleCore\(supabase, entityId, input, await currentUserName\(supabase\)\)/);
     expect(act).not.toMatch(/rpc\("fn_save_quotation"/);
     const core = code("lib/sales/orderCore.ts");
     expect(core).not.toMatch(/revalidatePath|sendLine|createClient\(/);

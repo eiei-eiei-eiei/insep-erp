@@ -4,14 +4,16 @@ import { brandingFromSettings, type Branding } from "@/lib/shared/branding";
 import type { EditLogRow } from "@/lib/shared/editLog";
 import { mustRead } from "@/lib/shared/dbError";
 import { getTenantPlan } from "@/lib/shared/tenant-plan";
-import { activeAccountNames } from "@/lib/accounting/bankAccounts";
+import { accountsFor } from "@/lib/accounting/bankAccounts";
+import { readSettings, settingValue } from "@/lib/shared/entitySettings";
+import { readScreenEntity, type ScreenEntity } from "@/lib/shared/screenEntity";
 import { DOC_GROUPS, type DocEntityParam, type DocNumberingRow } from "@/lib/shared/docNumbering";
 import { DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND, dateFormatsFromSettings, type DateFormats } from "@/lib/shared/dateFormat";
 
 /**
  * ตั้งค่า → เลขเอกสาร (D100)
  *
- * · เอกสารขาย = ออกในนามกิจการเดียว (`sales_doc_entity`) — RPC ตัดสินให้เอง ไม่ต้องเลือก
+ * · เอกสารขาย = นับแยกต่อกิจการ (D190 · ทาง Y Q4) · ปริยาย = กิจการที่เลือกบนแถบบน · ตัวนำหน้าห้ามซ้ำกิจการอื่น
  * · บาร์ = แยกกิจการ · ปริยายคือกิจการของบาร์ (`bar_entity`) → ถ้าไม่ได้ตั้ง ใช้กิจการแรก
  * 🚨 อ่านไม่ได้ = throw (D89) — หน้าที่ว่างเปล่าแล้วดูเหมือน "ยังไม่มีอะไรให้ตั้ง" คือคำโกหก
  */
@@ -23,10 +25,11 @@ export async function getDocNumberingSettings(params: Partial<Record<DocEntityPa
   modules: string[];
 }> {
   const supabase = await createClient();
-  const [ents, st, plan] = await Promise.all([
+  const [ents, st, plan, cur] = await Promise.all([
     supabase.from("entities").select("entity_id, name, is_default").order("entity_id"),
     supabase.from("app_settings").select("value").eq("kind", "bar_entity").maybeSingle(),
     getTenantPlan(),
+    supabase.rpc("my_current_entity"),
   ]);
   const entities = mustRead(ents, "รายชื่อกิจการ") as { entity_id: string; name: string; is_default: boolean }[];
   const known = (id: string | undefined | null): id is string => !!id && entities.some((e) => e.entity_id === id);
@@ -39,10 +42,12 @@ export async function getDocNumberingSettings(params: Partial<Record<DocEntityPa
     wht: known(params.wht) ? params.wht : main,
     // D189 — batch/ล็อตนับต่อกิจการ · ปริยาย = กิจการหลัก (ที่เก็บรูปแบบเดิมของทุกลูกค้า)
     prod: known(params.prod) ? params.prod : main,
+    // D190 — เลขขายนับต่อกิจการ · ปริยาย = กิจการที่เลือกบนแถบบน (หน้าขายออกเลขของกิจการนี้)
+    sales: known(params.sales) ? params.sales : known(cur.data as string) ? (cur.data as string) : main,
   };
 
-  // RPC คืนทุกชนิดของกิจการหนึ่ง → เรียกครั้งละกิจการ (ไม่เกิน 3 ครั้ง) แล้วแต่ละกลุ่มหยิบแถวของกิจการตัวเอง
-  const ids = [...new Set([entityOf.bar, entityOf.wht, entityOf.prod])];
+  // RPC คืนทุกชนิดของกิจการหนึ่ง → เรียกครั้งละกิจการ (ไม่เกิน 4 ครั้ง) แล้วแต่ละกลุ่มหยิบแถวของกิจการตัวเอง
+  const ids = [...new Set([entityOf.bar, entityOf.wht, entityOf.prod, entityOf.sales])];
   const lists = await Promise.all(
     ids.map(async (id) => {
       const list = await supabase.rpc("fn_doc_numbering_list", { p_entity: id || null });
@@ -83,42 +88,47 @@ export type SettingsEntity = {
   filing_method: string | null;
 };
 
-/** กิจการ + กิจการที่ใช้ออกเอกสารการค้า (คิวรีชุดเดียวกับที่ getBootstrap เคยใช้) */
+/**
+ * กิจการ + บัญชีรับรายได้ขายของกิจการที่เลือกบนแถบบน
+ * 🔁 D190 (ทาง Y Q9) — เลิก "กิจการที่ออกเอกสาร" / "กิจการที่รับรายได้" (กิจการของขาย = กิจการที่เลือกอยู่)
+ *    บัญชีรับเงิน/บัญชีเงินสด เป็นค่าตั้งต่อกิจการ (settings_for)
+ */
 export async function getCompanySettings(): Promise<{
   entities: SettingsEntity[];
-  docEntityId: string;
-  /** กิจการ + บัญชีที่รับรายได้ขาย (D80) — เดิมไม่มีหน้าจอตั้งเลย ต้องยิง SQL เอง */
-  revenueEntityId: string;
+  /** กิจการที่เลือกบนแถบบน (null = ผู้ใช้ไม่มีสิทธิ์กิจการใดเลย) — การ์ดบัญชีรับรายได้ตั้งให้กิจการนี้ */
+  current: ScreenEntity | null;
+  /** D80 — บัญชีที่รับรายได้ขายของกิจการที่เลือก (เดิมไม่มีหน้าจอตั้งเลย ต้องยิง SQL เอง) */
   revenueAccountName: string;
   /** D142 — บัญชีที่เงินสดจากการขายเข้า (ว่าง = ลงบัญชีหลักเหมือนเดิม) */
   cashAccountName: string;
   accounts: string[];
 }> {
   const supabase = await createClient();
-  const [entities, settings, accounts] = await Promise.all([
+  const [entities, current, accounts] = await Promise.all([
     supabase
       .from("entities")
       .select("entity_id, name, excise_id, sso_employer_no, is_vat, name_eng, tax_id, branch, address, phone, bank_line, filing_method")
       .order("entity_id"),
-    supabase
-      .from("app_settings")
-      .select("kind, value")
-      .in("kind", ["sales_doc_entity", "sales_revenue_entity", "sales_revenue_account", "sales_cash_account"]),
-    supabase.from("bank_accounts").select("account_name, active").order("account_name"),
+    readScreenEntity(supabase),
+    supabase.from("bank_accounts").select("account_name, entity_ids, active").order("account_name"),
   ]);
-  const byKind = (k: string) => (settings.data ?? []).filter((x) => x.kind === k).map((x) => x.value as string);
+  const st = current ? await readSettings(supabase, ["sales_revenue_account", "sales_cash_account"], current.entityId) : [];
+  const revenueAccountName = settingValue(st, "sales_revenue_account");
+  const cashAccountName = settingValue(st, "sales_cash_account");
+  const accRows = mustRead(accounts, "บัญชีเงิน") as { account_name: string; entity_ids: string[] | null; active: boolean | null }[];
   return {
-    entities: (entities.data ?? []) as SettingsEntity[],
-    // ยังไม่ตั้ง → ใช้กิจการที่รับรายได้ขายเป็นค่าตั้งต้น (D44)
-    docEntityId: byKind("sales_doc_entity")[0] ?? byKind("sales_revenue_entity")[0] ?? "",
-    revenueEntityId: byKind("sales_revenue_entity")[0] ?? "",
-    revenueAccountName: byKind("sales_revenue_account")[0] ?? "",
-    cashAccountName: byKind("sales_cash_account")[0] ?? "",
+    entities: mustRead(entities, "ข้อมูลกิจการ") as SettingsEntity[],
+    current,
+    revenueAccountName,
+    cashAccountName,
     // ★ D125: ตัดบัญชีที่ปิดใช้ออก แต่คงบัญชีที่ตั้งไว้อยู่แล้วทั้ง 2 ช่อง (ไม่งั้นช่องโชว์ว่างแล้วบันทึกทับ)
-    accounts: activeAccountNames(
-      (accounts.data ?? []) as { account_name: string; active: boolean | null }[],
-      [byKind("sales_revenue_account")[0], byKind("sales_cash_account")[0]],
-    ),
+    // ★ D190: เฉพาะบัญชีที่ผูกกิจการนี้ (หรือไม่ผูกกิจการ) — บัญชีของบริษัทอื่นไม่ขึ้นให้เลือก
+    accounts: [
+      ...new Set([
+        ...accountsFor(accRows, current?.entityId, revenueAccountName),
+        ...accountsFor(accRows, current?.entityId, cashAccountName),
+      ].map((a) => a.account_name)),
+    ].sort(),
   };
 }
 

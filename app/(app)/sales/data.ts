@@ -12,6 +12,7 @@ import { mustRead } from "@/lib/shared/dbError";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { menuWithStock } from "@/lib/sales/menuStock";
 import { loadPlansFor, mapPayment, PAYMENT_COLS, orderItemsFor, orderStateFor, customerIdFor, warehouseStockFor } from "@/lib/sales/orderLoaders";
+import { readSettings, settingValue } from "@/lib/shared/entitySettings";
 
 async function db() {
   return createClient();
@@ -41,8 +42,12 @@ export type CustomerRow = {
 
 const ENTITY_DOC_COLS = "entity_id, name, name_eng, tax_id, branch, address, phone, bank_line, is_vat";
 
-/** ข้อมูลตั้งต้นหน้าขาย: role + ลูกค้า (contacts) + เมนู (+ live stock) + กิจการที่ออกเอกสาร */
-export async function getSalesBootstrap() {
+/**
+ * ข้อมูลตั้งต้นหน้าขาย: role + ลูกค้า (contacts) + เมนู (+ live stock) + หัวเอกสาร
+ * ★ D190 (ทาง Y เฟส 3) — `entityId` = กิจการของจอ: หัวเอกสาร/VAT/ลูกค้าขาจร เป็นของกิจการนี้
+ *   (เลิก sales_doc_entity — กิจการของขาย = กิจการที่เลือกบนแถบบน) · ตารางขายกรองด้วย RLS ตามกิจการเดียวกัน
+ */
+export async function getSalesBootstrap(entityId: string) {
   const supabase = await db();
   const [{ data: user }, contacts, menu, stockP, whStock, entities, docSettings] = await Promise.all([
     supabase.auth.getUser(),
@@ -54,12 +59,9 @@ export async function getSalesBootstrap() {
     supabase.from("stock_product").select("product_id, balance"),
     supabase.from("warehouse_stock").select("item_code, qty"),
     supabase.from("entities").select(ENTITY_DOC_COLS).order("entity_id"),
-    supabase
-      .from("app_settings")
-      .select("kind, value, sort")
-      // D148 — income_cat = ลิสต์ "ประเภทรายได้" (หมวดหมู่รายรับของบัญชี · เรียงตาม sort เหมือนหน้าบัญชี)
-      .in("kind", ["sales_doc_entity", "sales_revenue_entity", "pos_walkin_contact", "income_cat", DOC_DATE_FORMAT_KIND])
-      .order("sort"),
+    // D148 — income_cat = ลิสต์ "ประเภทรายได้" (หมวดหมู่รายรับของบัญชี · เรียงตาม sort เหมือนหน้าบัญชี)
+    // D190 — pos_walkin_contact เป็นค่าต่อกิจการ (settings_for: ของกิจการ → ไม่มี ⇒ ค่ากลาง)
+    readSettings(supabase, ["pos_walkin_contact", "income_cat", DOC_DATE_FORMAT_KIND], entityId),
   ]);
 
   let role = "viewer";
@@ -103,12 +105,11 @@ export async function getSalesBootstrap() {
   }));
 
   // หัวเอกสารการค้า = ข้อมูลกิจการจาก DB (D44) — ไม่ hardcode แล้ว
-  const st = mustRead(docSettings, "ค่าตั้งของหน้าขาย") ?? [];
-  const wantedEntity =
-    st.find((r) => r.kind === "sales_doc_entity")?.value ?? st.find((r) => r.kind === "sales_revenue_entity")?.value ?? "";
+  // ★ D190 — ผู้ขายบนหัวเอกสาร = กิจการของจอ (ตัวเดียวกับที่ออเดอร์/เลข/บิลรายรับลง)
+  const st = docSettings;
   // 🚨 D89 — ว่าง = หัวเอกสารการค้าไม่มีชื่อ/เลขภาษีผู้ขาย และ isVat เด้งเป็น true
   //    → กิจการที่ไม่จด VAT จะโชว์บรรทัด VAT บนใบเสนอราคา
-  const docEntity = pickDocEntity(mustRead(entities, "ข้อมูลกิจการ") as EntityDocRow[], wantedEntity);
+  const docEntity = pickDocEntity(mustRead(entities, "ข้อมูลกิจการ") as EntityDocRow[], entityId);
   // D161 เฟส 3 — รูปแบบวันที่บนเอกสาร (ไม่ตั้ง = 06/11/2569 เท่าเดิม)
   const company = {
     ...companyFromEntity(docEntity),
@@ -124,7 +125,7 @@ export async function getSalesBootstrap() {
   //  ★ เก็บเป็น contact_id ไม่ใช่ชื่อ — เปลี่ยนชื่อลูกค้าแล้วยังชี้ถูก
   //  ★ ต้องยืนยันว่ายังมีอยู่จริงใน contacts ด้วย (ลบลูกค้าทิ้งแล้วค่าค้างใน app_settings
   //    = ขายไม่ได้พร้อม error FK ที่อ่านไม่รู้เรื่อง)
-  const walkinRaw = st.find((r) => r.kind === "pos_walkin_contact")?.value ?? "";
+  const walkinRaw = settingValue(st, "pos_walkin_contact");
   const posWalkinId = customers.some((c) => c.id === walkinRaw) ? walkinRaw : "";
 
   // D133 — ไม่มีโมดูลผลิต = ประโยคในแอปขายไม่พูดถึงสุรา/ฟอร์ม ภส.

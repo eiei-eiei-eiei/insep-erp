@@ -108,6 +108,9 @@ export const posDocTitle = (isVat: boolean) => (isVat ? "ใบกำกับ�
 export type PosCardData = {
   card: "pos";
   tenant_slug: string;
+  /** D190 — กิจการที่ขาย (กิจการล่าสุดที่เลือกในแอป) · pos_sell ปฏิเสธถ้าผู้ใช้สลับกิจการหลังเปิดการ์ด */
+  entity_id: string;
+  entity_name: string;
   /** เวลาเปิดการ์ด — ใช้รู้ว่าการ์ดนี้ขายไปแล้วหรือยัง (ออเดอร์หน้าร้านของลูกค้า+ยอดเดียวกันหลังเวลานี้) */
   previewed_at: string;
   sale_date: string;

@@ -648,6 +648,8 @@ async function posClick(b: HTMLElement) {
         items: pdata.items,
         discount: pdata.discount,
         method: pdata.method,
+        // D190 — กันขายผิดกิจการเมื่อผู้ใช้สลับกิจการในแอปหลังเปิดการ์ด
+        entity_id: pdata.entity_id,
       },
     });
     const sc = r.structuredContent as { sold?: boolean; message?: string; warning?: string } | undefined;

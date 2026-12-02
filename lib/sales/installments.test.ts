@@ -273,7 +273,8 @@ describe("S16 ใบเสนอราคา (D146)", () => {
     const dir = "supabase/migrations";
     const f = readdirSync(dir).filter((x) => x.endsWith(".sql")).sort().reverse()
       .find((x) => readFileSync(`${dir}/${x}`, "utf8").includes("create or replace function fn_sales_installment_invoice("));
-    expect(readFileSync(`${dir}/${f}`, "utf8")).toMatch(/set status = 'รอชำระมัดจำ'\s+where tenant_id = v_tenant and qu_no = p_qu_no and status = 'รอคอนเฟิร์ม'/);
+    // D190 (0118) — ค้นออเดอร์พ่วงกิจการ (tenant, entity, qu_no)
+    expect(readFileSync(`${dir}/${f}`, "utf8")).toMatch(/set status = 'รอชำระมัดจำ'\s+where tenant_id = v_tenant and entity_id = p_entity and qu_no = p_qu_no and status = 'รอคอนเฟิร์ม'/);
     const uq = readdirSync(dir).filter((x) => x.endsWith(".sql")).sort().reverse()
       .find((x) => readFileSync(`${dir}/${x}`, "utf8").includes("create or replace function fn_update_quotation("));
     expect(readFileSync(`${dir}/${uq}`, "utf8")).toMatch(/if v_status <> 'รอคอนเฟิร์ม' then/);

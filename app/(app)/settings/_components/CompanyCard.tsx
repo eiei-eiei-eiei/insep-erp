@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { saveEntityInfoAction, saveDocEntityAction, saveSalesRevenueAction } from "../actions";
+import { saveEntityInfoAction, saveSalesRevenueAction } from "../actions";
+import type { ScreenEntity } from "@/lib/shared/screenEntity";
 import type { SettingsEntity } from "../settings-data";
 import { Field, MissingHint, SaveButton, Select, TextArea, TextInput, useSaver } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
@@ -21,11 +22,9 @@ import { formDiffers } from "@/lib/shared/pageGuards";
  * ใบกำกับภาษีออกมาเป็นชื่อ + บัญชีธนาคารของโรงแรก (เงินเข้าผิดบัญชี · ใบกำกับผิดนิติบุคคล)
  * ตอนนี้อ่านจากตาราง `entities` — ตารางเดียวกับที่ฟอร์มราชการ (ภพ.30/ภงด./50ทวิ/ภส.) ใช้อยู่แล้ว
  *
- * 🪤 **ตัวเลือกกิจการมี 2 ตัว และต้องแยกกันเสมอ**
- *    - "กิจการที่กำลังแก้" → เขียนลงแถว `entities` ของกิจการนั้น
- *    - "กิจการที่ออกเอกสารการค้า" → เขียน `app_settings.sales_doc_entity`
- *    ของเดิมใช้ตัวเดียวทำสองหน้าที่ · พอมีเหตุให้เข้าไปแก้กิจการที่ 2 (เช่นกรอกเลขสรรพสามิต
- *    ของโรงที่สอง) การกดบันทึกจะย้ายกิจการที่ออกใบกำกับภาษีไปด้วยแบบเงียบ ๆ
+ * 🔁 D190 (ทาง Y Q9) — เลิกการ์ด "กิจการที่ออกเอกสารการค้า" และช่อง "กิจการที่รับรายได้":
+ *    กิจการของขาย = กิจการที่เลือกบนแถบบน · การ์ดบัญชีรับรายได้ตั้งให้กิจการนั้น (ค่าตั้งต่อกิจการ)
+ *    "กิจการที่กำลังแก้" (ข้อมูลกิจการ) ยังเลือกเองได้ทุกกิจการ — เริ่มที่กิจการบนแถบบน
  *
  * ★ ตัวอย่างด้านล่างเป็น "หัวกระดาษจริง" (เรียกฟังก์ชันเดียวกับตอนพิมพ์) — เห็นอย่างไรได้อย่างนั้น
  *
@@ -34,8 +33,7 @@ import { formDiffers } from "@/lib/shared/pageGuards";
  */
 export function CompanyCard({
   entities,
-  docEntityId,
-  revenueEntityId,
+  current,
   revenueAccountName,
   cashAccountName,
   accounts,
@@ -43,38 +41,30 @@ export function CompanyCard({
 }: {
   sections: CompanySections;
   entities: SettingsEntity[];
-  docEntityId: string;
-  revenueEntityId: string;
+  /** D190 — กิจการที่เลือกบนแถบบน (การ์ดบัญชีรับรายได้ตั้งให้กิจการนี้) */
+  current: ScreenEntity;
   revenueAccountName: string;
   cashAccountName: string;
   accounts: string[];
 }) {
   const router = useRouter();
   const { pending, run } = useSaver();
-  const doc = useSaver();
   const rev = useSaver();
 
   const multiEntity = entities.length > 1;
-  const initialId = docEntityId || entities[0]?.entity_id || "";
+  const initialId = entities.some((e) => e.entity_id === current.entityId) ? current.entityId : entities[0]?.entity_id ?? "";
   const [entityId, setEntityId] = useState(initialId);
   const [form, setForm] = useState(() => toForm(entities.find((e) => e.entity_id === initialId)));
-  const [docId, setDocId] = useState(docEntityId);
-  // กิจการเดียว = เลือกให้เลยไม่ต้องถาม (หลักเดียวกับที่ซ่อนดร็อปดาวน์กิจการทั้งแอป — D53)
-  const [revId, setRevId] = useState(revenueEntityId || (multiEntity ? "" : entities[0]?.entity_id ?? ""));
   const [revAcc, setRevAcc] = useState(revenueAccountName);
   const [cashAcc, setCashAcc] = useState(cashAccountName);
 
-  // D173 งานค้าง ข้อ 2 — การ์ดนี้บันทึกแยก 3 ปุ่ม ⇒ ตัวเตือนแยก 3 ตัว
+  // D173 งานค้าง ข้อ 2 — การ์ดนี้บันทึกแยก 2 ปุ่ม ⇒ ตัวเตือนแยก 2 ตัว
   //   ค่าอ้างอิงมาจาก props ซึ่งอัปเดตเองหลัง router.refresh() ⇒ บันทึกแล้วเตือนหายเอง
   const savedForm = useMemo(() => toForm(entities.find((e) => e.entity_id === entityId)), [entities, entityId]);
   useUnsaved(formDiffers(form, savedForm), "ข้อมูลกิจการ");
-  useUnsaved(docId !== docEntityId, "กิจการที่ออกเอกสารการค้า");
   useUnsaved(
-    formDiffers(
-      { revId, revAcc, cashAcc },
-      { revId: revenueEntityId || (multiEntity ? "" : entities[0]?.entity_id ?? ""), revAcc: revenueAccountName, cashAcc: cashAccountName },
-    ),
-    "กิจการ/บัญชีที่รับรายได้ขาย",
+    formDiffers({ revAcc, cashAcc }, { revAcc: revenueAccountName, cashAcc: cashAccountName }),
+    "บัญชีที่รับรายได้ขาย",
   );
 
   const preview = useMemo(
@@ -106,13 +96,10 @@ export function CompanyCard({
   function save() {
     run(() => saveEntityInfoAction({ entityId, ...form }), "บันทึกข้อมูลกิจการแล้ว", () => router.refresh());
   }
-  function saveDoc() {
-    doc.run(() => saveDocEntityAction(docId), "ตั้งกิจการที่ออกเอกสารแล้ว", () => router.refresh());
-  }
   function saveRev() {
     rev.run(
-      () => saveSalesRevenueAction({ entityId: revId, accountName: revAcc, cashAccountName: cashAcc }),
-      "ตั้งกิจการ/บัญชีที่รับรายได้แล้ว",
+      () => saveSalesRevenueAction({ entityId: current.entityId, accountName: revAcc, cashAccountName: cashAcc }),
+      `ตั้งบัญชีที่รับรายได้ของกิจการ ${current.entityId} แล้ว`,
       () => router.refresh(),
     );
   }
@@ -241,59 +228,30 @@ export function CompanyCard({
         </div>
       </SettingsCard>
 
-      {sections.salesDocs && multiEntity && (
-        <SettingsCard title="กิจการที่ออกเอกสารการค้า">
-          <p className="mb-3 text-xs text-faint">
-            ใบเสนอราคา / ใบแจ้งหนี้ / ใบกำกับภาษี / ใบเสร็จ จะออกในนามกิจการนี้ — แยกจากช่อง
-            &ldquo;กิจการที่กำลังแก้&rdquo; ด้านบนโดยตั้งใจ (แก้ข้อมูลอีกกิจการแล้วต้องไม่ย้ายผู้ออกเอกสารตาม)
-          </p>
-          <div className="flex flex-wrap items-end gap-3">
-            <Field label="ผู้ออกเอกสาร">
-              <Select value={docId} onChange={(e) => setDocId(e.target.value)}>
-                <option value="">— เลือกกิจการ —</option>
-                {entities.map((en) => (
-                  <option key={en.entity_id} value={en.entity_id}>
-                    {en.entity_id} — {en.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <SaveButton pending={doc.pending} onClick={saveDoc} disabled={!docId}>
-              บันทึกผู้ออกเอกสาร
-            </SaveButton>
-          </div>
-          <MissingHint checks={[{ label: "ผู้ออกเอกสาร", ok: !!docId }]} prefix="ยังเลือกไม่ครบ" />
-        </SettingsCard>
-      )}
-
       {/*
         🚨 การ์ดนี้คือสิ่งที่ทำให้ "ปิดการขายใบแรก" เป็นไปได้ (D80)
         ถ้ายังไม่ตั้ง ปุ่มรับเงินในแอปขายจะตันทั้งหมด — เดิมตั้งได้ทางเดียวคือยิง SQL
-        ★ แยกจากการ์ด "กิจการที่ออกเอกสารการค้า" โดยตั้งใจ (คนละเรื่อง ตั้งต่างกันได้)
+        🔁 D190 — ค่าต่อกิจการ: ตั้งให้กิจการที่เลือกบนแถบบน (สลับแถบบนเพื่อตั้งของกิจการอื่น)
       */}
       {sections.salesDocs && (
-      <SettingsCard title="กิจการและบัญชีที่รับรายได้จากการขาย">
+      <SettingsCard title={multiEntity ? `บัญชีที่รับรายได้จากการขาย — กิจการ ${current.entityId}` : "บัญชีที่รับรายได้จากการขาย"}>
         <p className="mb-3 text-xs text-faint">
-          เวลารับเงินจากออเดอร์ ระบบจะลงบิลรายรับเข้ากิจการนี้และบัญชีนี้
+          เวลารับเงินจากออเดอร์ ระบบจะลงบิลรายรับเข้าบัญชีนี้
           — <b>ไม่ตั้งค่า = กดรับเงินในแอปขายไม่ได้</b>
-          {multiEntity && <> · แยกจาก &ldquo;กิจการที่ออกเอกสารการค้า&rdquo; ด้านบน ตั้งต่างกันได้</>}
         </p>
+        {multiEntity && (
+          <p className="mb-3 rounded-lg border border-line bg-card px-3 py-2 text-xs text-ink">
+            ตั้งค่าให้กิจการ <b>{current.entityId} · {current.name}</b> (กิจการที่เลือกบนแถบบน) —
+            เอกสารขาย เลขเอกสาร และบิลรายรับของการขาย เป็นของกิจการที่เลือกบนแถบบนเสมอ ·
+            จะตั้งของกิจการอื่น ให้สลับกิจการบนแถบบนก่อน
+          </p>
+        )}
         {accounts.length === 0 && (
           <p className="mb-3 rounded-lg border border-warn-line bg-warn-bg px-3 py-2 text-xs text-warn">
             ยังไม่มีบัญชีเงินในระบบ — เพิ่มก่อนที่ <b>บัญชี → ตั้งค่า → บัญชีเงิน</b>
           </p>
         )}
         <div className="flex flex-wrap items-end gap-3">
-          <Field label="กิจการที่รับรายได้">
-            <Select value={revId} onChange={(e) => setRevId(e.target.value)}>
-              <option value="">— เลือกกิจการ —</option>
-              {entities.map((en) => (
-                <option key={en.entity_id} value={en.entity_id}>
-                  {en.entity_id} — {en.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
           <Field label="บัญชีที่เงินเข้า">
             <Select value={revAcc} onChange={(e) => setRevAcc(e.target.value)}>
               <option value="">— เลือกบัญชี —</option>
@@ -312,11 +270,11 @@ export function CompanyCard({
               ))}
             </Select>
           </Field>
-          <SaveButton pending={rev.pending} onClick={saveRev} disabled={!revId || !revAcc}>
-            บันทึกกิจการ/บัญชีรับรายได้
+          <SaveButton pending={rev.pending} onClick={saveRev} disabled={!revAcc}>
+            บันทึกบัญชีรับรายได้
           </SaveButton>
         </div>
-        <MissingHint checks={[{ label: "กิจการที่รับรายได้", ok: !!revId }, { label: "บัญชีที่เงินเข้า", ok: !!revAcc }]} prefix="ยังเลือกไม่ครบ" />
+        <MissingHint checks={[{ label: "บัญชีที่เงินเข้า", ok: !!revAcc }]} prefix="ยังเลือกไม่ครบ" />
         {/*
           🪤 ประโยคบอก "ค่าที่บันทึกไว้" เสมอ — เดิมเปลี่ยนตามดร็อปดาวน์ทันที แล้วขึ้นต้นว่า "ตอนนี้…"
              ทั้งที่ยังไม่ได้กดบันทึก = อ่านแล้วนึกว่ามีผลแล้ว (ตระกูล D80) · ค่าที่เลือกค้างไว้บอกแยกเป็นสีเหลือง
@@ -327,7 +285,7 @@ export function CompanyCard({
         {/* เลือกบัญชีเดียวกับบัญชีหลัก = server เก็บเป็น "ไม่ตั้ง" → เทียบแบบเดียวกัน ไม่งั้นเตือนค้างหลังบันทึก */}
         {(revAcc !== revenueAccountName || (cashAcc === revAcc ? "" : cashAcc) !== cashAccountName) && (
           <p className="mt-1 text-xs text-warn">
-            ยังไม่ได้บันทึก — กด บันทึกกิจการ/บัญชีรับรายได้ ก่อน ค่าที่เลือกจึงจะมีผล
+            ยังไม่ได้บันทึก — กด บันทึกบัญชีรับรายได้ ก่อน ค่าที่เลือกจึงจะมีผล
           </p>
         )}
       </SettingsCard>

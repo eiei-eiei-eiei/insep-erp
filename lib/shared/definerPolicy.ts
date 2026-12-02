@@ -21,6 +21,8 @@ export const MUST_CLOSED_DEFINERS = [
   "bar_apply_move", // ผู้เรียก = fn_bar_* ที่เป็น definer
   "apply_stock_delta", // ผู้เรียก = trg_update_stock_product (พลิกเป็น definer ใน 0074)
   "fn_audit_definer_grants", // แผนที่ช่องโหว่ทั้งฐาน
+  // D190 (0118) — เดิมอยู่ allowlist "readonly" (รับ p_tenant ใดก็ได้) · ผู้เรียกมีแต่ definer ที่ผ่าน entity_guard แล้ว
+  "fn_excise_months_open",
 ] as const;
 
 export type AllowKind = "readonly" | "self" | "delegates";
@@ -41,10 +43,6 @@ export const DEFINER_ALLOWLIST: Record<string, { kind: AllowKind; why: string }>
     why:
       "คืน boolean ว่ากิจการจด VAT ไหม (ข้อมูลสาธารณะ) · ผู้เรียกคือ trigger invoker 2 ตัว " +
       "(ด่าน ม.86/13) — revoke = บันทึกบิล/ออเดอร์ล้มทั้งระบบ",
-  },
-  fn_excise_months_open: {
-    kind: "readonly",
-    why: "ไม่มีผู้เรียกในแอปเลย (มีแต่ใน SQL ด้วยกัน) และอ่านอย่างเดียว — เลื่อนไปก่อน",
   },
   my_tenant: { kind: "self", why: "helper ตัวตน — อ่าน profile ของตัวเอง" },
   my_role: { kind: "self", why: "helper ตัวตน — อ่าน profile ของตัวเอง" },

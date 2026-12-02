@@ -83,7 +83,7 @@ export const DOC_TYPE_INFO: Record<DocType, { label: string; modules: ModuleKey[
  *   แยกกันโดยตั้งใจ — เลือกกิจการให้ 50ทวิ แล้วการ์ดบาร์ต้องไม่เปลี่ยนตาม (เดิมใช้ตัวเลือกเดียวบนหัวหน้า
  *   ที่อ่านแล้วไม่รู้ว่าเลือกแล้วมีผลกับอะไร · เปิดหน้ามาเป็นกิจการของบาร์ แล้วไปแก้ 50ทวิ ผิดกิจการได้)
  */
-export type DocEntityParam = "bar" | "wht" | "prod";
+export type DocEntityParam = "bar" | "wht" | "prod" | "sales";
 export const DOC_GROUPS: {
   title: string;
   types: DocType[];
@@ -94,8 +94,13 @@ export const DOC_GROUPS: {
   {
     title: "เอกสารขาย",
     types: ["sales_qu", "sales_ord", "sales_inv", "sales_tax", "sales_rcpt", "sales_cn"],
-    perEntity: false,
-    note: "ออกในนามกิจการ {กิจการ} — เปลี่ยนได้ที่ ตั้งค่า → กิจการ",
+    // 🔁 D190 (ทาง Y Q4): แต่ละกิจการนับเลขขายของตัวเอง + ตัวนำหน้าห้ามซ้ำกับกิจการอื่น (DB ตรวจ)
+    //   (เดิม: ออกในนามกิจการเดียวทั้งระบบ ตาม sales_doc_entity — ยุบแล้ว)
+    perEntity: true,
+    entityParam: "sales",
+    note:
+      "แต่ละกิจการนับเลขเอกสารขายของตัวเอง — ตัวอักษรนำหน้าต้องไม่ซ้ำกับกิจการอื่น (เลขจะชนกัน) · " +
+      "กิจการที่ยังไม่ตั้ง ใช้ตัวนำหน้าที่มีรหัสกิจการ เช่น QU-EID02- · เลือกกิจการด้านล่างก่อนแก้รูปแบบ",
   },
   {
     title: "บาร์",
