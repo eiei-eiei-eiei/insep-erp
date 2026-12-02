@@ -69,7 +69,7 @@ begin
        where x.entity_id is distinct from (
          select nullif(trim(s.value), '') from app_settings s
           where s.tenant_id = x.tenant_id and s.kind = 'bar_entity' limit 1)
-         and not exists (select 1 from tenants tt where tt.id = x.tenant_id and tt.slug like 'zz-test-%')
+         and not exists (select 1 from tenants tt where tt.id = x.tenant_id and tt.slug like 'zz-test-%%')
     $f$, t) into v_n;
     if v_n > 0 then
       raise exception 'หยุด 0120: % มี % แถวที่ไม่ได้อยู่กิจการตาม bar_entity — บาร์ของ tenant นั้นอยู่หลายกิจการ/ไม่ได้ตั้งกิจการ ต้องตัดสินกับผู้ใช้ก่อน',
@@ -81,6 +81,11 @@ end $$;
 -- ════════════════════════════════════════════════════════════════════════════
 -- A. ค่าตั้งบาร์ต่อกิจการ (สเปกส่วนที่ 6 + 11)
 -- ════════════════════════════════════════════════════════════════════════════
+
+-- A0. ปลด CHECK เดิมของ 0118 ก่อน — มันบังคับให้ kind นอกลิสต์ขาย (รวม bar_*) ต้องเป็นค่ากลาง
+--     ⇒ ถ้าย้ายค่าตั้งบาร์ไปผูกกิจการก่อนปลด จะล้มทั้งไฟล์ (เจอจริงตอนลงครั้งแรก — 23514)
+--     ★ อยู่ในทรานแซกชันเดียวกับ A2 ที่ใส่ CHECK ใหม่ ⇒ ไม่มีช่วงที่ DB ไม่มีด่าน
+alter table app_settings drop constraint if exists app_settings_entity_scope_check;
 
 -- A1. 🚨 ค่าตั้ง bar_* เดิม (ค่ากลาง) → ผูกกิจการของบาร์เดิม (bar_entity) · ไม่ได้ตั้ง bar_entity ⇒ กิจการหลัก
 --     (tenant ที่ไม่ได้ตั้ง bar_entity ยังไม่เคยมีข้อมูลบาร์ — ด่าน 0.3 ยืนยัน — ค่าตั้งที่เหลือค้างจึงไปอยู่กิจการหลัก)
@@ -99,7 +104,6 @@ update app_settings s
 -- A2. kind ไหนเป็น "ต่อกิจการ" — DB บังคับ (ยกรายชื่อเดิมของ 0118 มาครบ + บาร์ 12 ตัว)
 --     ฝาแฝด TS: ENTITY_SETTING_KINDS (lib/shared/entitySettings.ts)
 --     🔁 เฟส 5-6 (เงินเดือน · LINE) เพิ่ม kind ของตัวเองที่นี่ (drop แล้ว add ใหม่ ยกรายชื่อเดิมมาครบ)
-alter table app_settings drop constraint if exists app_settings_entity_scope_check;
 alter table app_settings add constraint app_settings_entity_scope_check check (
   (kind in ('sales_revenue_account', 'sales_cash_account', 'pos_walkin_contact',
             'bar_revenue_account', 'bar_cash_account', 'bar_income_cat',

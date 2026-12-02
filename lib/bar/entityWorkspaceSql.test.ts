@@ -190,6 +190,16 @@ describe("D191 · DDL ของ 0120", () => {
     expect(menu).toEqual(["insert", "select", "update"]);
   });
 
+  it("🪤 format(): % ทุกตัวใน SQL ที่ประกอบสดต้องเป็น %I/%L/%s/%% (เจอจริงตอนลง: like 'zz-test-%' → error 22023)", () => {
+    const raw = SRC.get(F0120)!;
+    const blocks = [...raw.matchAll(/format\(\$f\$([\s\S]*?)\$f\$/g)].map((m) => m[1]);
+    expect(blocks.length, "positive control").toBeGreaterThanOrEqual(1);
+    for (const b of blocks) {
+      const bad = [...b.replace(/%%/g, "").matchAll(/%(?![IsL])/g)];
+      expect(bad.length, b.trim().slice(0, 80)).toBe(0);
+    }
+  });
+
   it("ด่านก่อนลง: bar_entity ต้องมีจริง · แถวเดียว · ข้อมูลบาร์ทุกแถวอยู่กิจการ bar_entity (ไม่งั้นหยุดทั้งไฟล์)", () => {
     const pre = sql.slice(0, sql.indexOf("update app_settings s"));
     expect(pre.match(/raise exception 'หยุด 0120/g)?.length).toBe(3);
@@ -258,6 +268,10 @@ describe("D191 · ค่าตั้งบาร์ต่อกิจการ",
     const upd = sql.indexOf("update app_settings s");
     expect(upd).toBeGreaterThan(0);
     expect(upd).toBeLessThan(sql.indexOf("add constraint app_settings_entity_scope_check"));
+    // 🪤 CHECK เดิม (0118) ห้าม bar_* มี entity_id — ต้องปลดก่อนย้าย ไม่งั้นล้ม 23514 (เจอจริงตอนลงครั้งแรก)
+    const drop = sql.indexOf("drop constraint if exists app_settings_entity_scope_check");
+    expect(drop).toBeGreaterThan(0);
+    expect(drop).toBeLessThan(upd);
     const block = sql.slice(upd, sql.indexOf(";", upd));
     expect(block).toMatch(/b\.kind = 'bar_entity'/);
     const kinds = [...block.slice(block.indexOf("s.kind in")).matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort();
