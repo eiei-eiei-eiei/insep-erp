@@ -176,7 +176,7 @@ using (tenant_id = (select my_tenant()) and entity_id = (select my_current_entit
 |---|---|---|---|
 | 0 ✅ | ฟอร์ม ภส. แบ่งหน้า + กรองกิจการ (D186) | — | เสร็จ |
 | 1 ฐาน ✅ D187 | `my_current_entity()` + `entity_guard()` + `fn_set_last_entity()` · `profiles.last_entity_id` · cookie → header ใน `server.ts` · ตัวสลับ+สีประจำกิจการ (ซ่อนจนเฟส 2) · **ไม่เปลี่ยน RLS** · 🔁 `app_settings.entity_id` + `setting_for()` **ย้ายไปเฟส 3** (เฟสแรกที่มีค่าตั้งต่อกิจการ — ทำตอนนี้ต้องแก้ unique ของ `app_settings` ที่ทุก action ใช้ upsert ทั้งที่ยังไม่มีใครใช้) | 0115 ✅ ลงครบ 2 DB | 1 |
-| 2 ผลิต ✅ D189 | ผ่าตัดทะเบียน (Q1) + ล็อต (Q5) + เลข batch ต่อกิจการ · 🔁 drop default (ไม่ใช่ default→my_current_entity · D187) · RLS · ไล่ RPC ผลิต+สรรพสามิต · ภส. อ่านกิจการที่เลือก · `fn_excise_months_open` ยกไปเฟส 3 (ผู้เรียกคือ definer ขาย) | 0116 ✅ ลงครบ 2 DB · 0117 ⏳ | 2 |
+| 2 ผลิต ✅ D189 | ผ่าตัดทะเบียน (Q1) + ล็อต (Q5) + เลข batch ต่อกิจการ · 🔁 drop default (ไม่ใช่ default→my_current_entity · D187) · RLS · ไล่ RPC ผลิต+สรรพสามิต · ภส. อ่านกิจการที่เลือก · `fn_excise_months_open` ยกไปเฟส 3 (ผู้เรียกคือ definer ขาย) | 0116-0117 ✅ ลงครบ 2 DB | 2 |
 | 3 ขาย | `app_settings.entity_id` + `setting_for()` (ย้ายมาจากเฟส 1) · ยุบ `sales_doc_entity`/`sales_revenue_entity` · เลขขายต่อกิจการ + ด่านตัวนำหน้าไม่ซ้ำ (Q4) · เติม entity ตารางลูก · RLS · definer ขาย 10 ตัว · ค่าตั้งขายต่อกิจการ | 1–2 | 2 |
 | 4 บาร์ | ยุบ `bar_entity` · `bar_guard` → `entity_guard` · RLS · ค่าตั้งบาร์ต่อกิจการ (🚨 ย้ายค่าตั้ง `bar_*` เดิมไปผูกกิจการตาม `bar_entity` เดิม — DB เจ้าของ = EID02 · ส่วนที่ 11) · ป้าย "บาร์อยู่กิจการอื่น — สลับไป?" | 1 | 1 |
 | 5 เงินเดือน | ยุบ `payroll_entity` · PK งวด (Q7) · PK กติกา 3 ตาราง (Q6) · ตารางลูก · RLS · ค่าตั้งต่อกิจการ | 1 | 2 |
