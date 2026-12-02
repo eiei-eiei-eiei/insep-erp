@@ -219,7 +219,8 @@
 | — | **ทาง Y เฟส 1 — ฐาน "กิจการที่เลือกอยู่" (cookie → header → `my_current_entity()` · `entity_guard()`)** (D187 · สเปก `docs/ENTITY_WORKSPACE_SPEC.md`) | ✅ (2026-11-27) · migration **0115 ลงครบ 2 DB แล้ว** (audit + test:tenant 672 ผ่าน) · ตัวสลับซ่อนจนเฟส 2 · ⏳ build (dev server อีก session) · ชุดเทส TESTING ส่วนที่ **137** |
 | — | **เทสเบราว์เซอร์ 11 งานค้าง + แก้บั๊กเงิน "รวม VAT แต่ไม่ติ๊ก VAT" (ยอดหาย 6.54%)** (D188) | ✅ (2026-12-01) · **ไม่มี migration** · ⏳ ข้อสังเกตที่ยังไม่แก้ดู NEXT_STEPS · ชุดเทส TESTING ส่วนที่ **138** |
 | — | **ทาง Y เฟส 2 — ผลิตทำตามกิจการที่เลือกอยู่ (ทะเบียนแยก · batch ต่อกิจการ · RLS · entity_guard)** (D189) | ✅ (2026-12-02) · migration **0116-0117 ลงครบ 2 DB แล้ว** (audit ผ่าน) · ✔️ เทสเบราว์เซอร์แล้ว · ชุดเทส TESTING ส่วนที่ **139** |
-| — | **ทาง Y เฟส 3 — ขายทำตามกิจการที่เลือกอยู่ (ค่าตั้งต่อกิจการ · เลขขายต่อกิจการ · RLS · entity_guard)** (D190) | ✅ (2026-12-02) · migration **0118-0119 ลงครบ 2 DB แล้ว** (audit + test:tenant 808 ผ่าน) · ✔️ เทสเบราว์เซอร์แล้ว · ⏳ ยังไม่ push · ชุดเทส TESTING ส่วนที่ **140** |
+| — | **ทาง Y เฟส 3 — ขายทำตามกิจการที่เลือกอยู่ (ค่าตั้งต่อกิจการ · เลขขายต่อกิจการ · RLS · entity_guard)** (D190) | ✅ (2026-12-02) · migration **0118-0119 ลงครบ 2 DB แล้ว** (audit + test:tenant 808 ผ่าน) · ✔️ เทสเบราว์เซอร์แล้ว · ✔️ push แล้ว · ชุดเทส TESTING ส่วนที่ **140** |
+| — | **ทาง Y เฟส 4 — บาร์ทำตามกิจการที่เลือกอยู่ (ค่าตั้งบาร์ต่อกิจการ · bar_guard → entity_guard · RLS 23 ตาราง · ป้ายบาร์อยู่กิจการอื่น)** (D191) | ✅ (2026-12-03) · migration **0120 ลงครบ 2 DB แล้ว** (audit + test:tenant 905 ผ่าน · ข้อมูลบาร์/ยอดลงบัญชีก่อน/หลังเหมือนเดิม `scripts/bar-snapshot.ts`) · ✔️ เทสเบราว์เซอร์แล้ว · ✔️ push แล้ว · ⏳ จำกัดพนักงานบาร์ให้เห็นแค่ EID02 · ชุดเทส TESTING ส่วนที่ **141** + `tests/tenant/entity-bar.test.ts` |
 
 ### กติกาที่เคยอยู่ในตาราง — ต้องจำทุกครั้ง (รายละเอียดค้น D ใน `docs/PROGRESS_LOG.md`)
 
@@ -228,7 +229,7 @@
 - migration ที่ลง DB ไปแล้ว **ห้ามแก้ไฟล์เดิม** ทำไฟล์ใหม่ (D95) · เพิ่ม/ลดพารามิเตอร์ฟังก์ชัน ต้อง `drop function` ก่อน (D69) · ยกฟังก์ชันเดิมมาแก้ด้วย **สคริปต์ + diff** ไม่พิมพ์มือ (D79/D85)
 - `app_settings.kind` เป็น CHECK whitelist — เพิ่ม kind ต้องยกรายชื่อเดิมมาครบ (D80) · ห้ามใส่ CHECK ให้ `products.liquor_type` (D78)
 - RPC `security definer` bypass RLS ⇒ ต้องเช็ค cap + tenant + entity เอง (D85/D120) · `for all` ครอบ SELECT และ policy ถูก OR กัน (D85)
-- ค่าตั้งต่อกิจการ: อ่านผ่าน `settings_for()` / `readSettings()` เท่านั้น · kind ใหม่ที่เป็นต่อกิจการต้องเติมทั้ง CHECK `app_settings_entity_scope_check` และ `ENTITY_SETTING_KINDS` · ตารางที่ได้ FK ไป `entities` (รวม app_settings) ต้องลบก่อน `entities` ใน `fn_mig_truncate` (D190)
+- ค่าตั้งต่อกิจการ: อ่านผ่าน `settings_for()` / `readSettings()` เท่านั้น · kind ใหม่ที่เป็นต่อกิจการต้องเติมทั้ง CHECK `app_settings_entity_scope_check` และ `ENTITY_SETTING_KINDS` · 🪤 ย้ายค่าเดิมไปผูกกิจการต้อง **ปลด CHECK เดิมก่อน update** (D191 ล้ม 23514) · `%` ใน `format()` ต้องเป็น `%%` (D191) · ตารางที่ได้ FK ไป `entities` (รวม app_settings) ต้องลบก่อน `entities` ใน `fn_mig_truncate` (D190)
 - FK composite ที่มี `tenant_id` ห้าม `on delete set null` เปล่า (D137) · ตารางใหม่ต้องเข้า `lib/shared/tenantTables.ts` + `fn_mig_truncate` เรียงก่อน `entities` (D79/D82)
 - เพิ่ม `integration_log.action` ใหม่ ต้องเติมใน `integration_log_cap()` (D158) · ห้าม audit `app_settings` (มีค่าลับ · D80) · ห้ามเรียก `fn_mig_set_triggers` บนระบบที่มีคนใช้ (D82)
 - ตรรกะใน plpgsql build/lint/test มองไม่เห็น — ชั้นเดียวที่จับได้คือ `npm run test:tenant` (D79)
