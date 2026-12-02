@@ -111,22 +111,28 @@ describe("ทะเบียน / stock / เมนู / batch แยกต่�
     expect(seen2.data?.map((r) => r.entity_id)).toEqual([EID2]);
   });
 
-  it("warehouse_stock: item_code เดียวกันอยู่ได้ทั้งสองกิจการ (ขาย — ยังไม่ทำตามกิจการจนเฟส 3)", async () => {
-    const rows = [A.entityId, EID2].map((e) => ({
+  it("warehouse_stock: item_code เดียวกันอยู่ได้ทั้งสองกิจการ · 🚫 เขียนของอีกกิจการไม่ได้ (D190 เฟส 3)", async () => {
+    const row = (e: string) => ({
       tenant_id: A.tenantId, entity_id: e, item_code: "T-WH-01",
       item_name: "ลังทดสอบ", unit: "ใบ", qty: e === EID2 ? 3 : 9,
-    }));
-    const { error } = await asA.from("warehouse_stock").insert(rows);
-    expect(error, error?.message).toBeNull();
+    });
+    // ★ D190 — ขายทำตามกิจการที่เลือกอยู่: แต่ละกิจการเขียนของตัวเองผ่านผู้ใช้ที่เลือกกิจการนั้น
+    const a = await asA.from("warehouse_stock").insert(row(A.entityId));
+    expect(a.error, a.error?.message).toBeNull();
+    const b = await asA2.from("warehouse_stock").insert(row(EID2));
+    expect(b.error, b.error?.message).toBeNull();
+    const cross = await asA.from("warehouse_stock").insert({ ...row(EID2), item_code: "T-WH-02" });
+    expect(cross.error, "เลือก EID01 อยู่ แต่เขียนคลังของ EID02 ได้ = RLS รั่ว").not.toBeNull();
   });
 
   it("sale_menu: เมนูของ EID02 ชี้สินค้าของ EID02 ได้ · 🚫 ชี้สินค้าที่ไม่มีในกิจการนั้นไม่ได้ (FK 3 คอลัมน์)", async () => {
-    const ok = await asA.from("sale_menu").insert({
+    // ★ D190 — เมนูของ EID02 ต้องเขียนโดยผู้ใช้ที่เลือก EID02 อยู่
+    const ok = await asA2.from("sale_menu").insert({
       tenant_id: A.tenantId, entity_id: EID2,
       menu_name: "เมนูทดสอบ", price: 250, category: "สุรา", product_id: A.productId,
     });
     expect(ok.error, ok.error?.message).toBeNull();
-    const bad = await asA.from("sale_menu").insert({
+    const bad = await asA2.from("sale_menu").insert({
       tenant_id: A.tenantId, entity_id: EID2,
       menu_name: "เมนูชี้สินค้าโรง 1", price: 250, category: "สุรา", product_id: "T-UPS-01",
     });

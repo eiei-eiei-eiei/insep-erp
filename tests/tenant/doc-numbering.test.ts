@@ -342,9 +342,12 @@ describe("⑦ เฟส 2 — 50ทวิ / batch / ล็อต: เสนอ�
 
 describe("⑧ เฟส 3 — ลงเอกสารขายย้อนหลัง (0078)", () => {
   it("เลขเป็นของ **วันที่บนเอกสาร** ไม่ใช่วันที่กดบันทึก (รูปแบบเดิม เริ่มนับใหม่ทุกวัน)", async () => {
-    const { data, error } = await asA.rpc("fn_next_doc_no", { p_type: "sales_tax", p_entity: null, p_date: "2026-09-25" });
+    const { data, error } = await asA.rpc("fn_next_doc_no", { p_type: "sales_tax", p_entity: A.entityId, p_date: "2026-09-25" });
     expect(error, error?.message).toBeNull();
     expect(data).toMatch(/^TAX260925-\d{3}$/);
+    // ★ D190 — เลขขายนับต่อกิจการแล้ว: ไม่บอกกิจการ = ปฏิเสธ (เดิมเดาเป็น sales_doc_entity/กิจการหลัก)
+    const none = await asA.rpc("fn_next_doc_no", { p_type: "sales_tax", p_entity: null, p_date: "2026-09-25" });
+    expect(none.error?.message).toMatch(/ไม่ได้ระบุกิจการ/);
   });
 
   it("เลขที่กรอกเอง: ยังไม่มีใช้ = ผ่าน · มีเอกสารใช้แล้ว (ช่องใดของออเดอร์ก็ได้) = ถูกจับ", async () => {
@@ -380,7 +383,7 @@ describe("⑧ เฟส 3 — ลงเอกสารขายย้อนห�
       customer_name: "ลูกค้าทดสอบ", status: "รอคลังจัดส่ง", grand_total: 100, outstanding_balance: 0,
     }));
     must(await db.from("sales_order_items").insert({
-      tenant_id: A.tenantId, qu_no: "QU-T-SHIP", item_name: "เมนูทดสอบ", qty: 1, price: 100,
+      tenant_id: A.tenantId, entity_id: A.entityId, qu_no: "QU-T-SHIP", item_name: "เมนูทดสอบ", qty: 1, price: 100,
     }));
     const { data, error } = await asA.rpc("fn_confirm_fulfillment", { p_entity: A.entityId,
       p_qu_no: "QU-T-SHIP", p_user: "test", p_date: "2026-09-20",

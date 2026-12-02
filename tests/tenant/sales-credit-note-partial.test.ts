@@ -73,8 +73,8 @@ beforeAll(async () => {
     status: "รอคอนเฟิร์ม", grand_total: 2140, outstanding_balance: 2140,
   })).error);
   const its = await db.from("sales_order_items").insert([
-    { tenant_id: A.tenantId, qu_no: QU, item_name: "T-สินค้าA", qty: 2, price: 535 },
-    { tenant_id: A.tenantId, qu_no: QU, item_name: "T-สุราB", qty: 1, price: 1070 },
+    { tenant_id: A.tenantId, entity_id: A.entityId, qu_no: QU, item_name: "T-สินค้าA", qty: 2, price: 535 },
+    { tenant_id: A.tenantId, entity_id: A.entityId, qu_no: QU, item_name: "T-สุราB", qty: 1, price: 1070 },
   ]).select("id, item_name");
   must("items", its.error);
   itemA = Number(its.data!.find((r) => r.item_name === "T-สินค้าA")!.id);

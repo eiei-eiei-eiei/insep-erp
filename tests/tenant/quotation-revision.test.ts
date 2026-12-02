@@ -54,7 +54,7 @@ beforeAll(async () => {
     status: "รอคอนเฟิร์ม", sub_total: 1000, sub_discount: 1000, grand_total: 1000, net_payable: 1000, outstanding_balance: 1000,
   });
   if (r.error) throw new Error(r.error.message);
-  const it = await admin().from("sales_order_items").insert({ tenant_id: A.tenantId, qu_no: QU, item_name: "สุราทดสอบ", qty: 2, price: 500 });
+  const it = await admin().from("sales_order_items").insert({ tenant_id: A.tenantId, entity_id: A.entityId, qu_no: QU, item_name: "สุราทดสอบ", qty: 2, price: 500 });
   if (it.error) throw new Error(it.error.message);
 }, 120_000);
 

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertTestEnv, cleanupTestTenants, seedTenant, signIn, admin, type Tenant } from "./harness";
+import { ENTITY_HEADER } from "../../lib/shared/entityWorkspace";
 
 /**
  * เทสว่า **ฐานข้อมูล** บล็อกกิจการที่ไม่จด VAT จริง (4.3 · migration 0036)
@@ -16,6 +17,11 @@ import { assertTestEnv, cleanupTestTenants, seedTenant, signIn, admin, type Tena
 
 let A: Tenant;
 let asA: SupabaseClient;
+/**
+ * ★ D190 — ขายทำตามกิจการที่เลือกอยู่ (RLS sales_orders = my_current_entity()) → เขียนออเดอร์ของกิจการไม่จด VAT
+ *   ต้องเป็นผู้ใช้ที่ "เลือก" กิจการนั้นอยู่ · 🪤 ก่อนแก้ ข้ออัปเดตผ่านเพราะ RLS กรองแถวหายหมด (update 0 แถว ไม่ error)
+ */
+let asNV: SupabaseClient;
 const NOVAT = "EIDNV";
 
 beforeAll(async () => {
@@ -28,10 +34,12 @@ beforeAll(async () => {
   });
   if (error) throw new Error(`สร้างกิจการไม่จด VAT: ${error.message}`);
   asA = await signIn(A);
+  asNV = await signIn(A, { [ENTITY_HEADER]: NOVAT });
 }, 180_000);
 
 afterAll(async () => {
   await asA?.auth.signOut().catch(() => {});
+  await asNV?.auth.signOut().catch(() => {});
   await cleanupTestTenants();
 });
 
@@ -69,7 +77,7 @@ describe("รายการบัญชีที่มี VAT", () => {
 // ── 2. ออกใบกำกับภาษี ────────────────────────────────────────────────────────
 describe("เลขใบกำกับภาษี (ม.86/13)", () => {
   it("★★ กิจการไม่จด VAT: ตั้ง tax_no1 ตอน insert ออเดอร์ ต้องถูกปฏิเสธ", async () => {
-    const { error } = await asA.from("sales_orders").insert({
+    const { error } = await asNV.from("sales_orders").insert({
       tenant_id: A.tenantId, entity_id: NOVAT, qu_no: "QU-NOVAT-001", order_no: "ORD-NOVAT-001",
       customer_id: A.contactId, customer_name: "ลูกค้าทดสอบ",
       status: "รอคอนเฟิร์ม", grand_total: 100, outstanding_balance: 100,
@@ -80,40 +88,40 @@ describe("เลขใบกำกับภาษี (ม.86/13)", () => {
   });
 
   it("★★ กิจการไม่จด VAT: อัปเดตใส่ tax_no2 ทีหลัง ก็ต้องถูกปฏิเสธ", async () => {
-    const ins = await asA.from("sales_orders").insert({
+    const ins = await asNV.from("sales_orders").insert({
       tenant_id: A.tenantId, entity_id: NOVAT, qu_no: "QU-NOVAT-002", order_no: "ORD-NOVAT-002",
       customer_id: A.contactId, customer_name: "ลูกค้าทดสอบ",
       status: "รอคอนเฟิร์ม", grand_total: 100, outstanding_balance: 100,
     });
     expect(ins.error, ins.error?.message).toBeNull(); // ออเดอร์ปกติสร้างได้
 
-    const { error } = await asA.from("sales_orders")
+    const { error } = await asNV.from("sales_orders")
       .update({ tax_no2: "TAX-แอบออก-002" }).eq("qu_no", "QU-NOVAT-002");
     expect(error, "แทรกเลขใบกำกับทีหลังได้ = ด่านรั่ว").not.toBeNull();
   });
 
   it("กิจการไม่จด VAT: เลขใบแจ้งหนี้ (inv_no) ออกได้ปกติ — ผู้ไม่จด VAT ออกได้", async () => {
-    const { error } = await asA.from("sales_orders")
+    const { error } = await asNV.from("sales_orders")
       .update({ inv_no: "INV-NOVAT-002", status: "รอคลังจัดส่ง" }).eq("qu_no", "QU-NOVAT-002");
     expect(error, error?.message).toBeNull();
   });
 
   // ── D89: ช่องเลขใบเสร็จของผู้ไม่จด VAT ─────────────────────────────────────
   it("🔴 กิจการไม่จด VAT: ตั้ง rcpt_no1/rcpt_no2 (เลขใบเสร็จ) ต้อง **ได้**", async () => {
-    const { error } = await asA.from("sales_orders")
+    const { error } = await asNV.from("sales_orders")
       .update({ rcpt_no1: "INV-RCPT-001", rcpt_no2: "INV-RCPT-002" }).eq("qu_no", "QU-NOVAT-002");
     expect(error, "ผู้ไม่จด VAT ต้องออกใบเสร็จรับเงินที่มีเลขที่ได้ — ไม่งั้นเอกสารไม่มีเลข").toBeNull();
   });
 
   it("🚨 ช่องใบเสร็จต้องไม่กลายเป็นทางลัดออกใบกำกับ — tax_no ยังถูกบล็อกเหมือนเดิม", async () => {
-    const { error } = await asA.from("sales_orders")
+    const { error } = await asNV.from("sales_orders")
       .update({ tax_no1: "TAX-ลัดผ่าน-001" }).eq("qu_no", "QU-NOVAT-002");
     expect(error, "เพิ่มคอลัมน์ใหม่แล้วด่าน ม.86/13 รั่ว").not.toBeNull();
     expect(error!.message).toMatch(/ออกใบกำกับภาษีไม่ได้/);
   });
 
   it("★ อัปเดตออเดอร์เดิมที่ไม่ได้แตะเลขภาษี ต้องไม่โดนบล็อก (กัน trigger ดักกว้างเกิน)", async () => {
-    const { error } = await asA.from("sales_orders")
+    const { error } = await asNV.from("sales_orders")
       .update({ status: "ปิดการขาย" }).eq("qu_no", "QU-NOVAT-002");
     expect(error, "แก้สถานะออเดอร์ไม่ได้ = ลูกค้าใช้งานไม่ได้เลย").toBeNull();
   });
