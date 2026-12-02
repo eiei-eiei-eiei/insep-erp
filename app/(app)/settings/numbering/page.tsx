@@ -3,8 +3,8 @@ import { DocNumberingCard } from "../_components/DocNumberingCard";
 
 /**
  * ตั้งค่า → เลขเอกสาร (D100)
- * `?bar=` / `?wht=` = กิจการที่การ์ดบาร์ / การ์ด 50ทวิ แสดงอยู่ (แยกกัน)
- * เอกสารขายออกในนามกิจการเดียวเสมอ · batch/ล็อตใช้ร่วมทุกกิจการ — RPC ตัดสินให้
+ * `?bar=` / `?wht=` / `?prod=` = กิจการที่การ์ดบาร์ / การ์ด 50ทวิ / การ์ดผลิต แสดงอยู่ (แยกกัน)
+ * เอกสารขายออกในนามกิจการเดียวเสมอ (จนเฟส 3) · batch/ล็อตนับแยกต่อกิจการ (D189)
  */
 export default async function NumberingSettingsPage({
   searchParams,

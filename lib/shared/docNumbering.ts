@@ -64,12 +64,12 @@ export const DOC_TYPE_INFO: Record<DocType, { label: string; modules: ModuleKey[
   prod_batch: {
     label: "เลข batch",
     modules: ["production"],
-    hint: "ใช้ร่วมทุกกิจการ · เลขในฟอร์มลงหมักยังพิมพ์เองได้",
+    hint: "นับแยกต่อกิจการ (D189) · เลขในฟอร์มลงหมักยังพิมพ์เองได้",
   },
   prod_lot: {
     label: "เลขล็อตกลั่นซ้ำ",
     modules: ["production"],
-    hint: "ใช้ร่วมทุกกิจการ · เลขในฟอร์มยังแก้เองได้",
+    hint: "นับแยกต่อกิจการ (D189) · เลขในฟอร์มยังแก้เองได้",
   },
 };
 
