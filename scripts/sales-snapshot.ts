@@ -79,7 +79,9 @@ async function snapshot(db: SupabaseClient) {
     // 1) ตารางขาย (ทั้ง tenant — ข้อมูลเดิมทุกแถวอยู่กิจการหลัก)
     for (const [tb, s] of Object.entries(SALES)) {
       const rows = await readAll(db, tb, s.cols, s.order, { tenant_id: t });
-      per[tb] = { n: rows.length, h: hash(rows) };
+      // ★ เรียงแถวเองก่อนแฮช — order จาก DB ด้วยคอลัมน์เดียว (เช่น qu_no) ลำดับแถวที่ค่าเท่ากันสลับได้
+      //   รุ่นแรกฟ้อง sales_installments "ไม่เหมือนเดิม" ทั้งที่ข้อมูลเหมือนกันทุกแถว (เทียบไฟล์สำรองด้วย sales-vs-backup.ts)
+      per[tb] = { n: rows.length, h: hash(rows.map((r) => JSON.stringify(r)).sort()) };
     }
     // 2) ข้อมูลขาเข้า ภพ.30: บิลรายรับ/ลดหนี้ขาย/รายจ่าย ต่อกิจการ ต่อเดือน (ยอดก่อน VAT + VAT + แฮช)
     const tx = await readAll(

@@ -180,6 +180,9 @@ export const ENTITY_SCOPED_TABLES: readonly TenantTable[] = [
   "log_redistill", "log_redistill_round",
   "transactions", "tax_summaries", "tax_payments", "tax_filings", "wht_certificates",
   "sale_menu", "sales_orders", "warehouse_stock", "stock_moves",
+  // D190 — ลูกของออเดอร์มี entity_id แล้ว (FK ผ่านออเดอร์) · app_settings มี FK ตรงไป entities (ค่าตั้งขายต่อกิจการ · 0118)
+  //        🪤 app_settings อยู่หลัง entities มาตลอด จนเจอตอน test:tenant หลังลง 0118 → แก้ลำดับใน 0119
+  "sales_order_items", "sales_payments", "sales_installments", "sales_credit_notes", "app_settings",
   "employees", "payroll_periods", "report_runs", "excise_month_close", "doc_numbering",
   // D96 — ทุกตารางของบาร์มี entity_id (บางตัว FK ตรงไป entities, ที่เหลือผ่านแม่ของมัน)
   //        ⇒ ต้องถูกลบก่อน `entities` ทั้งหมด
