@@ -57,8 +57,11 @@ begin
   delete from sales_orders    where tenant_id = v_tenant and (customer_id like 'T-%' or customer_name like '%ทดสอบ%');
   delete from stock_moves     where tenant_id = v_tenant and (item_code like 'T-%' or remarks like '%ทดสอบ%');
   delete from warehouse_stock where tenant_id = v_tenant and item_code like 'T-%';
+  -- ★ D190 — ค่าตั้งขายเป็นของแต่ละกิจการแล้ว: ลบ **เฉพาะของ EID99**
+  --   🪤 รุ่นก่อนลบทุกแถวของ kind เหล่านี้ทั้ง tenant = ลบบัญชีรับรายได้/ลูกค้าหน้าร้านของกิจการจริงไปด้วย
+  delete from app_settings    where tenant_id = v_tenant and entity_id = 'EID99';
   delete from app_settings    where tenant_id = v_tenant
-    and kind in ('sales_revenue_entity','sales_revenue_account','sales_doc_entity','pos_walkin_contact');
+    and kind in ('sales_revenue_entity','sales_doc_entity') and value = 'EID99';   -- ค่าที่ seed รุ่นเก่าตั้งไว้ (เลิกใช้แล้ว)
 
   -- 3) บัญชี (Phase 3): certs/summaries/report_runs + items ก่อน transactions (กัน FK)
   delete from tax_payments     where tenant_id = v_tenant and entity_id = 'EID99';   -- D88 ชำระภาษี (ต้องมาก่อน transactions)
