@@ -199,7 +199,7 @@ describe("ชั้น 2 — RPC: ใช้คีย์ของลูกค้�
   it("fn_apply_order_action ด้วย qu_no เฉพาะของ B → ต้องถูกปฏิเสธ", async () => {
     expectDenied(
       "fn_apply_order_action",
-      await asA.rpc("fn_apply_order_action", {
+      await asA.rpc("fn_apply_order_action", { p_entity: A.entityId,
         p_qu_no: B.quNoOwn, p_update: { status: "ยกเลิก" }, p_revenue: null,
       }),
     );
@@ -209,7 +209,7 @@ describe("ชั้น 2 — RPC: ใช้คีย์ของลูกค้�
   });
 
   it("fn_cancel_order ด้วย qu_no เฉพาะของ B → ต้องถูกปฏิเสธ", async () => {
-    expectDenied("fn_cancel_order", await asA.rpc("fn_cancel_order", { p_qu_no: B.quNoOwn }));
+    expectDenied("fn_cancel_order", await asA.rpc("fn_cancel_order", { p_entity: A.entityId, p_qu_no: B.quNoOwn }));
     const { data } = await admin().from("sales_orders")
       .select("status").eq("tenant_id", B.tenantId).eq("qu_no", B.quNoOwn).single();
     expect(data?.status, "ออเดอร์ของ B ถูกยกเลิก!").not.toBe("ยกเลิก");
@@ -218,14 +218,14 @@ describe("ชั้น 2 — RPC: ใช้คีย์ของลูกค้�
   it("fn_void_deposit_invoice ด้วย qu_no เฉพาะของ B → ต้องถูกปฏิเสธ", async () => {
     expectDenied(
       "fn_void_deposit_invoice",
-      await asA.rpc("fn_void_deposit_invoice", { p_qu_no: B.quNoOwn }),
+      await asA.rpc("fn_void_deposit_invoice", { p_entity: A.entityId, p_qu_no: B.quNoOwn }),
     );
   });
 
   it("fn_confirm_fulfillment ด้วย qu_no เฉพาะของ B → ต้องถูกปฏิเสธ", async () => {
     expectDenied(
       "fn_confirm_fulfillment",
-      await asA.rpc("fn_confirm_fulfillment", { p_qu_no: B.quNoOwn, p_user: "attacker" }),
+      await asA.rpc("fn_confirm_fulfillment", { p_entity: A.entityId, p_qu_no: B.quNoOwn, p_user: "attacker" }),
     );
   });
 
@@ -248,7 +248,7 @@ describe("ชั้น 2 — RPC: ใช้คีย์ของลูกค้�
 
   it("คีย์ที่ซ้ำกันทั้งสองฝั่ง: A ทำงานกับ 'ของตัวเอง' ไม่ใช่ของ B", async () => {
     // เคสนี้ต้องสำเร็จ (ไม่ใช่ช่องโหว่) — แต่ต้องไม่ไปแตะแถวของ B
-    const res = await asA.rpc("fn_apply_order_action", {
+    const res = await asA.rpc("fn_apply_order_action", { p_entity: A.entityId,
       p_qu_no: A.quNo, p_update: { status: "ยกเลิก" }, p_revenue: null,
     });
     expect(res.error).toBeNull();
@@ -336,7 +336,7 @@ describe("แบรนด์มีแหล่งเดียว (0030 — บ�
 // ── ชั้น 3: positive control — ของตัวเองต้องยังทำงานปกติ ────────────────────
 describe("ชั้น 3 — positive control (กันเทสผ่านเพราะพังหมดทุกอย่าง)", () => {
   it("A แก้ออเดอร์ของตัวเองได้ปกติ", async () => {
-    const { data, error } = await asA.rpc("fn_apply_order_action", {
+    const { data, error } = await asA.rpc("fn_apply_order_action", { p_entity: A.entityId,
       p_qu_no: A.quNo, p_update: { remarks: null, status: "รอคอนเฟิร์ม" }, p_revenue: null,
     });
     expect(error).toBeNull();
@@ -381,11 +381,11 @@ describe("ชั้น 3 — positive control (กันเทสผ่านเ
   });
 
   it("เลขรันเอกสารของ A กับ B ไม่กินกัน", async () => {
-    const first = await asA.rpc("fn_next_sales_doc", { p_prefix: "QU" });
+    const first = await asA.rpc("fn_next_sales_doc", { p_entity: A.entityId, p_prefix: "QU" });
     expect(first.error).toBeNull();
 
     const asB = await signIn(B);
-    const bDoc = await asB.rpc("fn_next_sales_doc", { p_prefix: "QU" });
+    const bDoc = await asB.rpc("fn_next_sales_doc", { p_entity: B.entityId, p_prefix: "QU" });
     await asB.auth.signOut();
     expect(bDoc.error).toBeNull();
 

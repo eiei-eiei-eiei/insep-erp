@@ -245,7 +245,7 @@ describe("🚨 ตั้งค่ากลาง — เฉพาะ main", () =
 
 describe("🚨 ยิง RPC ตรงโดยไม่ผ่านหน้าจอ ต้องโดนปฏิเสธ", () => {
   it("ฝ่ายเงินเดือนยกเลิกออเดอร์ไม่ได้", async () => {
-    const { error } = await as.payroll.rpc("fn_cancel_order", { p_qu_no: T.quNo });
+    const { error } = await as.payroll.rpc("fn_cancel_order", { p_entity: T.entityId, p_qu_no: T.quNo });
     expect(error, "ต้องมี error — ถ้า null แปลว่ายกเลิกออเดอร์สำเร็จ").not.toBeNull();
     expect(error?.message).toContain("สิทธิ์");
   });
@@ -260,19 +260,19 @@ describe("🚨 ยิง RPC ตรงโดยไม่ผ่านหน้า
   });
 
   it("🔴 พนักงานขายธรรมดา (sales) ยกเลิกออเดอร์ไม่ได้ — ยกเลิก = void ใบกำกับภาษี", async () => {
-    const { error } = await as.sales.rpc("fn_cancel_order", { p_qu_no: T.quNo });
+    const { error } = await as.sales.rpc("fn_cancel_order", { p_entity: T.entityId, p_qu_no: T.quNo });
     expect(error, "ต้องมี error — ถ้า null แปลว่าพนักงานขายยกเลิกออเดอร์ได้").not.toBeNull();
     expect(error?.message).toContain("สิทธิ์");
   });
 
   it("🔴 sales ยกเลิกใบแจ้งหนี้มัดจำก็ไม่ได้", async () => {
-    const { error } = await as.sales.rpc("fn_void_deposit_invoice", { p_qu_no: T.quNo });
+    const { error } = await as.sales.rpc("fn_void_deposit_invoice", { p_entity: T.entityId, p_qu_no: T.quNo });
     expect(error).not.toBeNull();
     expect(error?.message).toContain("สิทธิ์");
   });
 
   it("★ ส่วน sales_manager ยกเลิกได้ (ไม่ใช่ปิดหมดทุกคนแล้วเทสผ่าน)", async () => {
-    const { error } = await as.sales_manager.rpc("fn_cancel_order", { p_qu_no: T.quNo });
+    const { error } = await as.sales_manager.rpc("fn_cancel_order", { p_entity: T.entityId, p_qu_no: T.quNo });
     // อาจล้มด้วยเหตุผลทางธุรกิจได้ (สถานะออเดอร์ไม่เข้าเงื่อนไข) แต่ต้องไม่ใช่เรื่องสิทธิ์
     if (error) expect(error.message).not.toContain("สิทธิ์");
   });
@@ -291,7 +291,7 @@ describe("D172 — พนักงานทุกฝ่าย", () => {
   });
 
   it("🚨 แต่ยกเลิกออเดอร์ไม่ได้ (sales.config)", async () => {
-    const { error } = await as.general_staff.rpc("fn_cancel_order", { p_qu_no: T.quNo });
+    const { error } = await as.general_staff.rpc("fn_cancel_order", { p_entity: T.entityId, p_qu_no: T.quNo });
     expect(error, "ต้องมี error").not.toBeNull();
     expect(error?.message).toContain("สิทธิ์");
   });

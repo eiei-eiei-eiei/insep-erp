@@ -38,7 +38,7 @@ async function plan(qu = QU) {
 
 /** รับเงินของงวด — p_update คิดยอดค้างแบบเดียวกับ processOrder */
 async function recv(seq: number, amount: number, doc: string, qu = QU, ord = ORD) {
-  const res = await asA.rpc("fn_apply_order_action", {
+  const res = await asA.rpc("fn_apply_order_action", { p_entity: A.entityId,
     p_qu_no: qu,
     p_update: { status: "กำลังผ่อนชำระ", outstandingBalance: outstanding - amount, deposit: NET - outstanding + amount },
     p_revenue: {
@@ -68,19 +68,19 @@ afterAll(async () => {
 
 describe("ตั้งแผนงวด", () => {
   it("50/20/30 → 3 งวด ยอดตรง", async () => {
-    const { error } = await asA.rpc("fn_sales_set_plan", {
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId,
       p_qu_no: QU, p_rows: [row("มัดจำ", 50, 500), row("เริ่มบรรจุ", 20, 200), row("ส่งของ", 30, 300, true)],
     });
     expect(error).toBeNull();
     expect((await plan()).map((r) => [r.seq, r.amount, r.ship_point])).toEqual([[1, 500, false], [2, 200, false], [3, 300, true]]);
   });
   it("ผลรวมไม่เท่ายอดค้าง → ปฏิเสธ แผนเดิมไม่หาย", async () => {
-    const { error } = await asA.rpc("fn_sales_set_plan", { p_qu_no: QU, p_rows: [row("ก", 50, 500), row("ข", 40, 400)] });
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId, p_qu_no: QU, p_rows: [row("ก", 50, 500), row("ข", 40, 400)] });
     expect(error?.message).toContain("ต้องเท่ากันพอดี");
     expect(await plan()).toHaveLength(3);
   });
   it("จุดส่งของได้งวดเดียว", async () => {
-    const { error } = await asA.rpc("fn_sales_set_plan", {
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId,
       p_qu_no: QU, p_rows: [row("ก", 50, 500, true), row("ข", 50, 500, true)],
     });
     expect(error?.message).toContain("จุดส่งของเลือกได้งวดเดียว");
@@ -105,35 +105,35 @@ describe("รับเงินรายงวด", () => {
 
 describe("ปรับงวดหลังรับงวดแรก (3 แบบที่ผู้ใช้ยกมา)", () => {
   it("รวบ 20+30 เป็น 50 → งวด 2 เดียว 500 · งวด 1 ไม่ถูกแตะ", async () => {
-    const { error } = await asA.rpc("fn_sales_set_plan", { p_qu_no: QU, p_rows: [row("ส่วนที่เหลือ", 50, 500)] });
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId, p_qu_no: QU, p_rows: [row("ส่วนที่เหลือ", 50, 500)] });
     expect(error).toBeNull();
     expect((await plan()).map((r) => [r.seq, r.label, r.amount])).toEqual([[1, "มัดจำ", 500], [2, "ส่วนที่เหลือ", 500]]);
   });
   it("สลับเป็น 30/20", async () => {
-    const { error } = await asA.rpc("fn_sales_set_plan", { p_qu_no: QU, p_rows: [row("ก", 30, 300), row("ข", 20, 200)] });
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId, p_qu_no: QU, p_rows: [row("ก", 30, 300), row("ข", 20, 200)] });
     expect(error).toBeNull();
     expect((await plan()).map((r) => r.amount)).toEqual([500, 300, 200]);
   });
   it("แตก 20/20/10", async () => {
-    const { error } = await asA.rpc("fn_sales_set_plan", {
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId,
       p_qu_no: QU, p_rows: [row("ก", 20, 200), row("ข", 20, 200), row("ค", 10, 100, true)],
     });
     expect(error).toBeNull();
     expect((await plan()).map((r) => r.amount)).toEqual([500, 200, 200, 100]);
   });
   it("🚨 ส่งงวดที่รวมเกินยอดค้าง (นับงวดที่รับแล้วซ้ำ) → ปฏิเสธ", async () => {
-    const { error } = await asA.rpc("fn_sales_set_plan", { p_qu_no: QU, p_rows: [row("ก", 100, 1000)] });
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId, p_qu_no: QU, p_rows: [row("ก", 100, 1000)] });
     expect(error?.message).toContain("ต้องเท่ากันพอดี");
   });
 });
 
 describe("ใบแจ้งหนี้รายงวด", () => {
   it("ออกได้เฉพาะงวดถัดไป", async () => {
-    const bad = await asA.rpc("fn_sales_installment_invoice", {
+    const bad = await asA.rpc("fn_sales_installment_invoice", { p_entity: A.entityId,
       p_qu_no: QU, p_seq: 3, p_inv_no: "INV-I-3", p_inv_date: "2026-10-30", p_due_date: null,
     });
     expect(bad.error?.message).toContain("เฉพาะงวดถัดไป (งวดที่ 2)");
-    const ok = await asA.rpc("fn_sales_installment_invoice", {
+    const ok = await asA.rpc("fn_sales_installment_invoice", { p_entity: A.entityId,
       p_qu_no: QU, p_seq: 2, p_inv_no: "INV-I-2", p_inv_date: "2026-10-30", p_due_date: "2026-11-15",
     });
     expect(ok.error).toBeNull();
@@ -141,22 +141,22 @@ describe("ใบแจ้งหนี้รายงวด", () => {
   it("เลขใบแจ้งหนี้รายงวด + ใบเสร็จรายงวด นับเป็นเลขที่ใช้แล้ว (กันออกเลขซ้ำ)", async () => {
     // ★ ถามผ่าน fn_doc_manual_check ตัวที่หน้าจอใช้จริง — fn_doc_no_taken รับ p_tenant จึงปิดจากผู้ใช้ (D99)
     for (const no of ["INV-I-2", "TAX-I-1"]) {
-      const { data, error } = await asA.rpc("fn_doc_manual_check", { p_type: "sales_inv", p_no: no });
+      const { data, error } = await asA.rpc("fn_doc_manual_check", { p_entity: A.entityId, p_type: "sales_inv", p_no: no });
       expect(error, no).toBeNull();
       expect(data, no).toBe(true);
     }
     // positive control: เลขที่ไม่มีใครใช้ต้องตอบ false (กันเทสผ่านเพราะตอบ true ทุกเลข)
-    const free = await asA.rpc("fn_doc_manual_check", { p_type: "sales_inv", p_no: "INV-I-FREE-9" });
+    const free = await asA.rpc("fn_doc_manual_check", { p_entity: A.entityId, p_type: "sales_inv", p_no: "INV-I-FREE-9" });
     expect(free.data).toBe(false);
   });
   it("งวดที่ออกใบแจ้งหนี้แล้วล็อก — ปรับงวดต้องคงยอด 200 ไว้ ส่งมาแค่ส่วนหลัง", async () => {
-    const { error } = await asA.rpc("fn_sales_set_plan", { p_qu_no: QU, p_rows: [row("ที่เหลือ", 30, 300)] });
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId, p_qu_no: QU, p_rows: [row("ที่เหลือ", 30, 300)] });
     expect(error).toBeNull();
     expect((await plan()).map((r) => [r.seq, r.amount, r.inv_no])).toEqual([[1, 500, null], [2, 200, "INV-I-2"], [3, 300, null]]);
   });
   it("🚨 พนักงานขายยกเลิกใบแจ้งหนี้รายงวดไม่ได้", async () => {
     const { client } = await seedUser(A, "sales");
-    const { error } = await client.rpc("fn_sales_void_installment_invoice", { p_qu_no: QU, p_seq: 2 });
+    const { error } = await client.rpc("fn_sales_void_installment_invoice", { p_entity: A.entityId, p_qu_no: QU, p_seq: 2 });
     expect(error?.message).toContain("หัวหน้าฝ่ายขาย");
   });
 });
@@ -177,7 +177,7 @@ describe("รับไม่เท่ายอดงวด", () => {
 describe("ออเดอร์แบบเดิม + ยกเลิก", () => {
   it("ออเดอร์ที่รับเงินแบบเดิมไปแล้ว ตั้งแผนงวดไม่ได้", async () => {
     await order("QU-INST-OLD", "ORD-INST-OLD");
-    const pay = await asA.rpc("fn_apply_order_action", {
+    const pay = await asA.rpc("fn_apply_order_action", { p_entity: A.entityId,
       p_qu_no: "QU-INST-OLD", p_update: { status: "รอคลังจัดส่ง" },
       p_revenue: {
         idempotencyKey: "ORD-INST-OLD", entityId: "EID01", category: "รายได้ค่าสินค้า", contactName: "ทดสอบ",
@@ -186,11 +186,11 @@ describe("ออเดอร์แบบเดิม + ยกเลิก", () =
       },
     });
     expect(pay.error).toBeNull();
-    const { error } = await asA.rpc("fn_sales_set_plan", { p_qu_no: "QU-INST-OLD", p_rows: [row("ก", 50, 500)] });
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId, p_qu_no: "QU-INST-OLD", p_rows: [row("ก", 50, 500)] });
     expect(error?.message).toContain("รับเงินแบบเดิม");
   });
   it("ยกเลิกออเดอร์ → บิลของทุกงวดเป็นยกเลิก", async () => {
-    const { data, error } = await asA.rpc("fn_cancel_order", { p_qu_no: QU });
+    const { data, error } = await asA.rpc("fn_cancel_order", { p_entity: A.entityId, p_qu_no: QU });
     expect(error).toBeNull();
     expect((data as { ok: boolean }).ok).toBe(true);
     const tx = await admin().from("transactions").select("idempotency_key, status")
@@ -201,7 +201,7 @@ describe("ออเดอร์แบบเดิม + ยกเลิก", () =
     ]);
   });
   it("🚨 ออเดอร์ที่ยกเลิกแล้วปรับงวดไม่ได้", async () => {
-    const { error } = await asA.rpc("fn_sales_set_plan", { p_qu_no: QU, p_rows: [] });
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId, p_qu_no: QU, p_rows: [] });
     expect(error?.message).toContain("ยกเลิก");
   });
 });
@@ -215,20 +215,20 @@ describe("ใบแจ้งหนี้งวดแรก ↔ สถานะ�
   }
   beforeAll(async () => {
     await order(Q2, "ORD-INST-2");
-    const { error } = await asA.rpc("fn_sales_set_plan", { p_qu_no: Q2, p_rows: [row("มัดจำ", 50, 500, true), row("ที่เหลือ", 50, 500)] });
+    const { error } = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId, p_qu_no: Q2, p_rows: [row("มัดจำ", 50, 500, true), row("ที่เหลือ", 50, 500)] });
     if (error) throw new Error(error.message);
   });
   it("ออกใบแจ้งหนี้งวดแรก → รอชำระมัดจำ · แก้ใบเสนอราคาไม่ได้ (DB บล็อก)", async () => {
-    const r = await asA.rpc("fn_sales_installment_invoice", {
+    const r = await asA.rpc("fn_sales_installment_invoice", { p_entity: A.entityId,
       p_qu_no: Q2, p_seq: 1, p_inv_no: "INV-I2-1", p_inv_date: "2026-10-30", p_due_date: null,
     });
     expect(r.error).toBeNull();
     expect(await status()).toBe("รอชำระมัดจำ");
-    const upd = await asA.rpc("fn_update_quotation", { p_qu_no: Q2, p: { grand_total: 2000, net_payable: 2000 }, p_items: [] });
+    const upd = await asA.rpc("fn_update_quotation", { p_entity: A.entityId, p_qu_no: Q2, p: { grand_total: 2000, net_payable: 2000 }, p_items: [] });
     expect((upd.data as { ok: boolean })?.ok ?? false).toBe(false);
   });
   it("ยกเลิกใบแจ้งหนี้จนไม่เหลือ + ยังไม่รับเงิน → กลับรอคอนเฟิร์ม (แก้ใบเสนอราคาได้อีก)", async () => {
-    const r = await asA.rpc("fn_sales_void_installment_invoice", { p_qu_no: Q2, p_seq: 1 });
+    const r = await asA.rpc("fn_sales_void_installment_invoice", { p_entity: A.entityId, p_qu_no: Q2, p_seq: 1 });
     expect(r.error).toBeNull();
     expect(await status()).toBe("รอคอนเฟิร์ม");
   });

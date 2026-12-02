@@ -44,9 +44,9 @@ beforeAll(async () => {
   T = await seedTenant("csales");
   const db = admin();
   // ค่าตั้งที่ขายหน้าร้านต้องมี (go-live ตั้งที่ ตั้งค่า → กิจการ)
-  const set = (kind: string, value: string) => ({ tenant_id: T.tenantId, kind, value });
+  // D190 — ค่าตั้งขายเป็นต่อกิจการ (sales_revenue_entity ยุบแล้ว — กิจการของขาย = กิจการที่เลือกอยู่)
+  const set = (kind: string, value: string) => ({ tenant_id: T.tenantId, entity_id: T.entityId, kind, value });
   const r1 = await db.from("app_settings").insert([
-    set("sales_revenue_entity", T.entityId),
     set("sales_revenue_account", "บัญชีทดสอบ"),
     set("pos_walkin_contact", T.contactId),
   ]);

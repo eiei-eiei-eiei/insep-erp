@@ -37,7 +37,7 @@ const save = (c: SupabaseClient, type: string, x: DocNumberCfg, next: number | n
 const preview = (c: SupabaseClient, type: string, x: DocNumberCfg, next: number | null = null) =>
   c.rpc("fn_doc_numbering_preview", { p_type: type, p_entity: A.entityId, p_cfg: x, p_next: next });
 const nextSales = async (c: SupabaseClient, prefix: string) => {
-  const { data, error } = await c.rpc("fn_next_sales_doc", { p_prefix: prefix });
+  const { data, error } = await c.rpc("fn_next_sales_doc", { p_entity: A.entityId, p_prefix: prefix });
   expect(error, error?.message).toBeNull();
   return data as string;
 };
@@ -229,7 +229,7 @@ describe("④ รูปแบบที่ทำให้เลขซ้ำ บ�
 describe("⑤ สิทธิ์ + ขอบเขต tenant", () => {
   it("🚨 ฝ่ายขาย ออกเลขได้ แต่ตั้งรูปแบบไม่ได้", async () => {
     const client = await salesStaff();
-    const { error: issueErr } = await client.rpc("fn_next_sales_doc", { p_prefix: "QU" });
+    const { error: issueErr } = await client.rpc("fn_next_sales_doc", { p_entity: A.entityId, p_prefix: "QU" });
     expect(issueErr, issueErr?.message).toBeNull();
     const { error } = await client.rpc("fn_doc_numbering_save", {
       p_type: "sales_ord", p_entity: A.entityId, p_cfg: cfg({}), p_next: null,
@@ -239,7 +239,7 @@ describe("⑤ สิทธิ์ + ขอบเขต tenant", () => {
 
   it("🚨 ฝ่ายบัญชี (ไม่มี sales.write) ออกเลขเอกสารขายไม่ได้", async () => {
     const { client } = await seedUser(A, "accounting");
-    const { error } = await client.rpc("fn_next_sales_doc", { p_prefix: "INV" });
+    const { error } = await client.rpc("fn_next_sales_doc", { p_entity: A.entityId, p_prefix: "INV" });
     expect(error?.message).toMatch(/ไม่มีสิทธิ์/);
   });
 
@@ -348,24 +348,24 @@ describe("⑧ เฟส 3 — ลงเอกสารขายย้อนห�
   });
 
   it("เลขที่กรอกเอง: ยังไม่มีใช้ = ผ่าน · มีเอกสารใช้แล้ว (ช่องใดของออเดอร์ก็ได้) = ถูกจับ", async () => {
-    const free = await asA.rpc("fn_doc_manual_check", { p_type: "sales_tax", p_no: "TAX260925-901" });
+    const free = await asA.rpc("fn_doc_manual_check", { p_entity: A.entityId, p_type: "sales_tax", p_no: "TAX260925-901" });
     expect(free.error, free.error?.message).toBeNull();
     expect(free.data).toBe(false);
     const { data: row } = await admin().from("sales_orders").select("rcpt_no1")
       .eq("tenant_id", A.tenantId).eq("qu_no", "QU-T-DOCNO-1").single();
-    const used = await asA.rpc("fn_doc_manual_check", { p_type: "sales_tax", p_no: row!.rcpt_no1 });
+    const used = await asA.rpc("fn_doc_manual_check", { p_entity: A.entityId, p_type: "sales_tax", p_no: row!.rcpt_no1 });
     expect(used.data).toBe(true);
   });
 
   it("🚨 กรอกเลขเอกสารเองได้เฉพาะหัวหน้า (sales.config) · กรอกเลขเอกสารที่ไม่ใช่ฝั่งขายไม่ได้", async () => {
-    const r = await (await salesStaff()).rpc("fn_doc_manual_check", { p_type: "sales_tax", p_no: "X1" });
+    const r = await (await salesStaff()).rpc("fn_doc_manual_check", { p_type: "sales_tax", p_entity: A.entityId, p_no: "X1" });
     expect(r.error?.message).toMatch(/หัวหน้าฝ่ายขาย/);
-    const w = await asA.rpc("fn_doc_manual_check", { p_type: "acct_wht", p_no: "6999" });
+    const w = await asA.rpc("fn_doc_manual_check", { p_entity: A.entityId, p_type: "acct_wht", p_no: "6999" });
     expect(w.error?.message).toMatch(/เฉพาะเอกสารขาย/);
   });
 
   it("🚨 วันที่ส่งของล่วงหน้า = ปฏิเสธ (ฟอร์ม ภส. บันทึกเฉพาะของที่ออกไปแล้ว)", async () => {
-    const { data, error } = await asA.rpc("fn_confirm_fulfillment", {
+    const { data, error } = await asA.rpc("fn_confirm_fulfillment", { p_entity: A.entityId,
       p_qu_no: "QU-NOT-EXIST", p_user: "test", p_date: "2999-01-01",
     });
     expect(error, error?.message).toBeNull();
@@ -382,7 +382,7 @@ describe("⑧ เฟส 3 — ลงเอกสารขายย้อนห�
     must(await db.from("sales_order_items").insert({
       tenant_id: A.tenantId, qu_no: "QU-T-SHIP", item_name: "เมนูทดสอบ", qty: 1, price: 100,
     }));
-    const { data, error } = await asA.rpc("fn_confirm_fulfillment", {
+    const { data, error } = await asA.rpc("fn_confirm_fulfillment", { p_entity: A.entityId,
       p_qu_no: "QU-T-SHIP", p_user: "test", p_date: "2026-09-20",
     });
     expect(error, error?.message).toBeNull();

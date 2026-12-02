@@ -85,7 +85,7 @@ afterAll(async () => {
 describe("① เดือนยังเปิด — ยกเลิกแล้วต้องหายจากฟอร์ม", () => {
   it("ยกเลิก → ซ่อนทั้งคู่ (จ่าย + รับ)", async () => {
     const { quNo, orderNo } = await seedFulfilledOrder(1, `${MONTH}-03`);
-    const { data, error } = await asA.rpc("fn_cancel_order", { p_qu_no: quNo });
+    const { data, error } = await asA.rpc("fn_cancel_order", { p_entity: A.entityId, p_qu_no: quNo });
     expect(error, error?.message).toBeNull();
     expect((data as { ok: boolean }).ok).toBe(true);
     expect((data as { excise_hidden: boolean }).excise_hidden).toBe(true);
@@ -104,7 +104,7 @@ describe("① เดือนยังเปิด — ยกเลิกแล�
     expect(rr.error, rr.error?.message).toBeNull();
 
     const { quNo, orderNo } = await seedFulfilledOrder(2, `${MONTH}-04`);
-    const { error } = await asA.rpc("fn_cancel_order", { p_qu_no: quNo });
+    const { error } = await asA.rpc("fn_cancel_order", { p_entity: A.entityId, p_qu_no: quNo });
     expect(error, error?.message).toBeNull();
 
     expect(
@@ -134,7 +134,7 @@ describe("② ปิดเดือนแล้ว — ฟอร์มที่�
 
   it("ยกเลิกหลังปิดเดือน → ไม่ซ่อน และบอกกลับมาว่าติดเดือนไหน", async () => {
     const { quNo, orderNo } = await seedFulfilledOrder(3, `${MONTH}-20`);
-    const { data, error } = await asA.rpc("fn_cancel_order", { p_qu_no: quNo });
+    const { data, error } = await asA.rpc("fn_cancel_order", { p_entity: A.entityId, p_qu_no: quNo });
     expect(error, error?.message).toBeNull();
     expect((data as { excise_hidden: boolean }).excise_hidden).toBe(false);
     expect((data as { excise_locked_months: string[] }).excise_locked_months).toEqual([MONTH]);
@@ -181,7 +181,7 @@ describe("④ 🚨 คู่ จ่าย/รับ ข้ามเดือน 
     });
     await admin().from("sales_orders").update({ status: "ยกเลิก" }).eq("qu_no", `QU-MC-4`);
 
-    const open = await asA.rpc("fn_excise_months_open", {
+    const open = await admin().rpc("fn_excise_months_open", { // D190: ปิดจาก authenticated แล้ว (ผู้เรียกจริงคือ definer)
       p_tenant: A.tenantId, p_entity: A.entityId, p_ref: orderNo,
     });
     expect(open.error, open.error?.message).toBeNull();
@@ -196,7 +196,7 @@ describe("④ 🚨 คู่ จ่าย/รับ ข้ามเดือน 
 
   it("พอถอนปิดเดือนที่ขายด้วย ทั้งคู่ถึงจะซ่อนได้", async () => {
     await reopenMonth(asA);
-    const open = await asA.rpc("fn_excise_months_open", {
+    const open = await admin().rpc("fn_excise_months_open", { // D190: ปิดจาก authenticated แล้ว (ผู้เรียกจริงคือ definer)
       p_tenant: A.tenantId, p_entity: A.entityId, p_ref: "ORD-MC-4",
     });
     expect(open.data).toBe(true);

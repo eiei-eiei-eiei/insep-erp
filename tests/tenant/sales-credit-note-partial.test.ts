@@ -53,7 +53,7 @@ async function payload(input: PartialInput, restock = false, o: Record<string, u
     pre: t.diff, vat: t.vat, total: t.total, wht: t.wht, refund: t.refund, ...o,
   };
 }
-const issue = (p: Record<string, unknown>, c: SupabaseClient = asA) => c.rpc("fn_sales_credit_note", { p_qu_no: QU, p_cn: p });
+const issue = (p: Record<string, unknown>, c: SupabaseClient = asA) => c.rpc("fn_sales_credit_note", { p_entity: A.entityId, p_qu_no: QU, p_cn: p });
 
 beforeAll(async () => {
   assertTestEnv();
@@ -84,7 +84,7 @@ beforeAll(async () => {
     status: "รอคอนเฟิร์ม", grand_total: 1070, outstanding_balance: 1070,
   })).error);
 
-  const { data, error } = await asA.rpc("fn_apply_order_action", {
+  const { data, error } = await asA.rpc("fn_apply_order_action", { p_entity: A.entityId,
     p_qu_no: QU, p_update: { status: "ปิดการขาย", paymentMethod: "โอนเงิน" },
     p_revenue: {
       idempotencyKey: `ORD-${QU}`, accountName: "", entityId: A.entityId, category: "รายได้ค่าสินค้า",
@@ -105,7 +105,7 @@ afterAll(async () => {
 
 describe("D160 ด่าน", () => {
   it("ออเดอร์ที่ยังไม่ปิดการขาย → ปฏิเสธ", async () => {
-    const { error } = await asA.rpc("fn_sales_credit_note", { p_qu_no: "CNP-OPEN", p_cn: { kind: "discount", reason: "price_error", date: today, pre: 1, vat: 0.07, total: 1.07, wht: 0, refund: 1.07 } });
+    const { error } = await asA.rpc("fn_sales_credit_note", { p_entity: A.entityId, p_qu_no: "CNP-OPEN", p_cn: { kind: "discount", reason: "price_error", date: today, pre: 1, vat: 0.07, total: 1.07, wht: 0, refund: 1.07 } });
     expect(error?.message).toContain("ปิดการขาย");
   });
   it("ฝ่ายขาย (ไม่ใช่หัวหน้า) → ไม่มีสิทธิ์", async () => {
@@ -176,7 +176,7 @@ describe("D160 คืนสินค้า + ลดราคา จนครบ�
   });
 
   it("🚨 ยกเลิกทั้งออเดอร์หลังมีใบลดหนี้บางส่วน → ปฏิเสธ", async () => {
-    const { error } = await asA.rpc("fn_cancel_order", { p_qu_no: QU });
+    const { error } = await asA.rpc("fn_cancel_order", { p_entity: A.entityId, p_qu_no: QU });
     expect(error?.message).toBe(CANCEL_AFTER_PARTIAL_TEXT);
     const so = await admin().from("sales_orders").select("status").eq("tenant_id", A.tenantId).eq("qu_no", QU).single();
     expect(so.data?.status).toBe("ปิดการขาย");

@@ -173,7 +173,7 @@ describe("Y5 — ปรับสต็อกคลังขายด้วยม
   };
 
   it("🚨 รับเข้า 5 → กิจการหลัก 10→15 · กิจการที่ 2 คง 50 · stock_moves ลงกิจการหลัก", async () => {
-    const { data, error } = await asMain.rpc("fn_manual_stock_move", {
+    const { data, error } = await asMain.rpc("fn_manual_stock_move", { p_entity: A.entityId,
       p: { itemCode: "T-ITEM", actionType: "IN", qty: 5, remarks: "ทดสอบ Y5" }, p_user: "ทดสอบ",
     });
     expect(error).toBeNull();
@@ -189,7 +189,7 @@ describe("Y5 — ปรับสต็อกคลังขายด้วยม
     must("ของเฉพาะ EID02", (await db().from("warehouse_stock").insert({
       tenant_id: A.tenantId, entity_id: "EID02", item_code: "T-ONLY2", item_name: "ทดสอบ", qty: 7,
     })).error);
-    const { data } = await asMain.rpc("fn_manual_stock_move", {
+    const { data } = await asMain.rpc("fn_manual_stock_move", { p_entity: A.entityId,
       p: { itemCode: "T-ONLY2", actionType: "OUT", qty: 1 }, p_user: "ทดสอบ",
     });
     expect(data).toMatchObject({ ok: false });

@@ -58,7 +58,7 @@ async function rows() {
 
 describe("รับเงินแล้วเกิดแถวของครั้งนั้น", () => {
   it("มัดจำด้วยเช็ค → แถวที่ 1 พร้อมวิธี/เช็ค/เลขเอกสาร/บิล", async () => {
-    const { data, error } = await asA.rpc("fn_apply_order_action", {
+    const { data, error } = await asA.rpc("fn_apply_order_action", { p_entity: A.entityId,
       p_qu_no: QU, p_update: { status: "รอคลังจัดส่ง", paymentMethod: "เช็ค" },
       p_revenue: revenue(ORD, "มัดจำ", "เช็ค", 500, "TAX-P-1", "ธนาคารกสิกร เลขที่เช็ค : 77"),
     });
@@ -72,7 +72,7 @@ describe("รับเงินแล้วเกิดแถวของคร�
   });
 
   it("ยอดค้างด้วยโอน → แถวที่ 2 · แถวที่ 1 ยังเป็นเช็ค (ช่องเดิมของออเดอร์ถูกทับ แต่แถวไม่ถูก)", async () => {
-    const { error } = await asA.rpc("fn_apply_order_action", {
+    const { error } = await asA.rpc("fn_apply_order_action", { p_entity: A.entityId,
       p_qu_no: QU, p_update: { status: "ปิดการขาย", paymentMethod: "โอนเงิน" },
       p_revenue: revenue(`${ORD}-balance`, "ชำระยอดค้าง", "โอนเงิน", 500, "TAX-P-2"),
     });
@@ -84,7 +84,7 @@ describe("รับเงินแล้วเกิดแถวของคร�
   });
 
   it("กดซ้ำ key เดิม → duplicate · ไม่เกิดแถวซ้ำ", async () => {
-    const { data, error } = await asA.rpc("fn_apply_order_action", {
+    const { data, error } = await asA.rpc("fn_apply_order_action", { p_entity: A.entityId,
       p_qu_no: QU, p_update: {}, p_revenue: revenue(`${ORD}-balance`, "ชำระยอดค้าง", "โอนเงิน", 500, "TAX-P-2"),
     });
     expect(error).toBeNull();
@@ -136,7 +136,7 @@ describe("แก้วิธีชำระ fn_sales_edit_payment (D144)", () =>
 
   it("เช็ค → เงินสด: แถว · บิล (บัญชี + วงเล็บคำอธิบาย) · ช่องเดิมของออเดอร์ เปลี่ยนพร้อมกัน · ยอดไม่ขยับ", async () => {
     const before = await tx(1);
-    const { data, error } = await asA.rpc("fn_sales_edit_payment", {
+    const { data, error } = await asA.rpc("fn_sales_edit_payment", { p_entity: A.entityId,
       p_qu_no: QU, p_seq: 1, p_method: "เงินสด", p_cheque: null, p_account: CASH,
     });
     expect(error).toBeNull();
@@ -157,7 +157,7 @@ describe("แก้วิธีชำระ fn_sales_edit_payment (D144)", () =>
 
   it("ครั้งล่าสุด → ช่องวิธีชำระของออเดอร์ตามด้วย · ไม่ส่งบัญชี = บัญชีเดิม", async () => {
     const before = await tx(2);
-    const { error } = await asA.rpc("fn_sales_edit_payment", {
+    const { error } = await asA.rpc("fn_sales_edit_payment", { p_entity: A.entityId,
       p_qu_no: QU, p_seq: 2, p_method: "เช็ค", p_cheque: "ธนาคารกรุงเทพ เลขที่เช็ค : 5 ลงวันที่ -", p_account: null,
     });
     expect(error).toBeNull();
@@ -177,14 +177,14 @@ describe("แก้วิธีชำระ fn_sales_edit_payment (D144)", () =>
       { p_seq: 99, p_method: "โอนเงิน", p_cheque: null, p_account: null, msg: "ไม่พบการรับเงิน" },
     ];
     for (const c of cases) {
-      const { error } = await asA.rpc("fn_sales_edit_payment", { p_qu_no: QU, ...c, msg: undefined });
+      const { error } = await asA.rpc("fn_sales_edit_payment", { p_entity: A.entityId, p_qu_no: QU, ...c, msg: undefined });
       expect(error?.message, c.p_method).toContain(c.msg);
     }
   });
 
   it("🚨 พนักงานขาย (ไม่มี sales.config) แก้ไม่ได้", async () => {
     const { client } = await seedUser(A, "sales");
-    const { error } = await client.rpc("fn_sales_edit_payment", {
+    const { error } = await client.rpc("fn_sales_edit_payment", { p_entity: A.entityId,
       p_qu_no: QU, p_seq: 1, p_method: "โอนเงิน", p_cheque: null, p_account: null,
     });
     expect(error?.message).toContain("หัวหน้าฝ่ายขาย");
@@ -192,7 +192,7 @@ describe("แก้วิธีชำระ fn_sales_edit_payment (D144)", () =>
   });
 
   it("🚨 ลูกค้าอื่นแก้ของ A ไม่ได้ (ไม่เห็นแถว)", async () => {
-    const { error } = await asB.rpc("fn_sales_edit_payment", {
+    const { error } = await asB.rpc("fn_sales_edit_payment", { p_entity: B.entityId,
       p_qu_no: QU, p_seq: 1, p_method: "โอนเงิน", p_cheque: null, p_account: null,
     });
     expect(error?.message).toContain("ไม่พบการรับเงิน");
@@ -201,7 +201,7 @@ describe("แก้วิธีชำระ fn_sales_edit_payment (D144)", () =>
   it("🚨 บิลที่ถูกยกเลิกแล้ว แก้ไม่ได้", async () => {
     const p = (await rows()).find((x) => x.seq === 1)!;
     await admin().from("transactions").update({ status: "ยกเลิก" }).eq("tenant_id", A.tenantId).eq("tx_id", p.tx_id);
-    const { error } = await asA.rpc("fn_sales_edit_payment", {
+    const { error } = await asA.rpc("fn_sales_edit_payment", { p_entity: A.entityId,
       p_qu_no: QU, p_seq: 1, p_method: "โอนเงิน", p_cheque: null, p_account: null,
     });
     expect(error?.message).toContain("ถูกยกเลิกไปแล้ว");

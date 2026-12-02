@@ -29,16 +29,16 @@ async function rev() {
 
 /** แก้ใบเสนอราคา 1 รอบ (ตั้งแผนได้ถ้าส่งมา) แล้วปิดรอบ — คืนผลของตัวปิดรอบ */
 async function edit(net: number, price: number, opts: { remarks?: string; plan?: unknown[] } = {}) {
-  const u = await asA.rpc("fn_update_quotation", { p_qu_no: QU, p: head(net, opts.remarks), p_items: items(price) });
+  const u = await asA.rpc("fn_update_quotation", { p_entity: A.entityId, p_qu_no: QU, p: head(net, opts.remarks), p_items: items(price) });
   expect(u.error).toBeNull();
   const ud = u.data as { ok: boolean; fp_before?: string };
   expect(ud.ok).toBe(true);
   expect(typeof ud.fp_before).toBe("string");
   if (opts.plan) {
-    const p = await asA.rpc("fn_sales_set_plan", { p_qu_no: QU, p_rows: opts.plan });
+    const p = await asA.rpc("fn_sales_set_plan", { p_entity: A.entityId, p_qu_no: QU, p_rows: opts.plan });
     expect(p.error).toBeNull();
   }
-  const c = await asA.rpc("fn_quotation_close_revision", { p_qu_no: QU, p_fp_before: ud.fp_before });
+  const c = await asA.rpc("fn_quotation_close_revision", { p_entity: A.entityId, p_qu_no: QU, p_fp_before: ud.fp_before });
   expect(c.error).toBeNull();
   return c.data as { ok: boolean; rev: number; changed: boolean };
 }
@@ -92,11 +92,11 @@ describe("นับฉบับแก้ไข", () => {
     expect((await edit(900, 450, { remarks: "ส่งภายใน 7 วัน", plan })).rev).toBe(3);
   });
   it("ไม่มีลายนิ้วมือก่อนแก้ (null) → ไม่นับ ไม่เดา", async () => {
-    const c = await asA.rpc("fn_quotation_close_revision", { p_qu_no: QU, p_fp_before: null });
+    const c = await asA.rpc("fn_quotation_close_revision", { p_entity: A.entityId, p_qu_no: QU, p_fp_before: null });
     expect(c.data).toMatchObject({ ok: true, rev: 3, changed: false });
   });
   it("เลข QU ที่ไม่มี → error ไทย ไม่ใช่ ok", async () => {
-    const c = await asA.rpc("fn_quotation_close_revision", { p_qu_no: "QU-NONE", p_fp_before: "x" });
+    const c = await asA.rpc("fn_quotation_close_revision", { p_entity: A.entityId, p_qu_no: "QU-NONE", p_fp_before: "x" });
     expect(c.data).toMatchObject({ ok: false });
     expect((c.data as { error: string }).error).toContain("ไม่พบใบเสนอราคา");
   });
