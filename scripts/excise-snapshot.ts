@@ -2,7 +2,8 @@
  * excise-snapshot — ลายนิ้วมือ "ข้อมูลที่ฟอร์ม ภส. อ่าน" ทุกเดือน ทุกกิจการ (D189 · อ่านอย่างเดียว)
  *
  * ใช้พิสูจน์ว่าลง migration แล้ว **ตัวเลข ภส. ทุกเดือนเหมือนเดิมเป๊ะ**:
- *   ก่อนลง:  npx tsx scripts/excise-snapshot.ts --env=.env.local --out=D:/insep-erp-backup/excise-before.json
+ *   ก่อนลง:  npx tsx scripts/excise-snapshot.ts --env=.env.local --precheck --out=D:/insep-erp-backup/excise-before.json
+ *            (--precheck = ตรวจ 7 ข้อแบบ supabase/checks/2026-12-02_entity_phase2_precheck.sql ด้วย · ไม่ผ่าน = หยุด)
  *   หลังลง:  npx tsx scripts/excise-snapshot.ts --env=.env.local --out=D:/insep-erp-backup/excise-after.json --compare=D:/insep-erp-backup/excise-before.json
  *   ควรเห็น: "✅ เหมือนกันทุกเดือน ทุกกิจการ" — ถ้าขึ้น ❌ = หยุด ส่งผลให้ Claude ดู
  *
@@ -17,6 +18,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const argOf = (n: string) =>
   process.argv.find((a) => a.startsWith(`--${n}=`))?.split("=").slice(1).join("=").trim() ?? "";
+const hasFlag = (n: string) => process.argv.includes(`--${n}`);
 
 function readEnv(file: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -96,6 +98,32 @@ async function snapshot(db: SupabaseClient) {
   return out;
 }
 
+/**
+ * ตรวจก่อนลง 0116 (ชุดเดียวกับ supabase/checks/2026-12-02_entity_phase2_precheck.sql — อ่านอย่างเดียว)
+ * แถว log/สต็อก/เมนู/รอบ ที่ชี้ทะเบียน/ล็อต "คนละกิจการ" = FK 3 คอลัมน์ของ 0116 จะล้มทั้งไฟล์ ⇒ ต้อง 0 ทุกข้อ
+ */
+async function consistency(db: SupabaseClient): Promise<Record<string, number>> {
+  const all = async (t: string, cols: string) => readAll(db, t, cols, {}, cols.split(",")[0].trim());
+  const keyset = (rows: Row[], col: string) => new Set(rows.map((r) => `${r.tenant_id}|${r.entity_id}|${r[col]}`));
+  const miss = (rows: Row[], col: string, set: Set<string>) =>
+    rows.filter((r) => r[col] != null && !set.has(`${r.tenant_id}|${r.entity_id}|${r[col]}`)).length;
+  const mats = keyset(await all("materials", "material_id, tenant_id, entity_id"), "material_id");
+  const cons = keyset(await all("containers", "container_id, tenant_id, entity_id"), "container_id");
+  const prods = keyset(await all("products", "product_id, tenant_id, entity_id"), "product_id");
+  const lots = keyset(await all("log_redistill", "lot_no, tenant_id, entity_id"), "lot_no");
+  const ents = new Set((await all("entities", "entity_id, tenant_id")).map((r) => `${r.tenant_id}|${r.entity_id}`));
+  const draws = await all("log_ferment_draw", "id, tenant_id, entity_id");
+  return {
+    "log_material → วัตถุดิบคนละกิจการ": miss(await all("log_material", "id, tenant_id, entity_id, material_id"), "material_id", mats),
+    "log_ferment → ภาชนะคนละกิจการ": miss(await all("log_ferment", "id, tenant_id, entity_id, container_id"), "container_id", cons),
+    "log_product → สินค้าคนละกิจการ": miss(await all("log_product", "id, tenant_id, entity_id, product_id"), "product_id", prods),
+    "stock_product → สินค้าคนละกิจการ": miss(await all("stock_product", "product_id, tenant_id, entity_id"), "product_id", prods),
+    "sale_menu → สินค้าคนละกิจการ": miss(await all("sale_menu", "menu_name, tenant_id, entity_id, product_id"), "product_id", prods),
+    "รอบกลั่นซ้ำ → ล็อตคนละกิจการ": miss(await all("log_redistill_round", "id, tenant_id, entity_id, lot_no"), "lot_no", lots),
+    "log_ferment_draw → กิจการที่ไม่มีอยู่": draws.filter((r) => !ents.has(`${r.tenant_id}|${r.entity_id}`)).length,
+  };
+}
+
 async function main() {
   const envFile = argOf("env") || ".env.local";
   const outFile = argOf("out");
@@ -106,8 +134,23 @@ async function main() {
   if (!url || !key) throw new Error(`${envFile}: ต้องมี NEXT_PUBLIC_SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY`);
   const ref = url.replace(/^https:\/\//, "").split(".")[0];
   console.log(`\n🔎 ลายนิ้วมือข้อมูลฟอร์ม ภส. — project ${ref}`);
+  const db = createClient(url, key, { auth: { persistSession: false } });
 
-  const snap = { project_ref: ref, taken_at: new Date().toISOString(), data: await snapshot(createClient(url, key, { auth: { persistSession: false } })) };
+  if (hasFlag("precheck")) {
+    const c = await consistency(db);
+    let bad = 0;
+    for (const [k, n] of Object.entries(c)) {
+      console.log(`   ${n === 0 ? "✓" : "❌"} ${k}: ${n}`);
+      bad += n;
+    }
+    if (bad > 0) {
+      console.log("\n❌ มีแถวชี้ข้ามกิจการ — ห้ามลง 0116 · ส่งผลนี้ให้ Claude ดู\n");
+      process.exit(1);
+    }
+    console.log("   ✅ ตรวจก่อนลง 0116 ผ่านครบ 7 ข้อ");
+  }
+
+  const snap = { project_ref: ref, taken_at: new Date().toISOString(), data: await snapshot(db) };
   writeFileSync(outFile, JSON.stringify(snap, null, 1), "utf8");
   console.log(`   เขียน ${outFile} · ${Object.keys(snap.data).length} กิจการ`);
 
