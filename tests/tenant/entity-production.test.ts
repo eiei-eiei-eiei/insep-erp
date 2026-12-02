@@ -217,8 +217,8 @@ describe("④ RPC ผลิต + สรรพสามิต: กิจการ
   it("ล็อตกลั่นซ้ำ: เลขล็อตเดียวกันเปิดได้ทั้ง 2 กิจการ (Q5) · ซ้ำในกิจการเดียวกัน = ข้อความไทย", async () => {
     const a = await cA.rpc("fn_open_redistill_lot", { p_entity: EA, p_lot_no: "T-SAME", p_product_name: "สุรา Y", p_draw_date: `${MONTH}-12`, p_draw_vol: 1, p_draw_abv: 40 });
     const b = await cB.rpc("fn_open_redistill_lot", { p_entity: EB, p_lot_no: "T-SAME", p_product_name: "สุรา Y", p_draw_date: `${MONTH}-12`, p_draw_vol: 1, p_draw_abv: 40 });
-    expect((a.data as { ok: boolean }).ok, a.error?.message).toBe(true);
-    expect((b.data as { ok: boolean }).ok, b.error?.message).toBe(true);
+    expect((a.data as { ok: boolean }).ok, a.error?.message ?? JSON.stringify(a.data)).toBe(true);
+    expect((b.data as { ok: boolean }).ok, b.error?.message ?? JSON.stringify(b.data)).toBe(true);
     const again = await cB.rpc("fn_open_redistill_lot", { p_entity: EB, p_lot_no: "T-SAME", p_product_name: "สุรา Y", p_draw_date: `${MONTH}-12`, p_draw_vol: 1, p_draw_abv: 40 });
     expect(again.data).toMatchObject({ ok: false });
   });

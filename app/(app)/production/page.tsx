@@ -34,6 +34,10 @@ export default async function ProductionPage() {
 
   return (
     <ProductionApp
+      // 🪤 D189 (เจอตอนเทสเบราว์เซอร์): ตัวสลับเรียก router.refresh() — ไม่ remount คอมโพเนนต์ฝั่ง client
+      //    ⇒ รายการที่แต่ละแท็บโหลดเอง (รายการล่าสุด/batch ที่เลือก/ค่าที่กรอกค้าง) ยังเป็นของกิจการเก่า
+      //    ทั้งที่ป้ายบนหัวเปลี่ยนแล้ว · key ตามกิจการ = สลับเมื่อไหร่ เริ่มหน้าใหม่ทั้งหน้า
+      key={entity.entityId}
       entity={entity}
       materials={masters.materials as Material[]}
       containers={masters.containers as Container[]}

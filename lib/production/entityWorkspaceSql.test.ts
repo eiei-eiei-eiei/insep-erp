@@ -136,6 +136,31 @@ describe("D189 · ฟังก์ชันผลิตเรียก entity_gua
   });
 });
 
+describe("D189 · unique ของตารางผลิตพ่วงกิจการทุกตัว (นิยามล่าสุด)", () => {
+  // 🐞 0116 ตก `log_dilute_lot_leg` (unique บน log_dilute ไม่มี entity) → ล็อตเลขเดียวกันเปิดในโรงที่ 2 ไม่ได้
+  //    (test:tenant จับได้หลังลง DB) ⇒ ตรวจแบบกวาดทุกไฟล์ ไม่ใช่ไล่ชื่อที่จำได้
+  it("unique index / unique constraint ทุกตัวบนตารางผลิต (ที่ยังไม่ถูก drop) มี entity_id", () => {
+    const last = new Map<string, { file: string; cols: string }>();
+    for (const f of FILES) {
+      const s = stripSql(SRC.get(f)!);
+      for (const m of s.matchAll(/drop index if exists (\w+)/gi)) last.delete(m[1].toLowerCase());
+      for (const m of s.matchAll(/drop constraint (?:if exists )?(\w+)/gi)) last.delete(m[1].toLowerCase());
+      for (const m of s.matchAll(/create unique index (?:if not exists )?(\w+)\s+on (\w+)\s*\(([^)]*)\)/gi)) {
+        if ((PROD_TABLES as readonly string[]).includes(m[2].toLowerCase())) last.set(m[1].toLowerCase(), { file: f, cols: m[3] });
+      }
+      // constraint ที่ประกาศในตาราง/alter table ของตารางผลิต
+      for (const m of s.matchAll(/(?:create table (?:if not exists )?(\w+)|alter table (\w+))([\s\S]*?);/gi)) {
+        const tb = (m[1] ?? m[2]).toLowerCase();
+        if (!(PROD_TABLES as readonly string[]).includes(tb)) continue;
+        for (const c of m[3].matchAll(/constraint (\w+)\s+unique\s*\(([^)]*)\)/gi)) last.set(c[1].toLowerCase(), { file: f, cols: c[2] });
+      }
+    }
+    expect(last.size, "positive control — ต้องเจอหลายตัว").toBeGreaterThanOrEqual(5);
+    const bad = [...last].filter(([, v]) => !/\bentity_id\b/.test(v.cols)).map(([k, v]) => `${k} (${v.file}): ${v.cols}`);
+    expect(bad, `unique ที่ไม่พ่วงกิจการ: ${bad.join(" · ")}`).toEqual([]);
+  });
+});
+
 describe("D189 · DDL ของ 0116", () => {
   const sql = stripSql(fs.readFileSync(path.join(MIG, F0116), "utf8"));
 

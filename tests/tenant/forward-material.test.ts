@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertTestEnv, cleanupTestTenants, seedTenant, signIn, admin, type Tenant } from "./harness";
+import { ENTITY_HEADER } from "../../lib/shared/entityWorkspace";
 
 /**
  * เทสสะพาน T6: ลงรายจ่ายหมวด "ต้นทุนสุรา" ในแอปบัญชี → รับวัตถุดิบเข้าสต็อกผลิต (D79)
@@ -22,8 +23,12 @@ let asA: SupabaseClient;
 
 type SaveRes = { ok: boolean; tx_id: string; warning?: string | null };
 
-async function saveCost(items: { item_name: string; quantity: number }[], entityId?: string) {
-  const res = await asA.rpc("fn_save_transaction", {
+async function saveCost(
+  items: { item_name: string; quantity: number }[],
+  entityId?: string,
+  client: SupabaseClient = asA,
+) {
+  const res = await client.rpc("fn_save_transaction", {
     p: {
       transaction_date: "2026-08-24",
       type: "รายจ่าย",
@@ -124,10 +129,21 @@ describe("ต้นทุนสุรา (บัญชี) → วัตถุ�
     });
     expect(error).toBeNull();
 
+    // 🔁 D189 (ทาง Y เฟส 2): บิลกิจการ EID02 ขณะแถบบนเลือก EID01 → คำเตือนเฉพาะเรื่อง "สลับแถบบน"
+    //    (คลังวัตถุดิบแยกต่อกิจการ + เขียนได้เฉพาะกิจการที่เลือกอยู่) · บิลยังบันทึกได้
     const r = await saveCost([{ item_name: A.materialName, quantity: 1 }], "EID02");
-    expect(r.warning).toContain("คนละกิจการกับบิล");
+    expect(r.ok).toBe(true);
+    expect(r.warning).toContain("สลับแถบบนเป็น EID02");
     // ★ ของต้องไม่ไปโผล่ในกิจการหลักแทน (บั๊กเดิม: default my_default_entity())
-    const { data } = await asA.from("log_material").select("id").eq("doc_ref", r.tx_id);
+    const { data } = await admin().from("log_material").select("id").eq("tenant_id", A.tenantId).eq("doc_ref", r.tx_id);
     expect(data).toHaveLength(0);
+
+    // เลือก EID02 อยู่ (ตรงกับบิล) แต่วัตถุดิบชื่อนี้มีแต่ใน EID01 → ยังต้องบอกเหตุให้ต่างจาก "สะกดผิด"
+    const as2 = await signIn(A, { [ENTITY_HEADER]: "EID02" });
+    const r2 = await saveCost([{ item_name: A.materialName, quantity: 1 }], "EID02", as2);
+    await as2.auth.signOut().catch(() => {});
+    expect(r2.warning).toContain("คนละกิจการกับบิล");
+    const { data: d2 } = await admin().from("log_material").select("id").eq("tenant_id", A.tenantId).eq("doc_ref", r2.tx_id);
+    expect(d2).toHaveLength(0);
   });
 });
