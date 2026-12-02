@@ -9,6 +9,7 @@ import { IconBtn, NumInput, Select, TextInput, useSaver } from "./ui";
 import type { Container, Material, Product } from "./types";
 import { LIQUOR_PROCESS } from "@/lib/production/calc";
 import { Button } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type Field = {
   key: string;
@@ -75,6 +76,8 @@ function CrudSection({
   fields: Field[];
   rows: Record<string, unknown>[];
 }) {
+  // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const pk = fields.find((f) => f.pk)!.key;
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -92,12 +95,12 @@ function CrudSection({
   function add() {
     const err = validate(draft);
     if (err) return run(async () => ({ ok: false, error: err }), "");
-    run(() => upsertMaster(table, buildPayload(fields, draft)), "เพิ่มแล้ว", () => setDraft({}));
+    run(() => upsertMaster(entityId, table, buildPayload(fields, draft)), "เพิ่มแล้ว", () => setDraft({}));
   }
   function save() {
     const err = validate(editRow);
     if (err) return run(async () => ({ ok: false, error: err }), "");
-    run(() => upsertMaster(table, buildPayload(fields, editRow)), "บันทึกแล้ว", () => setEditPk(null));
+    run(() => upsertMaster(entityId, table, buildPayload(fields, editRow)), "บันทึกแล้ว", () => setEditPk(null));
   }
   function startEdit(row: Record<string, unknown>) {
     const r: Record<string, string> = {};
@@ -225,7 +228,7 @@ function CrudSection({
                         <IconBtn
                           tone="red"
                           disabled={pending}
-                          onClick={async () => { if (await ask({ title: `ลบ "${id}" ?`, confirmText: "ลบ", danger: true })) run(() => deleteMaster(table, id), "ลบแล้ว"); }}
+                          onClick={async () => { if (await ask({ title: `ลบ "${id}" ?`, confirmText: "ลบ", danger: true })) run(() => deleteMaster(entityId, table, id), "ลบแล้ว"); }}
                           title="ลบ"
                           aria-label={`ลบ ${id}`}
                           className="ml-1 inline-grid"

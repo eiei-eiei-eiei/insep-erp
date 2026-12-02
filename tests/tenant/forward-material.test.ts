@@ -98,6 +98,7 @@ describe("ต้นทุนสุรา (บัญชี) → วัตถุ�
   it("idempotency: เรียก fn_receive_material ซ้ำด้วยคีย์เดิม → duplicate ไม่ลงซ้ำ", async () => {
     const key = "T-FWD-IDEM";
     const first = await asA.rpc("fn_receive_material", {
+      p_entity: A.entityId, // D189 — ต้องระบุกิจการของบิล (เลิกตกกิจการหลัก)
       p_idempotency_key: key, p_date: "2026-08-24", p_doc_ref: key, p_note: "ทดสอบ",
       p_items: [{ material_name: A.materialName, amount: 2 }],
     });
@@ -105,6 +106,7 @@ describe("ต้นทุนสุรา (บัญชี) → วัตถุ�
     expect((first.data as { duplicate: boolean }).duplicate).toBe(false);
 
     const again = await asA.rpc("fn_receive_material", {
+      p_entity: A.entityId,
       p_idempotency_key: key, p_date: "2026-08-24", p_doc_ref: key, p_note: "ทดสอบ",
       p_items: [{ material_name: A.materialName, amount: 2 }],
     });

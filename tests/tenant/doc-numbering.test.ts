@@ -306,25 +306,25 @@ describe("⑦ เฟส 2 — 50ทวิ / batch / ล็อต: เสนอ�
       all.push(...(data ?? []).map((r) => r.batch as string));
     }
     for (const d of [todayISO(), "2026-03-01", "2027-01-15"]) {
-      expect(await suggest(asA, "prod_batch", null, d), d).toBe(nextBatchNumber(d, all));
+      expect(await suggest(asA, "prod_batch", A.entityId, d), d).toBe(nextBatchNumber(d, all));
     }
   });
 
   it("ล็อตกลั่นซ้ำ = nextLotNumber เดิม", async () => {
     const { data } = await admin().from("log_redistill").select("lot_no").eq("tenant_id", A.tenantId);
     const lots = (data ?? []).map((r) => r.lot_no as string);
-    expect(await suggest(asA, "prod_lot", null, todayISO())).toBe(nextLotNumber(todayISO(), lots));
+    expect(await suggest(asA, "prod_lot", A.entityId, todayISO())).toBe(nextLotNumber(todayISO(), lots));
   });
 
   it("ตั้งรูปแบบ batch เองได้ และเลขที่เสนอตามรูปแบบนั้น", async () => {
     const { error } = await asA.rpc("fn_doc_numbering_save", {
-      p_type: "prod_batch", p_entity: null,
+      p_type: "prod_batch", p_entity: A.entityId,
       p_cfg: cfg({ prefix: "B", date_fmt: "YYYY", era: "be", reset: "year", digits: 3, sep: "-", num_first: false }),
       p_next: null,
     });
     expect(error, error?.message).toBeNull();
-    expect(await suggest(asA, "prod_batch", null, "2026-09-28")).toBe("B2569-001");
-    must(await asA.rpc("fn_doc_numbering_reset", { p_type: "prod_batch", p_entity: null }));
+    expect(await suggest(asA, "prod_batch", A.entityId, "2026-09-28")).toBe("B2569-001");
+    must(await asA.rpc("fn_doc_numbering_reset", { p_type: "prod_batch", p_entity: A.entityId }));
   });
 
   it("🚨 สิทธิ์: ฝ่ายเงินเดือนขอเลข 50ทวิ ได้ (ชุดเดียวกับบัญชี D69) · ฝ่ายขายไม่ได้ · ฝ่ายบัญชีขอเลข batch ไม่ได้", async () => {

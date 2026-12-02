@@ -7,11 +7,14 @@ import { Card, Field, MissingHint, NumInput, RowBtn, SaveButton, Select, TextInp
 import { MATERIAL_TYPES, type Material } from "./types";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type RecentMaterial = Awaited<ReturnType<typeof getRecentMaterialsAction>>[number];
 type EditFields = { date: string; transType: string; materialId: string; amount: string; docRef: string; note: string };
 
 export function MaterialTab({ materials }: { materials: Material[] }) {
+  // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -33,7 +36,7 @@ export function MaterialTab({ materials }: { materials: Material[] }) {
     if (!materialId || !amount) return;
     run(
       () =>
-        saveMaterialAction({
+        saveMaterialAction({ entityId,
           date,
           transType,
           materialId,
@@ -52,7 +55,7 @@ export function MaterialTab({ materials }: { materials: Material[] }) {
   }
   async function del(r: RecentMaterial) {
     if (!(await ask({ title: `ลบรายการ ${matName(r.material_id as string)} (${r.trans_type} ${r.amount})?`, confirmText: "ลบ", danger: true }))) return;
-    run(() => deleteMaterialLogAction(r.id as number), "ลบรายการเรียบร้อย", loadRecent);
+    run(() => deleteMaterialLogAction(entityId, r.id as number), "ลบรายการเรียบร้อย", loadRecent);
   }
   function startEdit(r: RecentMaterial) {
     setEditId(r.id as number);
@@ -68,7 +71,7 @@ export function MaterialTab({ materials }: { materials: Material[] }) {
   function saveEdit() {
     if (editId == null) return;
     run(
-      () => updateMaterialLogAction(editId, {
+      () => updateMaterialLogAction(entityId, editId, {
         date: edit.date, transType: edit.transType, materialId: edit.materialId,
         amount: parseFloat(edit.amount) || 0, docRef: edit.docRef, note: edit.note,
       }),

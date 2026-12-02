@@ -19,6 +19,7 @@ import { chartColor } from "@/lib/shared/chart";
 import { DISTILL_PHASES, type PendingBatch } from "./types";
 import { IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type RunRow = {
   id: number;
@@ -53,6 +54,8 @@ export function DistillTab({
   batch: string;              // batch ร่วมของ workspace (เลือกครั้งเดียวใช้ทุกแท็บ)
   onBatchChange: (b: string) => void;
 }) {
+  // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   /**
    * D80 — batch ของ **สุราแช่** ต้องไม่โผล่ที่นี่
    *
@@ -117,7 +120,7 @@ export function DistillTab({
 
   async function delReading(r: RunRow) {
     if (!(await ask({ title: `ลบค่าที่บันทึก (หม้อ ${r.pot_no} · ${r.phase ?? ""})?`, confirmText: "ลบ", danger: true }))) return;
-    run(() => deleteDistillRunAction(r.id), "ลบค่าเรียบร้อย", () => loadReadings(batch));
+    run(() => deleteDistillRunAction(entityId, r.id), "ลบค่าเรียบร้อย", () => loadReadings(batch));
   }
 
   // สรุปปิด batch จากแถว 'จบหม้อ'
@@ -130,7 +133,7 @@ export function DistillTab({
     if (!batch) return;
     run(
       async () => {
-        const res = await startDistillRunAction({
+        const res = await startDistillRunAction({ entityId,
           batch,
           productName,
           fermCharge: fermCharge ? parseFloat(fermCharge) : null,
@@ -151,7 +154,7 @@ export function DistillTab({
     if (!activeRun) return;
     run(
       async () => {
-        const res = await saveDistillReadingAction({
+        const res = await saveDistillReadingAction({ entityId,
           runId: activeRun.runId,
           potNo: activeRun.potNo,
           batch,
@@ -184,7 +187,7 @@ export function DistillTab({
     if (!batch || !closeVol || !closeAbv) return;
     run(
       async () => {
-        const res = await closeBatchAction({
+        const res = await closeBatchAction({ entityId,
           date: closeDate,
           productName,
           batch,
@@ -410,6 +413,8 @@ export function DistillTab({
  *    (ซึ่งมีปุ่มลบรายแถวอยู่แล้ว) ก็หายตามไปด้วย = แก้อะไรไม่ได้เลยสักทาง
  */
 function ReopenCard({ onDone }: { onDone: (batch: string) => void }) {
+  // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -442,7 +447,7 @@ function ReopenCard({ onDone }: { onDone: (batch: string) => void }) {
     ) {
       return;
     }
-    run(() => reopenDistillBatchAction(r.batch), `ถอนการปิด ${r.batch} แล้ว`, () => {
+    run(() => reopenDistillBatchAction(entityId, r.batch), `ถอนการปิด ${r.batch} แล้ว`, () => {
       load();
       onDone(r.batch);
     });

@@ -22,6 +22,7 @@ import { DISTILL_PHASES, type Material, type Product } from "./types";
 import { IconTrash } from "@/lib/shared/icons";
 import { isFermented } from "@/lib/production/calc";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type RunRow = {
   id: number; run_id: string; pot_no: number; phase: string | null; minute: number | null;
@@ -45,6 +46,8 @@ const f2 = (v: number) => v.toFixed(2);
  *    ไฟล์นี้แค่รับค่าและแสดงผล — ห้ามคำนวณหรือแต่งประโยคเองที่นี่ (D84/D88)
  */
 export function RedistillTab({ products, materials }: { products: Product[]; materials: Material[] }) {
+  // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending, run, setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -122,7 +125,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
   }, []);
 
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { getNextLotNumberAction(drawDate).then(setNewLot).catch(() => setNewLot("")); }, [drawDate]);
+  useEffect(() => { getNextLotNumberAction(entityId, drawDate).then(setNewLot).catch(() => setNewLot("")); }, [drawDate, entityId]);
   useEffect(() => {
     if (!productName) { setRemaining(null); return; }
     let live = true;
@@ -153,7 +156,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
   function openLot() {
     run(
       async () => {
-        const res = await openRedistillLotAction({
+        const res = await openRedistillLotAction({ entityId,
           lotNo: newLot, productName, drawDate,
           drawVol: parseFloat(drawVol), drawAbv: parseFloat(drawAbv),
         });
@@ -197,7 +200,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
     ];
     run(
       async () => {
-        const res = await saveRedistillRoundAction({
+        const res = await saveRedistillRoundAction({ entityId,
           lot, rounds: after,
           lotNo: lot.lot_no, roundNo,
           soakDate: rSoak || null, distillDate: rDistill || null,
@@ -219,7 +222,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
     if (!(await ask({ title: `ลบรอบที่ ${r.round_no} ของล็อต ${r.lot_no}?`, detail: "(วัตถุดิบที่ตัดไว้จะถูกคืนด้วย)", confirmText: "ลบรอบ", danger: true }))) return;
     const after = lotRounds.filter((x) => x.round_no !== r.round_no);
     run(
-      () => deleteRedistillRoundAction({ lot, rounds: after, roundNo: r.round_no }),
+      () => deleteRedistillRoundAction({ entityId, lot, rounds: after, roundNo: r.round_no }),
       "ลบรอบเรียบร้อย",
       () => { resetRoundForm(); load(); },
     );
@@ -229,7 +232,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
     if (!lot) return;
     run(
       async () => {
-        const res = await startDistillRunAction({
+        const res = await startDistillRunAction({ entityId,
           batch: lot.lot_no, productName: lot.product_name,
           fermCharge: potCharge ? parseFloat(potCharge) : null,
           isRedistill: true,
@@ -249,7 +252,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
     if (!activeRun || !lot) return;
     run(
       async () => {
-        const res = await saveDistillReadingAction({
+        const res = await saveDistillReadingAction({ entityId,
           runId: activeRun.runId, potNo: activeRun.potNo,
           batch: lot.lot_no, productName: lot.product_name, isRedistill: true,
           phase, minute: n(minute), abvObs: n(abvObs), tempSpirit: n(tempSpirit),
@@ -269,7 +272,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
     if (!lot) return;
     run(
       async () => {
-        const res = await closeRedistillLotAction({
+        const res = await closeRedistillLotAction({ entityId,
           lot, rounds: lotRounds, diluteDate: cDate,
           water: n(cWater), finalVol: parseFloat(cVol), finalAbv: parseFloat(cAbv),
         });
@@ -283,13 +286,13 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
   async function reopenLot() {
     if (!lot) return;
     if (!(await ask({ title: `ถอนการปิดล็อต ${lot.lot_no}?`, detail: `แถว "ปรุงเสร็จ" จะถูกลบออกจากฟอร์ม ภส.`, confirmText: "ถอนการปิดล็อต", danger: true }))) return;
-    run(() => reopenRedistillLotAction({ lot, rounds: lotRounds }), "ถอนการปิดล็อตแล้ว", load);
+    run(() => reopenRedistillLotAction({ entityId, lot, rounds: lotRounds }), "ถอนการปิดล็อตแล้ว", load);
   }
 
   async function delLot() {
     if (!lot) return;
     if (!(await ask({ title: `ลบล็อต ${lot.lot_no} ทั้งก้อน?`, detail: "จะลบรอบกลั่น · ค่าระหว่างกลั่น · วัตถุดิบที่ตัดไว้ · และแถวปรุงทั้ง 2 ท่อนบนฟอร์ม ภส.", confirmText: "ลบล็อต", danger: true }))) return;
-    run(() => deleteRedistillLotAction(lot.lot_no), "ลบล็อตเรียบร้อย", () => { setLotNo(""); load(); });
+    run(() => deleteRedistillLotAction(entityId, lot.lot_no), "ลบล็อตเรียบร้อย", () => { setLotNo(""); load(); });
   }
 
   // ── render ─────────────────────────────────────────────────────────────────
@@ -574,7 +577,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
                                 tone="red"
                                 onClick={async () => {
                                   if (!(await ask({ title: `ลบค่าที่บันทึก (หม้อ ${r.pot_no} · ${r.phase ?? ""})?`, confirmText: "ลบ", danger: true }))) return;
-                                  run(() => deleteDistillRunAction(r.id), "ลบค่าเรียบร้อย", () => loadReadings(lot.lot_no));
+                                  run(() => deleteDistillRunAction(entityId, r.id), "ลบค่าเรียบร้อย", () => loadReadings(lot.lot_no));
                                 }}
                                 disabled={pending} title="ลบ" aria-label={`ลบค่าที่บันทึก หม้อ ${r.pot_no}`}>
                                 <IconTrash size={16} />

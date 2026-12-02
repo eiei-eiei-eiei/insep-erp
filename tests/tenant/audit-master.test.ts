@@ -61,6 +61,7 @@ describe("ข้อมูลหลักต้องมีประวัติ�
   it("ลบข้อมูลหลัก → เก็บค่าที่หายไปไว้ครบ (ต้องก๊อปกลับได้ตอนลบผิด)", async () => {
     // ★ ใช้ภาชนะตัวใหม่ — ตัวที่ seed ไว้มี log_ferment อ้างอยู่ FK เลยห้ามลบ (ถูกต้องแล้ว)
     const ins = await asA.from("containers").insert({
+      entity_id: A.entityId, // D189 — ไม่มีค่าปริยายแล้ว (ลืมส่ง = ล้มดัง ๆ)
       container_id: "T-CON-DEL", container_type: "ถังที่จะลบ", capacity_l: 50,
     });
     expect(ins.error).toBeNull();

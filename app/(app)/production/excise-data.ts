@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { mustRead } from "@/lib/shared/dbError";
 import { fetchAllRows } from "@/lib/shared/paginate";
+import { guardScreenEntity } from "@/lib/shared/screenEntity";
 
 type Db = Awaited<ReturnType<typeof createClient>>;
 type Row = Record<string, unknown>;
@@ -15,8 +16,11 @@ type Row = Record<string, unknown>;
  *    · เรียงด้วย `id` ให้แบ่งหน้านิ่ง (ไม่เรียง = หน้าถัดไปอาจซ้ำ/ข้ามแถว)
  * ② กรองกิจการ: เดิมเลือกกิจการแล้วเปลี่ยนแค่หัวฟอร์ม แต่ตัวเลขเป็นของทุกกิจการรวมกัน
  *    (ตัวปิดเดือน `fn_excise_month_totals` กรองกิจการอยู่แล้ว — สองที่ต้องตรงกัน)
- *    · ทะเบียน วัตถุดิบ/สินค้า/ภาชนะ **ไม่กรอง** — PK ระดับ tenant ใช้เป็นตัวค้นชื่อ/หน่วยเท่านั้น
- *      ตัวเลขบนฟอร์มมาจากแถว log ที่กรองแล้วทั้งหมด
+ *    · 🔁 D189 (ทาง Y Q1): ทะเบียน วัตถุดิบ/สินค้า/ภาชนะ **แยกต่อกิจการแล้ว** (PK พ่วงกิจการ) ⇒ กรองด้วย
+ *      (เดิม D186 ไม่กรองเพราะ PK ระดับ tenant) — รหัสเดียวกันคนละกิจการ = คนละรายการ ห้ามปน
+ * ③ D189: ทุกตารางผลิตมี RLS "กิจการที่เลือกอยู่" ⇒ แท็บค้างจอกิจการเก่าจะอ่านได้ **ว่าง** (ไม่ใช่ผิด)
+ *    getExciseOptions / reportData จึงเรียก guardScreenEntity ก่อน — ฟอร์มว่างที่ดูเหมือน
+ *    "เดือนนี้ไม่มีรายการ" อันตรายกว่า error
  */
 function readLog<T = Row>(db: Db, table: string, cols: string, entityId: string, label: string): Promise<T[]> {
   return fetchAllRows<T>(
@@ -33,13 +37,16 @@ function readLog<T = Row>(db: Db, table: string, cols: string, entityId: string,
   );
 }
 
-/** ทะเบียน (ไม่กรองกิจการ — ดูเหตุผลข้างบน) · แบ่งหน้าเหมือนกัน */
-function readMaster<T = Row>(db: Db, table: string, cols: string, orderCol: string, label: string): Promise<T[]> {
+/** ทะเบียน (กรองกิจการ — D189 ดูข้อ ② ข้างบน) · แบ่งหน้าเหมือนกัน */
+function readMaster<T = Row>(
+  db: Db, table: string, cols: string, orderCol: string, entityId: string, label: string,
+): Promise<T[]> {
   return fetchAllRows<T>(
     async (from, to) => {
       const { data, error, count } = await db
         .from(table)
         .select(cols, from === 0 ? { count: "exact" } : undefined)
+        .eq("entity_id", entityId)
         .order(orderCol, { ascending: true })
         .range(from, to);
       return { data: (data ?? []) as unknown as T[], error, count };
@@ -107,15 +114,17 @@ async function loadEntity(
 }
 
 /** ตัวเลือกของแท็บรายงานสรรพสามิต (รายการวัตถุดิบ/สินค้า/ชื่อสุรา + กิจการ) */
-export async function getExciseOptions() {
+export async function getExciseOptions(entityId: string) {
   const supabase = await createClient();
+  const denied = await guardScreenEntity(supabase, entityId, "prod.read");
+  if (denied) throw new Error(denied);
   const [entities, materials, rows] = await Promise.all([
     supabase.from("entities").select("entity_id, name, excise_id").order("entity_id"),
-    readMaster<MaterialMaster>(supabase, "materials", "material_id, name, unit", "material_id", "ทะเบียนวัตถุดิบ"),
+    readMaster<MaterialMaster>(supabase, "materials", "material_id, name, unit", "material_id", entityId, "ทะเบียนวัตถุดิบ"),
     readMaster<{
       product_id: string; name: string; degree: number | null; bottle_size_l: number | null;
       liquor_type: string | null; liquor_kind: string | null;
-    }>(supabase, "products", PRODUCT_COLS, "product_id", "ทะเบียนสินค้า"),
+    }>(supabase, "products", PRODUCT_COLS, "product_id", entityId, "ทะเบียนสินค้า"),
   ]);
   const productNames = Array.from(new Set(rows.map((p) => p.name as string)));
 
@@ -163,13 +172,16 @@ export async function reportData(
   entityId: string,
 ) {
   const supabase = await createClient();
+  // 🚨 D189 — แท็บค้างจอกิจการเก่า: RLS เห็นแค่กิจการที่เลือกอยู่ ⇒ ไม่มีด่าน = ฟอร์มว่างเงียบ ๆ
+  const denied = await guardScreenEntity(supabase, entityId, "prod.read");
+  if (denied) throw new Error(denied);
   const entity = await loadEntity(supabase, entityId);
 
-  // ทะเบียน — ใช้ร่วมทุกกิจการ (ไม่กรอง) · เรียงตามรหัส (ต้องเรียงถึงแบ่งหน้าได้)
+  // ทะเบียน — ของกิจการนี้ (D189 แยกต่อกิจการ) · เรียงตามรหัส (ต้องเรียงถึงแบ่งหน้าได้)
   const products = () =>
-    readMaster<ProductMaster>(supabase, "products", PRODUCT_COLS, "product_id", "ทะเบียนสินค้า");
+    readMaster<ProductMaster>(supabase, "products", PRODUCT_COLS, "product_id", entityId, "ทะเบียนสินค้า");
   const materials = () =>
-    readMaster<MaterialMaster>(supabase, "materials", "material_id, name, unit", "material_id", "ทะเบียนวัตถุดิบ");
+    readMaster<MaterialMaster>(supabase, "materials", "material_id, name, unit", "material_id", entityId, "ทะเบียนวัตถุดิบ");
   // บันทึก — กรองกิจการที่เลือก
   const logMaterial = () =>
     readLog<LogMaterial>(supabase, "log_material", "doc_date, trans_type, material_id, amount, doc_ref", entityId, "บันทึกวัตถุดิบ");
@@ -201,7 +213,7 @@ export async function reportData(
       readLog<LogFerment>(supabase, "log_ferment", "ferment_date, product_name, batch, container_qty, material_amounts, container_id", entityId, "บันทึกลงหมัก"),
       readLog<LogFermentDraw>(supabase, "log_ferment_draw", "draw_date, product_name, batch, vol, abv, adjust_date, water, final_vol, final_abv, note", entityId, "บันทึกรินน้ำสุราแช่"),
       logProduct(),
-      readMaster<ContainerMaster>(supabase, "containers", "container_id, capacity_l", "container_id", "ทะเบียนภาชนะ"),
+      readMaster<ContainerMaster>(supabase, "containers", "container_id, capacity_l", "container_id", entityId, "ทะเบียนภาชนะ"),
     ]);
     return fermentedReport(month, id, entity, prods, ferm, draw, pack, conts);
   }

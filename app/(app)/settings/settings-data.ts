@@ -37,10 +37,12 @@ export async function getDocNumberingSettings(params: Partial<Record<DocEntityPa
   const entityOf: Record<DocEntityParam, string> = {
     bar: known(params.bar) ? params.bar : known(barSetting) ? barSetting : first,
     wht: known(params.wht) ? params.wht : main,
+    // D189 — batch/ล็อตนับต่อกิจการ · ปริยาย = กิจการหลัก (ที่เก็บรูปแบบเดิมของทุกลูกค้า)
+    prod: known(params.prod) ? params.prod : main,
   };
 
-  // RPC คืนทุกชนิดของกิจการหนึ่ง → เรียกครั้งละกิจการ (ไม่เกิน 2 ครั้ง) แล้วแต่ละกลุ่มหยิบแถวของกิจการตัวเอง
-  const ids = [...new Set([entityOf.bar, entityOf.wht])];
+  // RPC คืนทุกชนิดของกิจการหนึ่ง → เรียกครั้งละกิจการ (ไม่เกิน 3 ครั้ง) แล้วแต่ละกลุ่มหยิบแถวของกิจการตัวเอง
+  const ids = [...new Set([entityOf.bar, entityOf.wht, entityOf.prod])];
   const lists = await Promise.all(
     ids.map(async (id) => {
       const list = await supabase.rpc("fn_doc_numbering_list", { p_entity: id || null });

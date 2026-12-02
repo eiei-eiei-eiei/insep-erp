@@ -44,11 +44,30 @@ describe("D186 — ฟอร์ม ภส. อ่านข้อมูลผ่�
     }
   });
 
-  it("บันทึก (log_*) กรองกิจการ · ทะเบียนไม่กรอง", () => {
+  // 🔁 D189 (ทาง Y Q1): ทะเบียนแยกต่อกิจการแล้ว ⇒ readMaster กรองด้วย (D186 เดิม: "ทะเบียนไม่กรอง")
+  it("บันทึก (log_*) และทะเบียน กรองกิจการทั้งคู่ (D189)", () => {
     expect(fnBody("readLog")).toContain('.eq("entity_id", entityId)');
     expect(fnBody("exciseLogProduct")).toContain('.eq("entity_id", entityId)');
     expect(fnBody("exciseLogProduct")).toContain('.eq("excise_hidden", false)'); // D90 ยังอยู่
-    expect(fnBody("readMaster")).not.toContain("entity_id");
+    expect(fnBody("readMaster")).toContain('.eq("entity_id", entityId)');
+  });
+
+  it("ทุกจุดที่เรียก readMaster ส่ง entityId (ทะเบียน 3 ตัวครบ)", () => {
+    const calls = [...code.matchAll(/readMaster<[\s\S]*?>\(\s*supabase,\s*"([a-z_]+)",\s*(?:"[^"]*"|\w+),\s*"[a-z_]+",\s*(\w+),/g)];
+    const all = [...code.matchAll(/readMaster<(?!T = Row)/g)];
+    expect(calls.length, "มีการเรียก readMaster ที่รูปแบบไม่ตรง (อาจไม่ได้ส่ง entityId)").toBe(all.length);
+    for (const c of calls) expect(c[2], c[1]).toBe("entityId");
+    expect(new Set(calls.map((c) => c[1]))).toEqual(new Set(["materials", "products", "containers"]));
+  });
+
+  it("D189 — อ่านฟอร์มต้องผ่านด่านกิจการของจอก่อน (แท็บค้าง = error ไม่ใช่ฟอร์มว่าง)", () => {
+    for (const fn of ["getExciseOptions", "reportData"]) {
+      const b = fnBody(fn);
+      expect(b, fn).toMatch(/guardScreenEntity\(supabase, entityId, "prod\.read"\)/);
+      expect(b, fn).toContain("throw new Error(denied)");
+      // ด่านต้องมาก่อนอ่านอะไรทั้งนั้น
+      expect(b.indexOf("guardScreenEntity"), fn).toBeLessThan(b.indexOf("Promise.all") >= 0 ? b.indexOf("Promise.all") : b.indexOf("loadEntity"));
+    }
   });
 
   it("ทุกจุดที่เรียก readLog ส่ง entityId ของฟอร์ม และอ่านครบ 5 ตาราง log (+ log_product ผ่านตัวช่วย)", () => {

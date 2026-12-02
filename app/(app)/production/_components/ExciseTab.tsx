@@ -14,7 +14,7 @@ import {
   type MonthCloseView,
 } from "../excise-actions";
 import { ReportChecklist } from "../../_components/ReportChecklist";
-import { Select, TextInput } from "./ui";
+import { TextInput } from "./ui";
 import {
   closeStatus, monthCloseBadge, closeWarnText, pendingRecomputeText, driftSummary, recomputeResultText,
 } from "@/lib/production/monthClose";
@@ -25,6 +25,7 @@ import { can, capHolderText, type Role } from "@/lib/shared/roles";
 import { visibleExciseForms } from "@/lib/production/calc";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button, SkeletonCard } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 // report_key ของ report_runs ↔ ฟอร์ม ภส. (FLOW sec 6 — "เดือนนี้สร้างครบยัง")
 // 🚨 `needs` ต้องตรงกับเงื่อนไขที่ซ่อนกล่องเลือกรายการด้านล่าง (จำนวนสินค้าต่อประเภท)
@@ -94,7 +95,9 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
   const df = useDateFmt();
   const [options, setOptions] = useState<Opt>(EMPTY_OPT);
   const [loaded, setLoaded] = useState(false);
-  const [entityId, setEntityId] = useState("");
+  // ทาง Y (D189) — ฟอร์มเป็นของ "กิจการที่เลือกอยู่บนแถบบน" เท่านั้น (เลิกดร็อปดาวน์กิจการในแท็บ)
+  //   เดิม D186 กรองตามดร็อปดาวน์ · ตอนนี้ RLS เห็นแค่กิจการที่เลือก ⇒ เลือกอย่างอื่นในแท็บ = ได้ฟอร์มว่าง
+  const { entityId, name: entityName } = useScreenEntity();
   const [month, setMonth] = useState(nowMonth());
   const [busy, setBusy] = useState(false);
   // D134 — ผลการทำรายการขึ้นเป็นป้ายลอย (showToast) ไม่มีแถบในหน้าแล้ว
@@ -110,11 +113,9 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
   useEffect(() => {
     if (!active || loaded) return;
     let alive = true;
-    getExciseOptionsAction().then((o) => {
+    getExciseOptionsAction(entityId).then((o) => {
       if (!alive) return;
       setOptions(o);
-      // default = กิจการที่มีเลขสรรพสามิต (ไม่งั้นหัวฟอร์มจะว่าง)
-      setEntityId(o.entities.find((e) => e.excise_id)?.entity_id ?? o.entities[0]?.entity_id ?? "");
       setSel0701(o.materials.map((m) => m.material_id));
       setSel0702_1(o.productNamesDistilled);
       setSel0702_1Chae(o.productNamesFermented);
@@ -125,7 +126,7 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
       if (alive) setMsg({ ok: false, text: e instanceof Error ? e.message : "โหลดรายการสำหรับฟอร์มไม่สำเร็จ" });
     });
     return () => { alive = false; };
-  }, [active, loaded]);
+  }, [active, loaded, entityId]);
 
   const selectedExcise = options.entities.find((e) => e.entity_id === entityId)?.excise_id;
 
@@ -321,23 +322,13 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
       )}
 
       <div className="mb-4 flex flex-wrap items-end gap-3">
-        {/* 4.4 — มีกิจการเดียวก็ไม่ต้องให้เลือก · แต่ยังต้องโชว์เลขสรรพสามิตเพราะมันขึ้นหัวฟอร์ม
-            (ตัดสินจากจำนวนกิจการจริง ไม่ใช่ max_entities — เหตุผลเดียวกับ AccountingApp) */}
+        {/* D189 (ทาง Y) — กิจการของฟอร์ม = กิจการที่เลือกอยู่บนแถบบน (เปลี่ยนที่แถบบน ไม่ใช่ในแท็บนี้)
+            ยังโชว์เลขสรรพสามิตเพราะมันขึ้นหัวฟอร์ม */}
         <label className="text-sm">
-          <span className="mb-1 block text-muted">กิจการ</span>
-          {options.entities.length > 1 ? (
-            <Select value={entityId} onChange={(e) => setEntityId(e.target.value)}>
-              {options.entities.map((en) => (
-                <option key={en.entity_id} value={en.entity_id}>
-                  {en.entity_id} — {en.name} {en.excise_id ? "" : "(ไม่มีเลขสรรพสามิต)"}
-                </option>
-              ))}
-            </Select>
-          ) : (
-            <span className="block rounded-lg border border-line px-3 py-2 text-ink">
-              {options.entities[0]?.name ?? "ยังไม่มีข้อมูลกิจการ"}
-            </span>
-          )}
+          <span className="mb-1 block text-muted">กิจการ (เปลี่ยนที่แถบบน)</span>
+          <span className="block rounded-lg border border-line px-3 py-2 text-ink">
+            {entityId} — {entityName}
+          </span>
           <span className={`mt-1 block text-xs ${selectedExcise ? "text-faint" : "text-crit"}`}>
             {selectedExcise
               ? `เลขสรรพสามิต: ${selectedExcise}`

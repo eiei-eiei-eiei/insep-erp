@@ -10,11 +10,14 @@ import type { Product } from "./types";
 import { AbvCalcCard } from "./AbvCalcCard";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type RecentDilute = Awaited<ReturnType<typeof getRecentDilutesAction>>[number];
 type EditFields = { date: string; productName: string; bottleSize: string; startVol: string; startAbv: string; water: string; finalVol: string; finalAbv: string; note: string };
 
 export function DiluteTab({ products }: { products: Product[] }) {
+  // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -47,7 +50,7 @@ export function DiluteTab({ products }: { products: Product[] }) {
   useEffect(() => { loadRecent(); }, []);
   async function del(r: RecentDilute) {
     if (!(await ask({ title: `ลบรายการปรุง ${r.product_name} (${d.date(String(r.dilute_date))})?`, confirmText: "ลบ", danger: true }))) return;
-    run(() => deleteDiluteLogAction(r.id as number), "ลบรายการเรียบร้อย", () => { loadRecent(); refreshRemaining(); });
+    run(() => deleteDiluteLogAction(entityId, r.id as number), "ลบรายการเรียบร้อย", () => { loadRecent(); refreshRemaining(); });
   }
   function startEdit(r: RecentDilute) {
     setEditId(r.id as number);
@@ -65,7 +68,7 @@ export function DiluteTab({ products }: { products: Product[] }) {
     if (editId == null) return;
     const n = (v: string) => (v === "" ? null : parseFloat(v));
     run(
-      () => updateDiluteLogAction(editId, {
+      () => updateDiluteLogAction(entityId, editId, {
         date: edit.date, productName: edit.productName, bottleSize: edit.bottleSize,
         startVol: n(edit.startVol), startAbv: n(edit.startAbv), water: n(edit.water),
         finalVol: n(edit.finalVol), finalAbv: n(edit.finalAbv), note: edit.note,
@@ -116,7 +119,7 @@ export function DiluteTab({ products }: { products: Product[] }) {
     if (!productName) return;
     run(
       () =>
-        saveDiluteAction({
+        saveDiluteAction({ entityId,
           date,
           productName,
           bottleSize: bottleSize || null,

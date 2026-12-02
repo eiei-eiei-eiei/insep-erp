@@ -7,11 +7,14 @@ import { Card, Field, IconBtn, MissingHint, NumInput, RowBtn, SaveButton, Select
 import { PRODUCT_TYPES, type Product } from "./types";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type RecentProduct = Awaited<ReturnType<typeof getRecentProductsAction>>[number];
 type EditFields = { date: string; transType: string; productId: string; amount: string; note: string };
 
 export function ProductTab({ products }: { products: Product[] }) {
+  // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -32,7 +35,7 @@ export function ProductTab({ products }: { products: Product[] }) {
     if (!productId || !amount) return;
     run(
       () =>
-        saveProductAction({
+        saveProductAction({ entityId,
           date,
           transType,
           productId,
@@ -49,7 +52,7 @@ export function ProductTab({ products }: { products: Product[] }) {
   }
   async function del(r: RecentProduct) {
     if (!(await ask({ title: `ลบรายการ ${prodName(r.product_id as string)} (${r.trans_type} ${r.amount} ขวด)? สต็อกจะปรับให้`, confirmText: "ลบ", danger: true }))) return;
-    run(() => deleteProductLogAction(r.id as number), "ลบรายการเรียบร้อย (สต็อกอัปเดตแล้ว)", loadRecent);
+    run(() => deleteProductLogAction(entityId, r.id as number), "ลบรายการเรียบร้อย (สต็อกอัปเดตแล้ว)", loadRecent);
   }
   function startEdit(r: RecentProduct) {
     setEditId(r.id as number);
@@ -64,7 +67,7 @@ export function ProductTab({ products }: { products: Product[] }) {
   function saveEdit() {
     if (editId == null) return;
     run(
-      () => updateProductLogAction(editId, {
+      () => updateProductLogAction(entityId, editId, {
         date: edit.date, transType: edit.transType, productId: edit.productId,
         amount: parseFloat(edit.amount) || 0, note: edit.note,
       }),

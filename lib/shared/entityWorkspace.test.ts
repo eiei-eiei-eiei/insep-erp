@@ -56,9 +56,14 @@ describe("entityHeadersFromCookie", () => {
 
 describe("showEntitySwitcher — ห้ามปุ่มหลอก", () => {
   const two = [{ entity_id: "EID01", name: "ก" }, { entity_id: "EID02", name: "ข" }];
-  it("🚨 เฟส 1: ยังไม่มีโมดูลไหนทำตาม ⇒ ซ่อนเสมอ (ตัวสลับที่ไม่มีผล = ผู้ใช้คิดว่าพัง)", () => {
-    expect(ENTITY_SCOPED_MODULES).toEqual([]);
-    expect(showEntitySwitcher(two)).toBe(false);
+  it("🚨 ยังไม่มีโมดูลไหนทำตาม ⇒ ซ่อนเสมอ (ตัวสลับที่ไม่มีผล = ผู้ใช้คิดว่าพัง)", () => {
+    expect(showEntitySwitcher(two, [])).toBe(false);
+  });
+  // 🔁 D189 เฟส 2: ผลิตทำตามแล้ว ⇒ ตัวสลับขึ้นจริง (เฟส 1 ล็อกไว้ว่าลิสต์ว่าง)
+  //    เติมโมดูลทีละเฟสตามลำดับสเปกส่วนที่ 9 — ลิสต์นี้ต้องตรงกับเฟสที่ลง DB แล้วเท่านั้น
+  it("เฟส 2: ลิสต์โมดูลที่ทำตาม = ผลิต ⇒ ผู้ใช้ ≥ 2 กิจการเห็นตัวสลับ", () => {
+    expect(ENTITY_SCOPED_MODULES).toEqual(["production"]);
+    expect(showEntitySwitcher(two)).toBe(true);
   });
   it("มีโมดูลทำตามแล้ว + เข้าได้ ≥ 2 กิจการ ⇒ แสดง", () => {
     expect(showEntitySwitcher(two, ["production"])).toBe(true);

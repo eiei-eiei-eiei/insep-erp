@@ -14,8 +14,8 @@ import type { ExciseTotals, MonthCloseRow, RecomputePreview } from "@/lib/produc
  */
 
 /** ตัวเลือกของแท็บ (กิจการ/วัตถุดิบ/สินค้า/ชื่อสุรา) — โหลดตอนเปิดแท็บ ไม่ใช่ตอนเปิดแอปผลิต */
-export async function getExciseOptionsAction() {
-  return getExciseOptions();
+export async function getExciseOptionsAction(entityId: string) {
+  return getExciseOptions(entityId);
 }
 
 /** checklist "เดือนนี้สร้างรายงาน ภส. ครบยัง" (report_runs — FLOW sec 6) */

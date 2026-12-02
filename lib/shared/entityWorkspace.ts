@@ -29,7 +29,9 @@ export const ENTITY_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
  *    เฟส 1 จึงวางท่อครบแต่ยังไม่โชว์ · เฟสไหนทำโมดูลเสร็จ เติม key ที่นี่ แล้วตัวสลับจะบอกบนจอ
  *    ว่า "มีผลกับ: …" ตามลิสต์นี้ (ไม่ต้องแก้ที่อื่น)
  */
-export const ENTITY_SCOPED_MODULES: readonly ModuleKey[] = [];
+export const ENTITY_SCOPED_MODULES: readonly ModuleKey[] = [
+  "production", // เฟส 2 · D189 (migration 0116)
+];
 
 /** รหัสกิจการที่ยอมส่งต่อ — ตัวอักษร/ตัวเลข/ขีด ไม่เกิน 40 ตัว (รหัสจริงแบบ EID01) */
 const ENTITY_ID_RE = /^[A-Za-z0-9_-]{1,40}$/;

@@ -65,28 +65,34 @@ export async function getPendingBatches() {
  * เลขถัดไปของ batch / ล็อตกลั่นซ้ำ ณ วันที่นั้น — รูปแบบตาม ตั้งค่า → เลขเอกสาร (D100)
  * ปริยาย = รูปแบบเดิมเป๊ะ (`12/69` golden P12 · `S1/69` D94)
  * ★ `fn_suggest_doc_no` เสนอเลขโดยไม่กินเลข (ผู้ใช้ยังพิมพ์เลขเองได้) และข้ามเลขที่มีอยู่แล้วใน
- *   หมัก/ปิด batch/รินสุราแช่ (batch) · log_redistill (ล็อต) ทั้ง tenant
+ *   หมัก/ปิด batch/รินสุราแช่ (batch) · log_redistill (ล็อต) **ของกิจการนั้น** (D189 · เดิมทั้ง tenant)
  * 🚨🚨 D89 — ว่างเพราะอ่านไม่ได้ = เลขวนกลับไปเริ่มที่ 1 แล้ว **ชน batch เดิม**
  *    กติกาเหล็ก "1 batch = 1 แถว log_distill" พังทันที และฟอร์ม ภส. หักส่าซ้ำ → ยอมพังแทน
  */
-async function suggestProdNo(type: "prod_batch" | "prod_lot", dateISO: string, label: string): Promise<string> {
+async function suggestProdNo(
+  type: "prod_batch" | "prod_lot",
+  entityId: string,
+  dateISO: string,
+  label: string,
+): Promise<string> {
   if (!dateISO) return ""; // ของเดิม: ยังไม่เลือกวัน = ยังไม่เสนอเลข
   const supabase = await createClient();
   const data = mustRead(
-    await supabase.rpc("fn_suggest_doc_no", { p_type: type, p_entity: null, p_date: dateISO }),
+    // ★ D189 (ทาง Y Q5): เลขนับต่อกิจการ — ส่งกิจการของจอ (ไม่ตรงกับที่เลือกอยู่ = DB บล็อกให้รีเฟรช)
+    await supabase.rpc("fn_suggest_doc_no", { p_type: type, p_entity: entityId, p_date: dateISO }),
     label,
   );
   return String(data ?? "");
 }
 
 /** P12: เลข batch ถัดไปของวันที่ */
-export async function getNextBatchNumber(dateISO: string) {
-  return suggestProdNo("prod_batch", dateISO, "เลข batch ถัดไป");
+export async function getNextBatchNumber(entityId: string, dateISO: string) {
+  return suggestProdNo("prod_batch", entityId, dateISO, "เลข batch ถัดไป");
 }
 
 /** เลขล็อตกลั่นซ้ำถัดไปของวันที่ (D94) */
-export async function getNextLotNumber(dateISO: string) {
-  return suggestProdNo("prod_lot", dateISO, "เลขล็อตถัดไป");
+export async function getNextLotNumber(entityId: string, dateISO: string) {
+  return suggestProdNo("prod_lot", entityId, dateISO, "เลขล็อตถัดไป");
 }
 
 /** P9: ปริมาณสุราคงเหลือรอปรุง ต่อชื่อสุรา */

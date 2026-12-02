@@ -68,7 +68,7 @@ describe("R5 — ลบ batch หมักที่รินสุราแช�
 
   it("🚨 batch ที่รินแล้ว → ลบไม่ได้ · log_ferment ยังอยู่", async () => {
     expect(await fermentRows("T-F-DRAWN")).toBe(1); // positive control
-    const { data, error } = await asMain.rpc("fn_delete_ferment_batch", { p_batch: "T-F-DRAWN" });
+    const { data, error } = await asMain.rpc("fn_delete_ferment_batch", { p_entity: A.entityId, p_batch: "T-F-DRAWN" });
     expect(error).toBeNull();
     expect(data).toMatchObject({ ok: false });
     expect(String((data as { error: string }).error)).toContain("รินสุราแช่ไปแล้ว");
@@ -76,14 +76,14 @@ describe("R5 — ลบ batch หมักที่รินสุราแช�
   });
 
   it("batch ที่ยังไม่ริน/ไม่กลั่น → ลบได้ตามเดิม", async () => {
-    const { data, error } = await asMain.rpc("fn_delete_ferment_batch", { p_batch: "T-F-FREE" });
+    const { data, error } = await asMain.rpc("fn_delete_ferment_batch", { p_entity: A.entityId, p_batch: "T-F-FREE" });
     expect(error).toBeNull();
     expect(data).toMatchObject({ ok: true });
     expect(await fermentRows("T-F-FREE")).toBe(0);
   });
 
   it("ฝั่งกลั่นยังกันเหมือนเดิม (batch ของ seed มี log_distill)", async () => {
-    const { data } = await asMain.rpc("fn_delete_ferment_batch", { p_batch: A.batch });
+    const { data } = await asMain.rpc("fn_delete_ferment_batch", { p_entity: A.entityId, p_batch: A.batch });
     expect(data).toMatchObject({ ok: false });
     expect(String((data as { error: string }).error)).toContain("กลั่นไปแล้ว");
   });

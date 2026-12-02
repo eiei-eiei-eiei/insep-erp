@@ -22,11 +22,14 @@ import { tabsFor, labelFromSlug, slugFromLabel } from "@/lib/shared/tabs";
 import type { Role } from "@/lib/shared/roles";
 import { processesOf } from "@/lib/production/calc";
 import { useTabUrl } from "../../_components/useTabUrl";
+import type { ScreenEntity } from "@/lib/shared/screenEntity";
+import { ScreenEntityBadge, ScreenEntityProvider } from "@/lib/shared/screenEntityContext";
 
 // ★ ลำดับ/ชื่อแท็บมาจากทะเบียนกลาง lib/shared/tabs — แถบเมนูด้านบนอ่านชุดเดียวกันไปทำดร็อปดาวน์
 type Tab = string;
 
 export function ProductionApp({
+  entity,
   materials,
   containers,
   products,
@@ -34,6 +37,8 @@ export function ProductionApp({
   stock,
   role,
 }: {
+  /** ทาง Y (D189) — กิจการของจอ: ทุกแท็บส่งค่านี้ไปกับทุกปุ่มบันทึก (ผ่าน useScreenEntity) */
+  entity: ScreenEntity;
   materials: Material[];
   containers: Container[];
   products: Product[];
@@ -69,8 +74,11 @@ export function ProductionApp({
   }
 
   return (
+    <ScreenEntityProvider value={entity}>
     <div>
-      <PageHeader icon={<IconStill size={24} />} title="ผลิต" />
+      <PageHeader icon={<IconStill size={24} />} title="ผลิต">
+        <ScreenEntityBadge entity={entity} />
+      </PageHeader>
       <ModuleTabs tabs={TABS} active={tab} onPick={setTab} label="แท็บของผลิต" />
 
       {visited.has("กระดาน batch") && (
@@ -97,5 +105,6 @@ export function ProductionApp({
         <div className={show("จัดการข้อมูล")}><MasterTab materials={materials} containers={containers} products={products} /></div>
       )}
     </div>
+    </ScreenEntityProvider>
   );
 }

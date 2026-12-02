@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { mapDbError } from "@/lib/shared/dbError";
+import { guardScreenEntity } from "@/lib/shared/screenEntity";
 import {
   getNextBatchNumber,
   getRemainingDistillVol,
@@ -33,8 +34,8 @@ import {
 export type SaveResult = { ok: boolean; error?: string; data?: unknown };
 
 // ── read helpers ให้ client เรียกสด (wrap data.ts server-only) ──────────────────
-export async function getNextBatchNumberAction(date: string): Promise<string> {
-  return getNextBatchNumber(date);
+export async function getNextBatchNumberAction(entityId: string, date: string): Promise<string> {
+  return getNextBatchNumber(entityId, date);
 }
 export async function getRemainingDistillVolAction(
   productName: string,
@@ -68,33 +69,46 @@ async function db() {
   return createClient();
 }
 
+/**
+ * ทาง Y (D189) — ทุกปุ่มบันทึกส่ง "กิจการของจอ" มาด้วย · เขียนตรงเข้าตารางต้องผ่านด่านนี้ก่อน
+ * 🚨 update/delete ที่ RLS ปัดตก = 0 แถวเงียบ ๆ (จอจะขึ้น "สำเร็จ" ทั้งที่ไม่ได้ทำอะไร) ⇒ ด่านต้องมาก่อน
+ *    และทุกคำสั่งยังกรอง `entity_id` ซ้ำอีกชั้น · RPC ส่ง `p_entity` ให้ entity_guard ใน DB แทน
+ */
+async function writer(entityId: string): Promise<{ supabase: Awaited<ReturnType<typeof createClient>>; err: string | null }> {
+  const supabase = await db();
+  return { supabase, err: await guardScreenEntity(supabase, entityId, "prod.write") };
+}
+
 // ── แก้/ลบ ค่าติดตามหมัก (log_ferment_monitor) — RLS main + stock ไม่กระทบ + edit_log auto ──
-export async function updateFermentMonitorAction(id: number, patch: {
+export async function updateFermentMonitorAction(entityId: string, id: number, patch: {
   measureDate: string; measureTime: string | null; ph: number | null; brix: number | null; temp: number | null; note: string;
 }): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
   const { error } = await supabase.from("log_ferment_monitor").update({
     measure_date: patch.measureDate,
     measure_time: patch.measureTime || null,
     ph: patch.ph, brix: patch.brix, temp: patch.temp,
     note: patch.note || null,
-  }).eq("id", id);
+  }).eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/production");
   return { ok: true };
 }
-export async function deleteFermentMonitorAction(id: number): Promise<SaveResult> {
-  const supabase = await db();
-  const { error } = await supabase.from("log_ferment_monitor").delete().eq("id", id);
+export async function deleteFermentMonitorAction(entityId: string, id: number): Promise<SaveResult> {
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
+  const { error } = await supabase.from("log_ferment_monitor").delete().eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/production");
   return { ok: true };
 }
 
 // ── ลบ reading ระหว่างกลั่น (log_distill_run) — แก้ค่าที่บันทึกผิดก่อนปิด batch ──
-export async function deleteDistillRunAction(id: number): Promise<SaveResult> {
-  const supabase = await db();
-  const { error } = await supabase.from("log_distill_run").delete().eq("id", id);
+export async function deleteDistillRunAction(entityId: string, id: number): Promise<SaveResult> {
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
+  const { error } = await supabase.from("log_distill_run").delete().eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/production");
   return { ok: true };
@@ -106,10 +120,11 @@ export async function getRecentDilutesAction() { return getRecentDilutes(); }
 export async function getRecentProductsAction() { return getRecentProducts(); }
 
 // แก้ inline (RLS main คุม · stock วัตถุดิบ/สุรา คำนวณจาก log → แก้แล้วตรงอัตโนมัติ · edit_log จับ audit)
-export async function updateMaterialLogAction(id: number, patch: {
+export async function updateMaterialLogAction(entityId: string, id: number, patch: {
   date: string; transType: string; materialId: string; amount: number; docRef?: string; note?: string;
 }): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
   const { error } = await supabase.from("log_material").update({
     doc_date: patch.date,
     trans_type: patch.transType,
@@ -117,17 +132,18 @@ export async function updateMaterialLogAction(id: number, patch: {
     amount: patch.amount,
     doc_ref: patch.docRef || null,
     note: patch.note || null,
-  }).eq("id", id);
+  }).eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/production");
   return { ok: true };
 }
-export async function updateDiluteLogAction(id: number, patch: {
+export async function updateDiluteLogAction(entityId: string, id: number, patch: {
   date: string; productName: string; bottleSize?: string | null;
   startVol: number | null; startAbv: number | null; water: number | null;
   finalVol: number | null; finalAbv: number | null; note?: string;
 }): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
   const { error } = await supabase.from("log_dilute").update({
     dilute_date: patch.date,
     product_name: patch.productName,
@@ -135,44 +151,48 @@ export async function updateDiluteLogAction(id: number, patch: {
     start_vol: patch.startVol, start_abv: patch.startAbv, water: patch.water,
     final_vol: patch.finalVol, final_abv: patch.finalAbv,
     note: patch.note || null,
-  }).eq("id", id);
+  }).eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/production");
   return { ok: true };
 }
-export async function updateProductLogAction(id: number, patch: {
+export async function updateProductLogAction(entityId: string, id: number, patch: {
   date: string; transType: string; productId: string; amount: number; note?: string;
 }): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
   const { error } = await supabase.from("log_product").update({
     doc_date: patch.date,
     trans_type: patch.transType,
     product_id: patch.productId,
     amount: patch.amount,
     note: patch.note || null,
-  }).eq("id", id);
+  }).eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/production");
   return { ok: true };
 }
 
-export async function deleteMaterialLogAction(id: number): Promise<SaveResult> {
-  const supabase = await db();
-  const { error } = await supabase.from("log_material").delete().eq("id", id);
+export async function deleteMaterialLogAction(entityId: string, id: number): Promise<SaveResult> {
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
+  const { error } = await supabase.from("log_material").delete().eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/production");
   return { ok: true };
 }
-export async function deleteDiluteLogAction(id: number): Promise<SaveResult> {
-  const supabase = await db();
-  const { error } = await supabase.from("log_dilute").delete().eq("id", id);
+export async function deleteDiluteLogAction(entityId: string, id: number): Promise<SaveResult> {
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
+  const { error } = await supabase.from("log_dilute").delete().eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/production");
   return { ok: true };
 }
-export async function deleteProductLogAction(id: number): Promise<SaveResult> {
-  const supabase = await db();
-  const { error } = await supabase.from("log_product").delete().eq("id", id);
+export async function deleteProductLogAction(entityId: string, id: number): Promise<SaveResult> {
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
+  const { error } = await supabase.from("log_product").delete().eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/production");
   return { ok: true };
@@ -180,9 +200,9 @@ export async function deleteProductLogAction(id: number): Promise<SaveResult> {
 
 // ── ลบ batch หมัก + คืนวัตถุดิบ (RPC guard ห้ามลบถ้ากลั่นแล้ว) ──
 export async function getRecentFermentsAction() { return getRecentFerments(); }
-export async function deleteFermentBatchAction(batch: string): Promise<SaveResult> {
+export async function deleteFermentBatchAction(entityId: string, batch: string): Promise<SaveResult> {
   const supabase = await db();
-  const { data, error } = await supabase.rpc("fn_delete_ferment_batch", { p_batch: batch });
+  const { data, error } = await supabase.rpc("fn_delete_ferment_batch", { p_entity: entityId, p_batch: batch });
   if (error) return fail(mapDbError(error));
   const res = data as { ok: boolean; error?: string };
   if (!res.ok) return fail(res.error ?? "ลบ batch ไม่สำเร็จ");
@@ -200,9 +220,9 @@ export async function deleteFermentBatchAction(batch: string): Promise<SaveResul
 // ★ ค่าเดิมไม่หาย — trigger `audit_log_distill` (0005) เก็บลง edit_log
 //   ดูย้อนได้ที่ ตั้งค่า → ประวัติการแก้ไข
 export async function getClosedBatchesAction() { return getClosedBatches(); }
-export async function reopenDistillBatchAction(batch: string): Promise<SaveResult> {
+export async function reopenDistillBatchAction(entityId: string, batch: string): Promise<SaveResult> {
   const supabase = await db();
-  const { data, error } = await supabase.rpc("fn_reopen_distill_batch", { p_batch: batch });
+  const { data, error } = await supabase.rpc("fn_reopen_distill_batch", { p_entity: entityId, p_batch: batch });
   if (error) return fail(mapDbError(error));
   const res = data as { ok: boolean; error?: string };
   if (!res.ok) return fail(res.error ?? "ถอนการปิด batch ไม่สำเร็จ");
@@ -212,6 +232,8 @@ export async function reopenDistillBatchAction(batch: string): Promise<SaveResul
 
 // ── บันทึกวัตถุดิบ (รับ/จ่าย/ฯลฯ) — Log_Material ────────────────────────────────
 export async function saveMaterialAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   date: string;
   transType: string;
   materialId: string;
@@ -219,8 +241,10 @@ export async function saveMaterialAction(input: {
   docRef?: string;
   note?: string;
 }): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await writer(input.entityId);
+  if (err) return fail(err);
   const { error } = await supabase.from("log_material").insert({
+    entity_id: input.entityId,
     doc_date: input.date,
     trans_type: input.transType,
     material_id: input.materialId,
@@ -235,6 +259,8 @@ export async function saveMaterialAction(input: {
 
 // ── P10: บันทึกหมัก + เบิกวัตถุดิบ auto (RPC atomic) ─────────────────────────────
 export async function saveFermentAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   date: string;
   productName: string;
   batch: string;
@@ -244,6 +270,7 @@ export async function saveFermentAction(input: {
 }): Promise<SaveResult> {
   const supabase = await db();
   const { data, error } = await supabase.rpc("fn_save_ferment", {
+    p_entity: input.entityId,
     p_date: input.date,
     p_product_name: input.productName,
     p_batch: input.batch,
@@ -258,17 +285,21 @@ export async function saveFermentAction(input: {
 
 // ── บันทึก reading ระหว่างกลั่น — Log_DistillRun ────────────────────────────────
 export async function startDistillRunAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   batch: string;
   productName: string;
   fermCharge?: number | null;
   /** D94 — true = batch คือ lot_no ของล็อตกลั่นซ้ำ (ค่าระหว่างกลั่นแยกชุดกับ batch หมัก) */
   isRedistill?: boolean;
 }): Promise<SaveResult> {
-  const supabase = await db();
-  // potNo ถัดไป = max ของ batch + 1 (P8)
+  const { supabase, err } = await writer(input.entityId);
+  if (err) return fail(err);
+  // potNo ถัดไป = max ของ batch + 1 (P8) · ★ D189: batch นับต่อกิจการ — หม้อของ batch เดียวกันคนละโรงไม่ปนกัน
   const { data: rows } = await supabase
     .from("log_distill_run")
     .select("pot_no")
+    .eq("entity_id", input.entityId)
     .eq("is_redistill", input.isRedistill ?? false)
     .eq("batch", input.batch);
   const maxPot = (rows ?? []).reduce(
@@ -279,6 +310,7 @@ export async function startDistillRunAction(input: {
   const runId =
     "DR-" + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "");
   const { error } = await supabase.from("log_distill_run").insert({
+    entity_id: input.entityId,
     run_id: runId,
     pot_no: potNo,
     batch: input.batch,
@@ -294,6 +326,8 @@ export async function startDistillRunAction(input: {
 }
 
 export async function saveDistillReadingAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   runId: string;
   potNo: number;
   batch: string;
@@ -311,8 +345,10 @@ export async function saveDistillReadingAction(input: {
   coolTemp?: number | null;
   note?: string | null;
 }): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await writer(input.entityId);
+  if (err) return fail(err);
   const { error } = await supabase.from("log_distill_run").insert({
+    entity_id: input.entityId,
     run_id: input.runId,
     pot_no: input.potNo,
     batch: input.batch,
@@ -337,6 +373,8 @@ export async function saveDistillReadingAction(input: {
 
 // ── P3: ปิด batch = log_distill 1 แถว (RPC, unique guard) ───────────────────────
 export async function closeBatchAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   date: string;
   productName: string;
   batch: string;
@@ -345,6 +383,7 @@ export async function closeBatchAction(input: {
 }): Promise<SaveResult> {
   const supabase = await db();
   const { data, error } = await supabase.rpc("fn_close_batch", {
+    p_entity: input.entityId,
     p_date: input.date,
     p_product_name: input.productName,
     p_batch: input.batch,
@@ -360,6 +399,8 @@ export async function closeBatchAction(input: {
 
 // ── บันทึกค่าติดตามหมัก — Log_FermentMonitor ────────────────────────────────────
 export async function saveFermentMonitorAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   date: string;
   time?: string;
   batch: string;
@@ -369,8 +410,10 @@ export async function saveFermentMonitorAction(input: {
   temp?: number | null;
   note?: string | null;
 }): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await writer(input.entityId);
+  if (err) return fail(err);
   const { error } = await supabase.from("log_ferment_monitor").insert({
+    entity_id: input.entityId,
     measure_date: input.date,
     measure_time: input.time ?? null,
     batch: input.batch,
@@ -387,6 +430,8 @@ export async function saveFermentMonitorAction(input: {
 
 // ── บันทึกปรุง/ปรับดีกรี — Log_Dilute ───────────────────────────────────────────
 export async function saveDiluteAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   date: string;
   productName: string;
   bottleSize?: string | null;
@@ -397,8 +442,10 @@ export async function saveDiluteAction(input: {
   finalAbv?: number | null;
   note?: string | null;
 }): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await writer(input.entityId);
+  if (err) return fail(err);
   const { error } = await supabase.from("log_dilute").insert({
+    entity_id: input.entityId,
     dilute_date: input.date,
     product_name: input.productName,
     bottle_size: input.bottleSize ?? null,
@@ -416,14 +463,18 @@ export async function saveDiluteAction(input: {
 
 // ── บันทึกบรรจุ/จ่ายขวด — Log_Product (trigger อัปเดต stock) ─────────────────────
 export async function saveProductAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   date: string;
   transType: string;
   productId: string;
   amount: number;
   note?: string | null;
 }): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await writer(input.entityId);
+  if (err) return fail(err);
   const { error } = await supabase.from("log_product").insert({
+    entity_id: input.entityId,
     doc_date: input.date,
     trans_type: input.transType,
     product_id: input.productId,
@@ -452,6 +503,8 @@ export async function getRemainingFermentedVolAction(productName: string): Promi
 
 /** ผ่าน RPC เพราะต้องแปลง unique_violation เป็นข้อความไทย (1 batch = 1 แถว เหมือน closeBatchAction) */
 export async function saveDrawAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   date: string;
   productName: string;
   batch: string;
@@ -465,6 +518,7 @@ export async function saveDrawAction(input: {
 }): Promise<SaveResult> {
   const supabase = await db();
   const { data, error } = await supabase.rpc("fn_draw_fermented", {
+    p_entity: input.entityId,
     p_date: input.date,
     p_product_name: input.productName,
     p_batch: input.batch,
@@ -483,13 +537,14 @@ export async function saveDrawAction(input: {
   return { ok: true, data };
 }
 
-export async function updateDrawLogAction(id: number, patch: {
+export async function updateDrawLogAction(entityId: string, id: number, patch: {
   date: string; productName: string; batch: string;
   vol: number | null; abv: number | null;
   adjustDate?: string | null; water: number | null;
   finalVol: number | null; finalAbv: number | null; note?: string;
 }): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
   const { error } = await supabase.from("log_ferment_draw").update({
     draw_date: patch.date,
     product_name: patch.productName,
@@ -501,7 +556,7 @@ export async function updateDrawLogAction(id: number, patch: {
     final_vol: patch.finalVol,
     final_abv: patch.finalAbv,
     note: patch.note || null,
-  }).eq("id", id);
+  }).eq("id", id).eq("entity_id", entityId);
   // 23505 = ชน unique(batch) — ข้อความกลางว่า "ชื่อ/เลขที่ซ้ำ" ไม่บอกว่าซ้ำเรื่องอะไร
   // ที่นี่รู้อยู่แล้วว่าซ้ำคือ "ครั้งที่หมัก" → บอกให้ตรงเรื่อง (เหมือน fn_draw_fermented)
   if (error?.code === "23505") {
@@ -512,9 +567,10 @@ export async function updateDrawLogAction(id: number, patch: {
   return { ok: true };
 }
 
-export async function deleteDrawLogAction(id: number): Promise<SaveResult> {
-  const supabase = await db();
-  const { error } = await supabase.from("log_ferment_draw").delete().eq("id", id);
+export async function deleteDrawLogAction(entityId: string, id: number): Promise<SaveResult> {
+  const { supabase, err } = await writer(entityId);
+  if (err) return fail(err);
+  const { error } = await supabase.from("log_ferment_draw").delete().eq("id", id).eq("entity_id", entityId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/production");
   return { ok: true };
@@ -532,12 +588,14 @@ export async function getRedistillLotsAction() { return getRedistillLots(); }
 export async function getRedistillMaterialsAction(docRefs: string[]) {
   return getRedistillMaterials(docRefs);
 }
-export async function getNextLotNumberAction(dateISO: string): Promise<string> {
-  return getNextLotNumber(dateISO);
+export async function getNextLotNumberAction(entityId: string, dateISO: string): Promise<string> {
+  return getNextLotNumber(entityId, dateISO);
 }
 
 /** เปิดล็อต = ยกสุราออกจากถัง (RPC เขียนแถว "ยกไปปรุง" ลงฟอร์มให้ทันทีในตัว) */
 export async function openRedistillLotAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   lotNo: string;
   productName: string;
   drawDate: string;
@@ -551,6 +609,7 @@ export async function openRedistillLotAction(input: {
     draw_date: input.drawDate, draw_vol: input.drawVol, draw_abv: input.drawAbv,
   };
   const { data, error } = await supabase.rpc("fn_open_redistill_lot", {
+    p_entity: input.entityId,
     p_lot_no: input.lotNo,
     p_product_name: input.productName,
     p_draw_date: input.drawDate,
@@ -568,6 +627,8 @@ export async function openRedistillLotAction(input: {
 
 /** บันทึก/แก้รอบกลั่นซ้ำ + ตัดสมุนไพรเข้าบัญชีวัตถุดิบ (ภส.๐๗-๐๑/๑) */
 export async function saveRedistillRoundAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   /** ★ ล็อต + รอบ **หลังรวมรอบที่กำลังบันทึกแล้ว** — ใช้คิดหมายเหตุที่จะพิมพ์ลงฟอร์ม */
   lot: RedistillLot;
   rounds: RedistillRound[];
@@ -584,6 +645,7 @@ export async function saveRedistillRoundAction(input: {
 }): Promise<SaveResult> {
   const supabase = await db();
   const { data, error } = await supabase.rpc("fn_save_redistill_round", {
+    p_entity: input.entityId,
     p_lot_no: input.lotNo,
     p_round_no: input.roundNo,
     // ★ รูปแบบเดียวกับที่ RPC ตรวจซ้ำ — ประกอบที่ lib จุดเดียว
@@ -607,6 +669,8 @@ export async function saveRedistillRoundAction(input: {
 }
 
 export async function deleteRedistillRoundAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   lot: RedistillLot;
   /** รอบที่ **เหลืออยู่หลังลบแล้ว** — ลบรอบที่แช่รอบเดียวออก หมายเหตุต้องกลับเป็น "ยกไปกลั่นซ้ำ" */
   rounds: RedistillRound[];
@@ -615,6 +679,7 @@ export async function deleteRedistillRoundAction(input: {
   const supabase = await db();
   const lotNo = input.lot.lot_no;
   const { data, error } = await supabase.rpc("fn_delete_redistill_round", {
+    p_entity: input.entityId,
     p_lot_no: lotNo, p_round_no: input.roundNo, p_doc_ref: materialDocRef(lotNo, input.roundNo),
     p_draw_note: lotNoteText(input.lot, input.rounds).draw,
   });
@@ -627,6 +692,8 @@ export async function deleteRedistillRoundAction(input: {
 
 /** ปิดล็อต = ปรับดีกรีเสร็จ → เขียนแถว "ปรุงเสร็จ" ลงฟอร์ม */
 export async function closeRedistillLotAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   lot: RedistillLot;
   rounds: RedistillRound[];
   diluteDate: string;
@@ -641,6 +708,7 @@ export async function closeRedistillLotAction(input: {
   };
   const notes = lotNoteText(input.lot, input.rounds, close);
   const { data, error } = await supabase.rpc("fn_close_redistill_lot", {
+    p_entity: input.entityId,
     p_lot_no: input.lot.lot_no,
     p_dilute_date: input.diluteDate,
     p_water: input.water ?? null,
@@ -658,11 +726,14 @@ export async function closeRedistillLotAction(input: {
 
 /** ถอนการปิดล็อต — ลบแถว "ปรุงเสร็จ" ออกจากฟอร์ม แล้วคืนหมายเหตุท่อนแรก */
 export async function reopenRedistillLotAction(input: {
+  /** ทาง Y (D189) — กิจการของจอ */
+  entityId: string;
   lot: RedistillLot;
   rounds: RedistillRound[];
 }): Promise<SaveResult> {
   const supabase = await db();
   const { data, error } = await supabase.rpc("fn_reopen_redistill_lot", {
+    p_entity: input.entityId,
     p_lot_no: input.lot.lot_no,
     p_draw_note: lotNoteText(input.lot, input.rounds).draw,
   });
@@ -674,9 +745,9 @@ export async function reopenRedistillLotAction(input: {
 }
 
 /** ลบล็อตทั้งก้อน — RPC เก็บกวาด log_dilute / log_material / log_distill_run ให้ครบ */
-export async function deleteRedistillLotAction(lotNo: string): Promise<SaveResult> {
+export async function deleteRedistillLotAction(entityId: string, lotNo: string): Promise<SaveResult> {
   const supabase = await db();
-  const { data, error } = await supabase.rpc("fn_delete_redistill_lot", { p_lot_no: lotNo });
+  const { data, error } = await supabase.rpc("fn_delete_redistill_lot", { p_entity: entityId, p_lot_no: lotNo });
   if (error) return fail(mapDbError(error));
   const res = data as { ok: boolean; error?: string };
   if (!res.ok) return fail(res.error ?? "ลบล็อตไม่สำเร็จ");

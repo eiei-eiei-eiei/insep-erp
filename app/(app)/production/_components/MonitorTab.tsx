@@ -9,6 +9,7 @@ import { chartColor } from "@/lib/shared/chart";
 import type { PendingBatch } from "./types";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type MonitorRow = {
   id: number;
@@ -30,6 +31,8 @@ export function MonitorTab({
   batch: string;              // batch ร่วมของ workspace (เลือกครั้งเดียวใช้ทุกแท็บ)
   onBatchChange: (b: string) => void;
 }) {
+  // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -57,7 +60,7 @@ export function MonitorTab({
     if (!batch) return;
     run(
       () =>
-        saveFermentMonitorAction({
+        saveFermentMonitorAction({ entityId,
           date, time, batch, productName,
           ph: ph ? parseFloat(ph) : null,
           brix: brix ? parseFloat(brix) : null,
@@ -80,7 +83,7 @@ export function MonitorTab({
   function saveEdit() {
     if (editId == null) return;
     run(
-      () => updateFermentMonitorAction(editId, {
+      () => updateFermentMonitorAction(entityId, editId, {
         measureDate: edit.measureDate, measureTime: edit.measureTime || null,
         ph: edit.ph ? parseFloat(edit.ph) : null, brix: edit.brix ? parseFloat(edit.brix) : null, temp: edit.temp ? parseFloat(edit.temp) : null,
         note: edit.note,
@@ -91,7 +94,7 @@ export function MonitorTab({
   }
   async function del(r: MonitorRow) {
     if (!(await ask({ title: "ลบค่าวัดแถวนี้?", confirmText: "ลบ", danger: true }))) return;
-    run(() => deleteFermentMonitorAction(r.id), "ลบค่าวัดเรียบร้อย", () => load(batch));
+    run(() => deleteFermentMonitorAction(entityId, r.id), "ลบค่าวัดเรียบร้อย", () => load(batch));
   }
 
   const labels = history.map((r) => `${d.day(String(r.measure_date))}${r.measure_time ? " " + r.measure_time.slice(0, 5) : ""}`);

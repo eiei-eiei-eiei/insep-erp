@@ -46,7 +46,7 @@ export function DocNumberingCard({
   /** เปลี่ยนกิจการของการ์ดหนึ่ง — คงค่าของอีกการ์ดไว้ใน URL */
   function pickEntity(param: DocEntityParam, id: string) {
     const next = { ...entityOf, [param]: id };
-    router.push(`/settings/numbering?bar=${encodeURIComponent(next.bar)}&wht=${encodeURIComponent(next.wht)}` as Route);
+    router.push(`/settings/numbering?bar=${encodeURIComponent(next.bar)}&wht=${encodeURIComponent(next.wht)}&prod=${encodeURIComponent(next.prod)}` as Route);
   }
 
   return (

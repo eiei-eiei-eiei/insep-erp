@@ -8,6 +8,7 @@ import { Card, Field, MissingHint, NumInput, SaveButton, Select, TextInput, toda
 import type { Container, Material, Product } from "./types";
 import { IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type MatRow = { material_id: string; amount: string };
 type RecentFerment = Awaited<ReturnType<typeof getRecentFermentsAction>>[number];
@@ -21,6 +22,8 @@ export function FermentTab({
   containers: Container[];
   products: Product[];
 }) {
+  // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -48,14 +51,14 @@ export function FermentTab({
   }
   async function del(r: RecentFerment) {
     if (!(await ask({ title: `ลบ batch หมัก "${r.batch}" (${r.productName})?`, detail: `ระบบจะคืนวัตถุดิบที่เบิก + ลบค่าติดตามหมัก · ถ้ากลั่นหรือรินสุราแช่ไปแล้วจะลบไม่ได้`, confirmText: "ลบ batch", danger: true }))) return;
-    run(() => deleteFermentBatchAction(r.batch), `ลบ batch ${r.batch} + คืนวัตถุดิบเรียบร้อย`, loadRecent);
+    run(() => deleteFermentBatchAction(entityId, r.batch), `ลบ batch ${r.batch} + คืนวัตถุดิบเรียบร้อย`, loadRecent);
   }
 
   // เลข batch อัตโนมัติจากวันที่ (ปรับได้)
   useEffect(() => {
     let active = true;
     setBatchErr(false);
-    getNextBatchNumberAction(date)
+    getNextBatchNumberAction(entityId, date)
       .then((b) => {
         if (active) setBatch(b);
       })
@@ -69,7 +72,7 @@ export function FermentTab({
     return () => {
       active = false;
     };
-  }, [date]);
+  }, [date, entityId]);
 
   const validRows = rows.filter((r) => r.material_id && r.amount);
   // หลังบันทึก rows + containerQty ถูกล้าง (onOk ใน submit) → กลับเป็น false เอง
@@ -79,7 +82,7 @@ export function FermentTab({
     if (!productName || !batch || validRows.length === 0) return;
     run(
       () =>
-        saveFermentAction({
+        saveFermentAction({ entityId,
           date,
           productName,
           batch,
@@ -95,7 +98,7 @@ export function FermentTab({
         setRows([{ material_id: "", amount: "" }]);
         setContainerQty("");
         setVolPerTank("");
-        getNextBatchNumberAction(date).then(setBatch);
+        getNextBatchNumberAction(entityId, date).then(setBatch);
         loadRecent();
       },
     );

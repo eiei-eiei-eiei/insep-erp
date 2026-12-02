@@ -83,7 +83,7 @@ export const DOC_TYPE_INFO: Record<DocType, { label: string; modules: ModuleKey[
  *   แยกกันโดยตั้งใจ — เลือกกิจการให้ 50ทวิ แล้วการ์ดบาร์ต้องไม่เปลี่ยนตาม (เดิมใช้ตัวเลือกเดียวบนหัวหน้า
  *   ที่อ่านแล้วไม่รู้ว่าเลือกแล้วมีผลกับอะไร · เปิดหน้ามาเป็นกิจการของบาร์ แล้วไปแก้ 50ทวิ ผิดกิจการได้)
  */
-export type DocEntityParam = "bar" | "wht";
+export type DocEntityParam = "bar" | "wht" | "prod";
 export const DOC_GROUPS: {
   title: string;
   types: DocType[];
@@ -114,8 +114,10 @@ export const DOC_GROUPS: {
   {
     title: "ผลิต",
     types: ["prod_batch", "prod_lot"],
-    perEntity: false,
-    note: "เลข batch และล็อตใช้ร่วมกันทุกกิจการ (ไม่ซ้ำกันทั้งระบบ)",
+    // 🔁 D189 (ทาง Y Q5): แต่ละโรงนับเลข batch/ล็อตเอง (เดิม: ใช้ร่วมทุกกิจการ ไม่ซ้ำทั้งระบบ)
+    perEntity: true,
+    entityParam: "prod",
+    note: "แต่ละกิจการ (โรง) นับเลข batch และล็อตของตัวเอง — เลือกกิจการด้านล่างก่อนแก้รูปแบบ",
   },
 ];
 

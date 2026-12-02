@@ -14,6 +14,7 @@ import { Card, Field, MissingHint, NumInput, RowBtn, SaveButton, Select, TextInp
 import type { PendingBatch, Product } from "./types";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type RecentDraw = Awaited<ReturnType<typeof getRecentDrawsAction>>[number];
 type EditFields = {
@@ -41,6 +42,8 @@ export function DrawTab({
   batch: string;
   onBatchChange: (b: string) => void;
 }) {
+  // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
+  const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending: busy, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -112,7 +115,7 @@ export function DrawTab({
     if (!productName || !batch || !vol || !abv) return;
     const n = (v: string) => (v === "" ? null : parseFloat(v));
     run(
-      () => saveDrawAction({
+      () => saveDrawAction({ entityId,
         date,
         productName,
         batch,
@@ -136,7 +139,7 @@ export function DrawTab({
 
   async function del(r: RecentDraw) {
     if (!(await ask({ title: `ลบรายการรินน้ำสุราแช่ ครั้งที่หมัก ${r.batch} (${d.date(String(r.draw_date))})?`, detail: `น้ำหมักของ batch นี้จะกลับมาเป็นยอดคงเหลือ`, confirmText: "ลบ", danger: true }))) return;
-    run(() => deleteDrawLogAction(r.id as number), "ลบรายการเรียบร้อย", () => { loadRecent(); refreshRemaining(); });
+    run(() => deleteDrawLogAction(entityId, r.id as number), "ลบรายการเรียบร้อย", () => { loadRecent(); refreshRemaining(); });
   }
   function startEdit(r: RecentDraw) {
     const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
@@ -155,7 +158,7 @@ export function DrawTab({
     if (editId == null) return;
     const n = (v: string) => (v === "" ? null : parseFloat(v));
     run(
-      () => updateDrawLogAction(editId, {
+      () => updateDrawLogAction(entityId, editId, {
         date: edit.date, productName: edit.productName, batch: edit.batch,
         vol: n(edit.vol), abv: n(edit.abv), adjustDate: edit.adjustDate || null,
         water: n(edit.water), finalVol: n(edit.finalVol), finalAbv: n(edit.finalAbv),

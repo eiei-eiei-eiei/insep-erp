@@ -57,7 +57,8 @@ describe("R5 — ลบ batch หมักที่รินสุราแช�
   it("ด่านเช็คทั้งฝั่งกลั่น (log_distill_run/log_distill) และฝั่งริน (log_ferment_draw)", () => {
     const b = body("fn_delete_ferment_batch");
     for (const t of ["log_distill_run", "log_distill", "log_ferment_draw"]) {
-      expect(b, t).toMatch(new RegExp(`exists\\s*\\(\\s*select 1 from ${t} where batch = p_batch\\s*\\)`));
+      // D189 (0116): ค้น batch พ่วงกิจการแล้ว (`entity_id = p_entity and`) — ด่านเดิมยังต้องอยู่ครบ
+      expect(b, t).toMatch(new RegExp(`exists\\s*\\(\\s*select 1 from ${t} where (entity_id = p_entity and )?batch = p_batch\\s*\\)`));
     }
   });
   it("🪤 ด่านต้องมาก่อนคำสั่งลบตัวแรก (กันก่อนลบ ไม่ใช่ลบแล้วค่อยกัน)", () => {

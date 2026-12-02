@@ -261,16 +261,19 @@ describe("ชั้น 2 — RPC: ใช้คีย์ของลูกค้�
   it("fn_receive_material: ชื่อวัตถุดิบของ B ต้องหาไม่เจอจากฝั่ง A", async () => {
     // ชื่อเหมือนกันทั้งสอง tenant → ต้อง match ของตัวเองเท่านั้น ไม่ใช่ของ B
     const res = await asA.rpc("fn_receive_material", {
+      p_entity: A.entityId, // D189 — ไม่ส่ง = error คนละเรื่อง (ไม่รู้กิจการ) แล้วเทสผ่านด้วยเหตุผลผิด
       p_idempotency_key: "T-CROSS-1", p_date: "2026-01-02",
       p_doc_ref: "T-REF", p_note: "ทดสอบ",
       p_items: [{ material_name: "ไม่มีชื่อนี้ในกิจการ A", amount: 1 }],
     });
     expect(res.error, "ควร error เพราะไม่พบวัตถุดิบชื่อนี้ใน tenant ตัวเอง").not.toBeNull();
+    expect(res.error?.message).toContain("ไม่พบชื่อวัตถุดิบ");
   });
 
   it("fn_sell_product: idempotency key ของ A ไม่ไปบล็อกงานของ B", async () => {
     const key = "T-IDEM-SHARED";
     const okA = await asA.rpc("fn_sell_product", {
+      p_entity: A.entityId,
       p_idempotency_key: key, p_date: "2026-01-03", p_trans_type: "จ่าย",
       p_note: "ทดสอบ A", p_items: [{ product_id: A.productId, amount: 1 }],
     });
@@ -279,6 +282,7 @@ describe("ชั้น 2 — RPC: ใช้คีย์ของลูกค้�
 
     const asB = await signIn(B);
     const okB = await asB.rpc("fn_sell_product", {
+      p_entity: B.entityId,
       p_idempotency_key: key, p_date: "2026-01-03", p_trans_type: "จ่าย",
       p_note: "ทดสอบ B", p_items: [{ product_id: B.productId, amount: 1 }],
     });
@@ -368,6 +372,7 @@ describe("ชั้น 3 — positive control (กันเทสผ่านเ
 
   it("★ D78 RPC fn_draw_fermented ก็ต้องบล็อกซ้ำ และคืนข้อความไทย (ไม่ใช่ error ดิบ)", async () => {
     const { data, error } = await asA.rpc("fn_draw_fermented", {
+      p_entity: A.entityId,
       p_date: "2026-02-02", p_product_name: "สุราทดสอบ", p_batch: A.batch, p_vol: 10, p_abv: 12,
     });
     expect(error).toBeNull();
