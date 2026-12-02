@@ -10,6 +10,7 @@ import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { hasModule } from "@/lib/shared/workspaces";
 import type { BarCategory, BarGarnish, BarItem, BarMenu, BarRecipeLine, HouseSlot, SaleWindow } from "@/lib/bar/types";
 import type { PromptPayType } from "@/lib/bar/promptpay";
+import { BAR_SETTING_KINDS, readSettings } from "@/lib/shared/entitySettings";
 
 /**
  * ชั้นอ่านข้อมูลของโมดูลบาร์ (D96)
@@ -86,9 +87,17 @@ export type BarSeller = {
 export type BarBoot = {
   role: string;
   userName: string;
-  /** กิจการที่บาร์ใช้ — ว่าง = ยังไม่ได้ตั้ง (หน้าขายต้องบอกให้ไปตั้งก่อน) */
+  /**
+   * กิจการของจอ (ทาง Y เฟส 4 · D191) = กิจการที่เลือกบนแถบบนตอนเปิดหน้า (page.tsx → readScreenEntity)
+   * 🚨 ทุก action บันทึกส่งค่านี้กลับไป — DB บล็อกถ้าอีกแท็บสลับกิจการไปแล้ว (ไม่บันทึกผิดกิจการเงียบ ๆ)
+   * ★ เลิกค่าตั้ง "กิจการของบาร์" (bar_entity · Q9) — ไม่มีสถานะ "ยังไม่ได้ตั้งกิจการ" อีกแล้ว
+   */
   entityId: string;
-  entityOptions: { id: string; name: string }[];
+  /**
+   * กิจการอื่น (ในสิทธิ์ของผู้ใช้) ที่มีข้อมูลบาร์ — ใช้ทำป้าย "บาร์อยู่กิจการอื่น — สลับไป?"
+   * เมื่อกิจการของจอยังไม่มีข้อมูลบาร์เลย (สเปกส่วนที่ 11 · DB เจ้าของบาร์อยู่ EID02)
+   */
+  barElsewhere: { id: string; name: string }[];
   seller: BarSeller | null;
   settings: BarSettings;
   categories: BarCategory[];
@@ -145,13 +154,16 @@ function readLayout(raw: string): ReceiptLayout {
   }
 }
 
-export async function getBarBootstrap(): Promise<BarBoot> {
+export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
   const supabase = await createClient();
 
-  const [{ data: user }, settingRows, entityRows] = await Promise.all([
+  // ★ D191: ค่าตั้งบาร์เป็นของกิจการ — อ่านผ่าน settings_for() ของกิจการของจอ (ตัวอ่านเดียวของค่าตั้งต่อกิจการ · D190)
+  //   🚨 readSettings โยน error เมื่ออ่านไม่ได้ (D89) — ไม่ใช่ "ยังไม่ได้ตั้ง"
+  const [{ data: user }, settingRows, entityRows, barEnts] = await Promise.all([
     supabase.auth.getUser(),
-    supabase.from("app_settings").select("kind, value"),
+    readSettings(supabase, BAR_SETTING_KINDS, entityId),
     supabase.from("entities").select("entity_id, name, address, tax_id, branch, phone, is_vat"),
+    supabase.rpc("fn_bar_data_entities"),
   ]);
 
   let role = "viewer";
@@ -167,12 +179,19 @@ export async function getBarBootstrap(): Promise<BarBoot> {
   }
   const r = toRole(role);
 
-  const rows = mustRead({ data: settingRows.data, error: settingRows.error }, "ค่าตั้งค่า");
+  const rows = settingRows;
   const one = (kind: string) => rows.find((x) => x.kind === kind)?.value ?? "";
   const many = (kind: string) => rows.filter((x) => x.kind === kind).map((x) => x.value as string);
 
   const entities = mustRead({ data: entityRows.data, error: entityRows.error }, "กิจการ");
-  const entityId = one("bar_entity") as string;
+  // 🚨 D89: อ่านไม่ได้ ≠ ไม่มีบาร์ที่อื่น — แต่ป้ายนี้เป็นตัวช่วย ไม่ใช่ข้อมูลเงิน ⇒ อ่านไม่ได้ = ไม่โชว์ป้าย (ไม่ล้มทั้งหน้า)
+  const withBar = new Set(((barEnts.error ? [] : barEnts.data) ?? []) as string[]);
+  //   ★ กิจการของจอมีข้อมูลบาร์อยู่แล้ว = ไม่ต้องบอก (มีบาร์หลายกิจการเป็นเรื่องปกติ)
+  const barElsewhere = withBar.has(entityId)
+    ? []
+    : entities
+        .filter((e) => withBar.has(e.entity_id as string) && e.entity_id !== entityId)
+        .map((e) => ({ id: e.entity_id as string, name: e.name as string }));
 
   const settings: BarSettings = {
     ...DEFAULT_SETTINGS(entityId),
@@ -191,7 +210,6 @@ export async function getBarBootstrap(): Promise<BarBoot> {
     incomeCat: one("bar_income_cat") as string,
   };
 
-  const entityOptions = entities.map((e) => ({ id: e.entity_id as string, name: e.name as string }));
   const ent = entities.find((e) => e.entity_id === entityId);
   const seller: BarSeller | null = ent
     ? {
@@ -208,7 +226,7 @@ export async function getBarBootstrap(): Promise<BarBoot> {
     role,
     userName,
     entityId,
-    entityOptions,
+    barElsewhere,
     seller,
     settings,
     categories: [],
@@ -227,9 +245,7 @@ export async function getBarBootstrap(): Promise<BarBoot> {
     canConfig: can(r, "bar.config"),
   };
 
-  // ★ ยังไม่ได้ตั้งกิจการ = ไม่มีอะไรให้โหลด · หน้าขายจะขึ้นข้อความบอกให้ไปตั้งก่อน
-  //   🚨 **ห้ามเดาว่าเป็นกิจการหลัก** — บาร์เป็นรายได้ของอีกกิจการหนึ่ง
-  //      เดาผิดแล้วยอดขายทั้งคืนไปลงบัญชีโรงกลั่น (ตระกูล D79)
+  // ★ D191: ไม่รู้กิจการของจอ (ผู้ใช้ไม่มีสิทธิ์กิจการใดเลย) — page.tsx กันไว้แล้ว นี่คือชั้นสำรอง
   if (!entityId) return base;
 
   const [cats, menus, recipes, items, customers, sales, slotRecipes, slots, garnishes, garnishRecipes] = await Promise.all([

@@ -14,7 +14,7 @@ import { DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND, dateFormatsFromSettings, type D
  * ตั้งค่า → เลขเอกสาร (D100)
  *
  * · เอกสารขาย = นับแยกต่อกิจการ (D190 · ทาง Y Q4) · ปริยาย = กิจการที่เลือกบนแถบบน · ตัวนำหน้าห้ามซ้ำกิจการอื่น
- * · บาร์ = แยกกิจการ · ปริยายคือกิจการของบาร์ (`bar_entity`) → ถ้าไม่ได้ตั้ง ใช้กิจการแรก
+ * · บาร์ = แยกกิจการ · ปริยาย = กิจการที่เลือกบนแถบบน (D191 · ยุบ `bar_entity` แล้ว — บาร์ออกเลขของกิจการนั้น)
  * 🚨 อ่านไม่ได้ = throw (D89) — หน้าที่ว่างเปล่าแล้วดูเหมือน "ยังไม่มีอะไรให้ตั้ง" คือคำโกหก
  */
 export async function getDocNumberingSettings(params: Partial<Record<DocEntityParam, string>>): Promise<{
@@ -25,9 +25,8 @@ export async function getDocNumberingSettings(params: Partial<Record<DocEntityPa
   modules: string[];
 }> {
   const supabase = await createClient();
-  const [ents, st, plan, cur] = await Promise.all([
+  const [ents, plan, cur] = await Promise.all([
     supabase.from("entities").select("entity_id, name, is_default").order("entity_id"),
-    supabase.from("app_settings").select("value").eq("kind", "bar_entity").maybeSingle(),
     getTenantPlan(),
     supabase.rpc("my_current_entity"),
   ]);
@@ -35,15 +34,16 @@ export async function getDocNumberingSettings(params: Partial<Record<DocEntityPa
   const known = (id: string | undefined | null): id is string => !!id && entities.some((e) => e.entity_id === id);
   const first = entities[0]?.entity_id ?? "";
   const main = entities.find((e) => e.is_default)?.entity_id ?? first;
-  const barSetting = st.data?.value as string | undefined;
-  // ★ ค่าปริยายแยกตามการ์ด: บาร์ = กิจการของบาร์ · 50ทวิ = กิจการหลัก (ไม่ใช่ "กิจการแรกในรายชื่อ")
+  const current = known(cur.data as string) ? (cur.data as string) : main;
+  // ★ ค่าปริยายแยกตามการ์ด: 50ทวิ = กิจการหลัก (ไม่ใช่ "กิจการแรกในรายชื่อ") · บาร์/ขาย = กิจการบนแถบบน
   const entityOf: Record<DocEntityParam, string> = {
-    bar: known(params.bar) ? params.bar : known(barSetting) ? barSetting : first,
+    // D191 — เลขบิลบาร์นับต่อกิจการอยู่แล้ว (0076) · ปริยาย = กิจการที่เลือกบนแถบบน (หน้าบาร์ออกเลขของกิจการนี้)
+    bar: known(params.bar) ? params.bar : current,
     wht: known(params.wht) ? params.wht : main,
     // D189 — batch/ล็อตนับต่อกิจการ · ปริยาย = กิจการหลัก (ที่เก็บรูปแบบเดิมของทุกลูกค้า)
     prod: known(params.prod) ? params.prod : main,
     // D190 — เลขขายนับต่อกิจการ · ปริยาย = กิจการที่เลือกบนแถบบน (หน้าขายออกเลขของกิจการนี้)
-    sales: known(params.sales) ? params.sales : known(cur.data as string) ? (cur.data as string) : main,
+    sales: known(params.sales) ? params.sales : current,
   };
 
   // RPC คืนทุกชนิดของกิจการหนึ่ง → เรียกครั้งละกิจการ (ไม่เกิน 4 ครั้ง) แล้วแต่ละกลุ่มหยิบแถวของกิจการตัวเอง

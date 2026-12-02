@@ -253,11 +253,13 @@ describe("D190 · unique ของตารางขาย (นิยามล�
 
 describe("D190 · ค่าตั้งต่อกิจการ (app_settings.entity_id)", () => {
   const sql = stripSql(SRC.get(F0118)!);
-  it("ENTITY_SETTING_KINDS ตรงกับ CHECK app_settings_entity_scope_check ทุกตัว (ฝาแฝด)", () => {
+  it("CHECK app_settings_entity_scope_check ของ 0118 = ค่าตั้งขาย 3 ตัว · ทุกตัวยังอยู่ใน ENTITY_SETTING_KINDS (ฝาแฝด)", () => {
+    // 🔁 D191: เฟส 4 (0120) เติมค่าตั้งบาร์ — ตัวเทียบ "เท่ากันทุกตัว" กับ CHECK ล่าสุดอยู่ที่ lib/bar/entityWorkspaceSql.test.ts
     const m = sql.match(/app_settings_entity_scope_check check \(\s*\(kind in \(([^)]*)\)\) = \(entity_id is not null\)/);
     expect(m, "ไม่พบ CHECK").toBeTruthy();
     const kinds = [...m![1].matchAll(/'([a-z_]+)'/g)].map((x) => x[1]).sort();
-    expect(kinds).toEqual([...ENTITY_SETTING_KINDS].sort());
+    expect(kinds).toEqual(["pos_walkin_contact", "sales_cash_account", "sales_revenue_account"]);
+    for (const k of kinds) expect(ENTITY_SETTING_KINDS as readonly string[], k).toContain(k);
   });
   it("ค่าเดิมของ kind ต่อกิจการย้ายไปผูกกิจการหลักก่อนใส่ CHECK", () => {
     const upd = sql.indexOf("update app_settings s");

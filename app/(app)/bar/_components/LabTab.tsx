@@ -40,6 +40,7 @@ import { RecipeEditor } from "./RecipeEditor";
 import { MenuModal } from "./MenuTab";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button, SkeletonCard } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 export type LabData = {
   me: string | null;
@@ -54,14 +55,16 @@ const VIEW_LABEL: Record<View, string> = { recipes: "สูตรที่กำ
 
 type Res = { ok: boolean; error?: string; data?: unknown };
 
-async function loadLab(): Promise<LabData> {
-  const r = await labDataAction();
+async function loadLab(entityId: string): Promise<LabData> {
+  const r = await labDataAction(entityId);
   if (!r.ok) throw new Error(r.error ?? "อ่านข้อมูลห้องทดลองไม่สำเร็จ");
   return r.data as LabData;
 }
 
 export function LabTab({ boot, onReload }: { boot: BarBoot; onReload: () => Promise<void> }) {
-  const lab = useRead(loadLab, [boot.entityId], { skip: !boot.entityId });
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
+  const lab = useRead(() => loadLab(boot.entityId), [boot.entityId], { skip: !boot.entityId });
   const { setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -99,7 +102,7 @@ export function LabTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
       confirmText: "ลบรายการ",
       danger: true,
     });
-    if (ok) await run(() => labDeleteUseAction(u.useId), "ลบแล้ว · คืนของเข้าสต็อกแล้ว");
+    if (ok) await run(() => labDeleteUseAction(entityId, u.useId), "ลบแล้ว · คืนของเข้าสต็อกแล้ว");
   }
 
   return (
@@ -162,6 +165,8 @@ function RecipesView({
   run: (fn: () => Promise<Res>, ok: string | ((d: unknown) => string)) => Promise<boolean>;
   onDelete: (u: LabUse) => void;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<RecipeFilter>("กำลังลอง");
   const [round, setRound] = useState<RoundTarget | null>(null);
@@ -232,7 +237,7 @@ function RecipesView({
           onClose={() => setRound(null)}
           onSubmit={async (input) => {
             const ok = await run(
-              () => labRoundAction({ ...input, recipeId: round.recipeId, window: boot.settings.window }),
+              () => labRoundAction(entityId, { ...input, recipeId: round.recipeId, window: boot.settings.window }),
               (d) => {
                 const x = d as { round_no?: number; cost?: number };
                 return `บันทึกรอบที่ ${x.round_no ?? "?"} แล้ว · ตัดสต็อกแล้ว${
@@ -255,7 +260,7 @@ function RecipesView({
           onClose={() => setPromote(null)}
           onSave={async (input) => {
             const ok = await run(
-              () => labPromoteAction(promote.recipe.recipeId, input),
+              () => labPromoteAction(entityId, promote.recipe.recipeId, input),
               "ขึ้นเมนูขายแล้ว — เมนูใหม่อยู่ในแท็บ เมนู & สูตร และหน้าขาย",
             );
             if (ok) {
@@ -291,6 +296,8 @@ function RecipeCard({
   onPromote: (rows: RecipeDraftRow[]) => void;
   onDelete: (u: LabUse) => void;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const rounds = roundsOf(recipe.recipeId, data.uses);
   const spent = recipeSpent(recipe.recipeId, data.uses);
   const latest = rounds[0];
@@ -298,7 +305,7 @@ function RecipeCard({
   const [renaming, setRenaming] = useState<string | null>(null);
   const menuName = recipe.menuId ? boot.menus.find((m) => m.menuId === recipe.menuId)?.name : null;
   const setStatus = async (status: LabStatus) => {
-    if (await run(() => labUpdateRecipeAction({ recipeId: recipe.recipeId, name: recipe.name, status }), `ย้ายไปที่ "${status}" แล้ว`))
+    if (await run(() => labUpdateRecipeAction(entityId, { recipeId: recipe.recipeId, name: recipe.name, status }), `ย้ายไปที่ "${status}" แล้ว`))
       onStatusChanged(status);
   };
 
@@ -316,7 +323,7 @@ function RecipeCard({
               onClick={async () => {
                 if (
                   await run(
-                    () => labUpdateRecipeAction({ recipeId: recipe.recipeId, name: renaming, status: recipe.status }),
+                    () => labUpdateRecipeAction(entityId, { recipeId: recipe.recipeId, name: renaming, status: recipe.status }),
                     "เปลี่ยนชื่อแล้ว",
                   )
                 )
@@ -424,6 +431,8 @@ function RoundRow({
   onPromote: () => void;
   onDelete: () => void;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const df = useDateFmt();
   const [note, setNote] = useState(use.note ?? "");
   const dirty = note.trim() !== (use.note ?? "");
@@ -468,7 +477,7 @@ function RoundRow({
           <Button
             type="button"
             disabled={busy || !boot.canWrite}
-            onClick={() => run(() => labUpdateUseAction({ useId: use.useId, note, eventName: use.eventName }), "บันทึกโน้ตแล้ว")}
+            onClick={() => run(() => labUpdateUseAction(entityId, { useId: use.useId, note, eventName: use.eventName }), "บันทึกโน้ตแล้ว")}
             tone="primary" size="sm"
           >
             บันทึกโน้ต
@@ -575,6 +584,8 @@ function UseView({
   run: (fn: () => Promise<Res>, ok: string | ((d: unknown) => string)) => Promise<boolean>;
   onDelete: (u: LabUse) => void;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const cats = labCategories(data.categories);
   const [categoryId, setCategoryId] = useState<string>(cats.find((c) => c.categoryId === "content")?.categoryId ?? cats[0].categoryId);
   const [newCat, setNewCat] = useState<string | null>(null);
@@ -631,7 +642,7 @@ function UseView({
                   disabled={busy || !newCat.trim()}
                   onClick={async () => {
                     const name = newCat.trim();
-                    const r = await labAddCategoryAction(name);
+                    const r = await labAddCategoryAction(entityId, name);
                     if (r.ok) {
                       await run(async () => ({ ok: true }), `เพิ่มหมวด ${name} แล้ว`);
                       setCategoryId((r.data as { category_id: string }).category_id);
@@ -722,7 +733,7 @@ function UseView({
           onClick={async () => {
             const ok = await run(
               () =>
-                labUseAction({
+                labUseAction(entityId, {
                   categoryId, eventName, note,
                   menus: plan.menus, recipes: plan.recipes, items: plan.items,
                   window: boot.settings.window,
@@ -913,7 +924,9 @@ function SumTable({ title, rows }: { title: string; rows: { key: string; name: s
  * ★ เพิ่มหมวดทำได้จากหน้าห้องทดลองเลย (กลางกองถ่าย) — การ์ดนี้ไว้จัดระเบียบทีหลัง
  */
 export function LabCategoriesCard({ boot }: { boot: BarBoot }) {
-  const lab = useRead(loadLab, [boot.entityId], { skip: !boot.entityId });
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
+  const lab = useRead(() => loadLab(boot.entityId), [boot.entityId], { skip: !boot.entityId });
   const { setMsg } = useSaver();
   const [busy, setBusy] = useState(false);
   const [rows, setRows] = useState<LabCategory[] | null>(null);
@@ -968,7 +981,7 @@ export function LabCategoriesCard({ boot }: { boot: BarBoot }) {
             setBusy(true);
             setMsg(null);
             try {
-              const r = await labSaveCategoriesAction(cur.map((c) => ({ categoryId: c.categoryId, name: c.name })));
+              const r = await labSaveCategoriesAction(entityId, cur.map((c) => ({ categoryId: c.categoryId, name: c.name })));
               if (!r.ok) return setMsg({ ok: false, text: r.error ?? "บันทึกไม่สำเร็จ" });
               setRows(null);
               lab.reload();

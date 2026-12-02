@@ -31,12 +31,13 @@ import {
 import { RecipeEditor } from "./RecipeEditor";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button, SkeletonCard } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type PrepData = { canSeeCost: boolean; preps: PrepDef[]; batches: PrepBatch[] };
 type Res = { ok: boolean; error?: string; data?: unknown };
 
-async function loadPrep(): Promise<PrepData> {
-  const r = await prepDataAction();
+async function loadPrep(entityId: string): Promise<PrepData> {
+  const r = await prepDataAction(entityId);
   if (!r.ok) throw new Error(r.error ?? "อ่านข้อมูลของทำเองไม่สำเร็จ");
   return r.data as PrepData;
 }
@@ -50,8 +51,10 @@ const UNITS = ["ml", "g", "ชิ้น"];
 const perUnitText = (v: number) => numText(v, 4);
 
 export function PrepView({ boot, onReload }: { boot: BarBoot; onReload: () => Promise<void> }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const df = useDateFmt();
-  const prep = useRead(loadPrep, [boot.entityId], { skip: !boot.entityId });
+  const prep = useRead(() => loadPrep(boot.entityId), [boot.entityId], { skip: !boot.entityId });
   const { setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -90,7 +93,7 @@ export function PrepView({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
       cancelText: "กลับ",
       danger: true,
     });
-    if (ok) await run(() => prepCancelAction(b.batchId), `ยกเลิกล็อต ${b.batchId} แล้ว`);
+    if (ok) await run(() => prepCancelAction(entityId, b.batchId), `ยกเลิกล็อต ${b.batchId} แล้ว`);
   }
 
   if (!data) {
@@ -208,7 +211,7 @@ export function PrepView({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
                             confirmText: "ลบ",
                             danger: true,
                           });
-                          if (ok) await run(() => prepDeleteAction(d.itemId), `ลบ ${it.name} แล้ว`);
+                          if (ok) await run(() => prepDeleteAction(entityId, d.itemId), `ลบ ${it.name} แล้ว`);
                         }}
                         className="text-sm text-crit underline"
                       >
@@ -234,7 +237,7 @@ export function PrepView({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
           busy={busy}
           onClose={() => setEdit(null)}
           onSave={async (input) => {
-            if (await run(() => prepSaveAction(input), edit.def ? "บันทึกสูตรแล้ว — มีผลกับล็อตถัดไป" : "เพิ่มของทำเองแล้ว — กด ทำล็อต ตอนทำได้เลย"))
+            if (await run(() => prepSaveAction(entityId, input), edit.def ? "บันทึกสูตรแล้ว — มีผลกับล็อตถัดไป" : "เพิ่มของทำเองแล้ว — กด ทำล็อต ตอนทำได้เลย"))
               setEdit(null);
           }}
         />
@@ -252,7 +255,7 @@ export function PrepView({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
           onSubmit={async (input) => {
             const unit = byId.get(making.itemId)!.unit;
             const ok = await run(
-              () => prepStartAction({ ...input, itemId: making.itemId, window: boot.settings.window }),
+              () => prepStartAction(entityId, { ...input, itemId: making.itemId, window: boot.settings.window }),
               (d) => {
                 const x = d as { batch_id?: string; finished?: boolean; cost?: number };
                 return x.finished
@@ -275,7 +278,7 @@ export function PrepView({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
           onClose={() => setFinishing(null)}
           onSubmit={async (yieldQty) => {
             const ok = await run(
-              () => prepFinishAction({ batchId: finishing.batchId, yieldQty, window: boot.settings.window }),
+              () => prepFinishAction(entityId, { batchId: finishing.batchId, yieldQty, window: boot.settings.window }),
               `ล็อต ${finishing.batchId} เสร็จแล้ว · เข้าสต็อกแล้ว`,
             );
             if (ok) setFinishing(null);

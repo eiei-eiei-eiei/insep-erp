@@ -21,6 +21,7 @@ import { customerLabel } from "@/lib/bar/customerName";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { weekdayShort } from "@/lib/shared/dateFormat";
 import { Button, SkeletonTable } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type PostRow = { post_date: string; status: string; tx_ids: string[]; totals: Record<string, unknown>; posted_at: string };
 type CustRow = { customer_id: string; name: string; last_seen: string | null; visits: number; spend_total: number };
@@ -53,6 +54,8 @@ export function DashboardTab({
   /** แท็บนี้กำลังแสดงอยู่ไหม — ใช้ตัดสินจังหวะโหลดใหม่ (D163) */
   active?: boolean;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const df = useDateFmt();
   const { setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -82,7 +85,7 @@ export function DashboardTab({
     setBusy(true);
     setMsg(null);
     try {
-      const res = await dashboardAction({ from: r.from, to: r.to, prev: previousRange(r.from, r.to) });
+      const res = await dashboardAction(entityId, { from: r.from, to: r.to, prev: previousRange(r.from, r.to) });
       if (!res.ok) {
         setMsg({ ok: false, text: res.error ?? "โหลดข้อมูลไม่สำเร็จ" });
         return;
@@ -177,7 +180,7 @@ export function DashboardTab({
     let done = 0;
     try {
       for (const d of boot.unposted) {
-        const r = await postDayAction(d.date);
+        const r = await postDayAction(entityId, d.date);
         if (r.ok) done += 1;
         else failed.push(`${df.date(d.date)} (${r.error ?? "ไม่สำเร็จ"})`);
       }
@@ -196,7 +199,7 @@ export function DashboardTab({
       const ok = await ask({ title: `ลงบัญชีวันขาย ${df.date(day.date)} ตอนนี้เลย?`, detail: warn, confirmText: "ลงบัญชี" });
       if (!ok) return;
     }
-    void run(() => postDayAction(day.date), `ลงบัญชีวันที่ ${df.date(day.date)} แล้ว`);
+    void run(() => postDayAction(entityId, day.date), `ลงบัญชีวันที่ ${df.date(day.date)} แล้ว`);
   }
 
   async function unpostDay(date: string) {
@@ -206,7 +209,7 @@ export function DashboardTab({
       confirmText: "ถอนการลงบัญชี",
       danger: true,
     });
-    if (ok) void run(() => unpostDayAction(date), `ถอนการลงบัญชีวันที่ ${df.date(date)} แล้ว`);
+    if (ok) void run(() => unpostDayAction(entityId, date), `ถอนการลงบัญชีวันที่ ${df.date(date)} แล้ว`);
   }
 
   const ranged = inRange(sales, range.from, range.to);

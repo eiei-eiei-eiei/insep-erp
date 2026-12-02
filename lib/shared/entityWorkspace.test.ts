@@ -63,7 +63,7 @@ describe("showEntitySwitcher — ห้ามปุ่มหลอก", () => {
   //    เติมโมดูลทีละเฟสตามลำดับสเปกส่วนที่ 9 — ลิสต์นี้ต้องตรงกับเฟสที่ลง DB แล้วเท่านั้น
   //    🔁 D190 เฟส 3: + ขาย (0118)
   it("เฟส 3: ลิสต์โมดูลที่ทำตาม = ผลิต + ขาย ⇒ ผู้ใช้ ≥ 2 กิจการเห็นตัวสลับ", () => {
-    expect(ENTITY_SCOPED_MODULES).toEqual(["production", "sales"]);
+    expect(ENTITY_SCOPED_MODULES).toEqual(["production", "sales", "bar"]);
     expect(showEntitySwitcher(two)).toBe(true);
   });
   it("มีโมดูลทำตามแล้ว + เข้าได้ ≥ 2 กิจการ ⇒ แสดง", () => {

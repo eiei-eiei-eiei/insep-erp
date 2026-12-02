@@ -13,6 +13,7 @@ import { recipeText, refsOf } from "@/lib/bar/houseSlot";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { SkeletonText } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type CardData = {
   favMenuIds: string[];
@@ -30,6 +31,8 @@ type CardData = {
  * ⚠️ **PDPA**: เก็บเบอร์โทร = ข้อมูลส่วนบุคคล → ต้องลบได้จริง และความยินยอมต้องถอนได้
  */
 export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () => Promise<void> }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const data = boot;
   const { setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -65,7 +68,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
     }
     setOpenId(id);
     setCard(null);
-    const r = await customerCardAction(id);
+    const r = await customerCardAction(entityId, id);
     if (!r.ok) {
       setMsg({ ok: false, text: r.error ?? "โหลดการ์ดลูกค้าไม่สำเร็จ" });
       return;
@@ -80,7 +83,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
   });
 
   async function exportCsv() {
-    const r = await exportConsentedAction();
+    const r = await exportConsentedAction(entityId);
     if (!r.ok) {
       setMsg({ ok: false, text: r.error ?? "ส่งออกไม่สำเร็จ" });
       return;
@@ -180,7 +183,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
           busy={busy}
           onClose={() => setEdit(null)}
           onSave={async (input) => {
-            if (await run(() => saveCustomerAction(input), "บันทึกลูกค้าแล้ว")) setEdit(null);
+            if (await run(() => saveCustomerAction(entityId, input), "บันทึกลูกค้าแล้ว")) setEdit(null);
           }}
           onDelete={async (id) => {
             const ok = await ask({
@@ -190,7 +193,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
               danger: true,
             });
             if (!ok) return;
-            if (await run(() => deleteCustomerAction(id), "ลบลูกค้าแล้ว")) setEdit(null);
+            if (await run(() => deleteCustomerAction(entityId, id), "ลบลูกค้าแล้ว")) setEdit(null);
           }}
         />
       )}
@@ -209,6 +212,8 @@ function CustomerCard({
   onRun: (fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) => Promise<boolean>;
   onReload: () => void;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const df = useDateFmt();
   if (!card) return <div className="mt-3"><SkeletonText lines={4} what="ข้อมูลลูกค้า" /></div>;
 
@@ -262,7 +267,7 @@ function CustomerCard({
                   disabled={busy || !boot.canWrite}
                   onClick={async () => {
                     await onRun(
-                      () => toggleFavAction({ customerId: customer.customerId, menuId, on: !favs.has(menuId) }),
+                      () => toggleFavAction(entityId, { customerId: customer.customerId, menuId, on: !favs.has(menuId) }),
                       favs.has(menuId) ? "ถอนหมุดแล้ว" : "ปักหมุดแล้ว",
                     );
                     onReload();

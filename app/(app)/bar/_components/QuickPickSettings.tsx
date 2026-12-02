@@ -44,6 +44,7 @@ import { SettingsCard } from "@/lib/shared/settings";
 import { IconTrash } from "@/lib/shared/icons";
 import { saveGarnishesAction, saveHouseSlotsAction, savePinsAction } from "../actions";
 import { Button } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type Reload = () => Promise<void>;
 type Notify = (text: string) => void;
@@ -96,6 +97,8 @@ function AddBtn({ onClick, disabled, children }: { onClick: () => void; disabled
 const optLabel = (it: BarItem) => `${it.name} (${it.unit})${it.active === false ? " · ปิดใช้แล้ว" : ""}`;
 
 function HouseSlotCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Reload; notify: Notify }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const { setMsg } = useSaver();
   const [busy, setBusy] = useState(false);
   const initial: SlotDraft[] = orderedSlots(boot.houseSlots).map((s) => ({
@@ -113,7 +116,7 @@ function HouseSlotCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Re
     setBusy(true);
     setMsg(null);
     try {
-      const r = await saveHouseSlotsAction(rows);
+      const r = await saveHouseSlotsAction(entityId, rows);
       if (!r.ok) return setMsg({ ok: false, text: r.error ?? "บันทึกไม่สำเร็จ" });
       await onReload();
       notify("บันทึกเหล้าประจำบ้านแล้ว");
@@ -208,6 +211,8 @@ function HouseSlotCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Re
 }
 
 function GarnishCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Reload; notify: Notify }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const { setMsg } = useSaver();
   const [busy, setBusy] = useState(false);
   const initial: GarnishDraft[] = orderedGarnishes(boot.garnishes).map((g) => garnishDraftOf(g, boot.items));
@@ -221,7 +226,7 @@ function GarnishCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Relo
     setBusy(true);
     setMsg(null);
     try {
-      const r = await saveGarnishesAction(rows);
+      const r = await saveGarnishesAction(entityId, rows);
       if (!r.ok) return setMsg({ ok: false, text: r.error ?? "บันทึกไม่สำเร็จ" });
       await onReload();
       notify("บันทึกชุดตกแต่งแล้ว");
@@ -334,6 +339,8 @@ function GarnishCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Relo
 }
 
 function PinCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Reload; notify: Notify }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const { setMsg } = useSaver();
   const [busy, setBusy] = useState(false);
   const initial = pinnedItems(boot.items).map((i) => i.itemId);
@@ -350,7 +357,7 @@ function PinCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Reload; 
     setBusy(true);
     setMsg(null);
     try {
-      const r = await savePinsAction(order);
+      const r = await savePinsAction(entityId, order);
       if (!r.ok) return setMsg({ ok: false, text: r.error ?? "บันทึกไม่สำเร็จ" });
       await onReload();
       notify("บันทึกวัตถุดิบใช้บ่อยแล้ว");

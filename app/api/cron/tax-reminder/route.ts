@@ -307,96 +307,101 @@ export async function GET(req: NextRequest) {
    *
    * 🚨 **ไม่บอกยอดเงิน** · **ส่งก่อนแล้วค่อยจด** · ไม่มีอะไรค้าง = เงียบ
    */
-  async function barPart(t: Tn) {
-    // กิจการของบาร์ + รอบขาย + บัญชีรับเงิน — อยู่ใน app_settings ต่อ tenant
+  async function barPart(t: Tn, entities: Ent[]) {
+    // ★ D191 (ทาง Y เฟส 4): บาร์ทำตามกิจการ — ค่าตั้ง (รอบขาย · บัญชีรับเงิน) เป็นของแต่ละกิจการ
+    //   เลิกอ่าน bar_entity (ยุบแล้ว) ⇒ ไล่ทุกกิจการ · กิจการที่ไม่มีบิลบาร์เลย = ข้ามเงียบ ๆ
     const { data: cfgRows, error: cfgErr } = await admin
       .from("app_settings")
-      .select("kind, value")
+      .select("kind, value, entity_id")
       .eq("tenant_id", t.id)
-      .in("kind", ["bar_entity", "bar_day_start", "bar_day_end", "bar_revenue_account"]);
+      .in("kind", ["bar_day_start", "bar_day_end", "bar_revenue_account"]);
     // 🚨 อ่านค่าตั้งค่าไม่ได้ ≠ ไม่มีบาร์ — เดาว่าไม่มีแล้วเงียบ = เตือนหายโดยไม่มีใครรู้ (D89)
     if (cfgErr) {
       report.push({ tenant: t.slug, job: "bar", sent: false, keys: [], lines: [`ERROR: อ่านค่าตั้งค่าบาร์ไม่สำเร็จ — ${cfgErr.message}`] });
       return;
     }
-    const cfg = (k: string) => (cfgRows ?? []).find((r) => r.kind === k)?.value as string | undefined;
-    const entityId = (cfg("bar_entity") ?? "").trim();
-    // ★ ยังไม่ได้ตั้งกิจการของบาร์ = ยังไม่ได้เริ่มใช้โมดูลเลย → เงียบ ไม่ใช่ error
-    if (!entityId) return;
+    for (const ent of entities) {
+      const entityId = ent.entity_id;
+      // ค่าตั้งของกิจการนี้เท่านั้น (ค่าตั้งบาร์เป็นต่อกิจการ — CHECK ใน 0120 · ไม่มีค่ากลางแล้ว)
+      const cfg = (k: string) =>
+        (cfgRows ?? []).find((r) => r.kind === k && r.entity_id === entityId)?.value as string | undefined;
 
-    const [closed, posts] = await Promise.all([
-      admin
-        .from("bar_sale")
-        .select("business_date, grand_total")
-        .eq("tenant_id", t.id)
-        .eq("entity_id", entityId)
-        .eq("status", "ปกติ")
-        .not("business_date", "is", null),
-      admin
-        .from("bar_post")
-        .select("post_date")
-        .eq("tenant_id", t.id)
-        .eq("entity_id", entityId)
-        .eq("status", "ปกติ"),
-    ]);
-    if (closed.error || posts.error) {
-      report.push({ tenant: t.slug, job: "bar", sent: false, keys: [], lines: [`ERROR: อ่านยอดบาร์ไม่สำเร็จ — ${closed.error?.message ?? posts.error?.message}`] });
-      return;
-    }
+      const [closed, posts] = await Promise.all([
+        admin
+          .from("bar_sale")
+          .select("business_date, grand_total")
+          .eq("tenant_id", t.id)
+          .eq("entity_id", entityId)
+          .eq("status", "ปกติ")
+          .not("business_date", "is", null),
+        admin
+          .from("bar_post")
+          .select("post_date")
+          .eq("tenant_id", t.id)
+          .eq("entity_id", entityId)
+          .eq("status", "ปกติ"),
+      ]);
+      if (closed.error || posts.error) {
+        report.push({ tenant: t.slug, job: "bar", sent: false, keys: [], lines: [`ERROR: อ่านยอดบาร์ของ ${entityId} ไม่สำเร็จ — ${closed.error?.message ?? posts.error?.message}`] });
+        continue;
+      }
+      // ★ กิจการนี้ไม่มีบิลบาร์ = ไม่ได้ใช้บาร์ → เงียบ ไม่ใช่ error
+      if (!(closed.data ?? []).length) continue;
 
-    // 🚨 "วันขายของตอนนี้" ต้องคิดจากรอบขาย ไม่ใช่วันปฏิทิน
-    //    ตี 1 ของรอบ 18:00–03:00 ยังอยู่ในวันขายของเมื่อวาน — เตือนตอนนั้น = บอกให้ปิดยอดคืนที่ยังขายอยู่
-    const days = unpostedDays(
-      (closed.data ?? []).map((x) => ({
-        businessDate: (x.business_date as string) ?? "",
-        grandTotal: Number(x.grand_total) || 0,
-      })),
-      (posts.data ?? []).map((x) => x.post_date as string),
       // 🚨 "วันขายของตอนนี้" ต้องคิดจาก **รอบขาย** ไม่ใช่วันปฏิทิน
       //    ตี 1 ของรอบ 18:00–03:00 ยังอยู่ในวันขายของเมื่อวาน — เตือนตอนนั้น
       //    = บอกให้ปิดยอดคืนที่ยังขายอยู่ แล้วยอดที่ลงจะขาด
       // ★ พารามิเตอร์ date= ใช้จำลองวันได้เหมือนอีก 2 งาน — ไม่งั้น dry-run ของงานนี้
       //   จะตอบตามเวลาจริงเสมอ ทดสอบอะไรไม่ได้เลย (และคนอ่านผลจะเข้าใจผิดว่าไม่มีอะไรค้าง)
-      dateOverride ??
-        businessDate(new Date(), {
-          start: cfg("bar_day_start") || "00:00",
-          end: cfg("bar_day_end") || "00:00",
-        }),
-    );
+      const days = unpostedDays(
+        (closed.data ?? []).map((x) => ({
+          businessDate: (x.business_date as string) ?? "",
+          grandTotal: Number(x.grand_total) || 0,
+        })),
+        (posts.data ?? []).map((x) => x.post_date as string),
+        dateOverride ??
+          businessDate(new Date(), {
+            start: cfg("bar_day_start") || "00:00",
+            end: cfg("bar_day_end") || "00:00",
+          }),
+      );
 
-    const text = barReminderMessage({
-      days,
-      hasRevenueAccount: Boolean((cfg("bar_revenue_account") ?? "").trim()),
-    });
-    if (!text) return; // ไม่มีอะไรค้าง = เงียบ
-
-    const key = barReminderKey(today);
-    const { data: done } = await admin
-      .from("integration_log")
-      .select("idempotency_key")
-      .eq("tenant_id", t.id)
-      .eq("action", BAR_POST_REMINDER_ACTION)
-      .eq("status", "ok")
-      .eq("idempotency_key", key);
-    if ((done ?? []).length > 0) return; // ส่งไปแล้ววันนี้
-
-    if (dry) {
-      report.push({ tenant: t.slug, job: "bar", sent: false, keys: [key], lines: text.split("\n") });
-      return;
-    }
-
-    // 🪤 ส่งก่อน แล้วค่อยจด — จดก่อนแล้วส่งพลาด = เตือนหายตลอดกาล
-    const sent = await sendLineToTenant(t.id, text);
-    if (sent) {
-      await admin.from("integration_log").insert({
-        tenant_id: t.id,
-        action: BAR_POST_REMINDER_ACTION,
-        idempotency_key: key,
-        status: "ok",
-        message: text,
+      const text = barReminderMessage({
+        days,
+        hasRevenueAccount: Boolean((cfg("bar_revenue_account") ?? "").trim()),
+        // หลายกิจการ = บอกว่าบาร์ของกิจการไหน (ข้อความเข้า LINE กลุ่มเดียวกัน)
+        entityName: entities.length > 1 ? ent.name : null,
       });
+      if (!text) continue; // ไม่มีอะไรค้าง = เงียบ
+
+      const key = barReminderKey(today, entityId);
+      const { data: done } = await admin
+        .from("integration_log")
+        .select("idempotency_key")
+        .eq("tenant_id", t.id)
+        .eq("action", BAR_POST_REMINDER_ACTION)
+        .eq("status", "ok")
+        .eq("idempotency_key", key);
+      if ((done ?? []).length > 0) continue; // ส่งไปแล้ววันนี้
+
+      if (dry) {
+        report.push({ tenant: t.slug, job: "bar", sent: false, keys: [key], lines: text.split("\n") });
+        continue;
+      }
+
+      // 🪤 ส่งก่อน แล้วค่อยจด — จดก่อนแล้วส่งพลาด = เตือนหายตลอดกาล
+      const sent = await sendLineToTenant(t.id, text);
+      if (sent) {
+        await admin.from("integration_log").insert({
+          tenant_id: t.id,
+          action: BAR_POST_REMINDER_ACTION,
+          idempotency_key: key,
+          status: "ok",
+          message: text,
+        });
+      }
+      report.push({ tenant: t.slug, job: "bar", sent, keys: [key], lines: text.split("\n") });
     }
-    report.push({ tenant: t.slug, job: "bar", sent, keys: [key], lines: text.split("\n") });
   }
 
   const { data: tenants, error } = await admin
@@ -433,7 +438,7 @@ export async function GET(req: NextRequest) {
     if (has("production")) await excisePart(tn, entities);
     // ★ เตือนเรื่องลงบัญชีจะมีความหมายก็ต่อเมื่อซื้อโมดูลบัญชีด้วย —
     //   ซื้อแค่บาร์ = ไม่มีที่ให้ลงบัญชี ไม่ต้องเตือน
-    if (has("bar") && has("accounting")) await barPart(tn);
+    if (has("bar") && has("accounting")) await barPart(tn, entities);
   }
 
   return NextResponse.json({ ok: true, date: today, dry, tenants: report });

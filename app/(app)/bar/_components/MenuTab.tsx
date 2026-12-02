@@ -20,6 +20,7 @@ import {
 import { MenuOrderEditor } from "./MenuOrderEditor";
 import { menuRemoveState, menuDeleteConfirm, menuToggleDoneText, menuDeletedText, inactiveToggleLabel } from "@/lib/bar/menuRemove";
 import { Button } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 const MODE_LABEL: Record<string, string> = {
   recipe: "มีสูตร",
@@ -34,6 +35,8 @@ const MODE_LABEL: Record<string, string> = {
  *    จะค้างตลอดกาลแล้วกำไรพองขึ้นเรื่อย ๆ โดยไม่มีใครรู้ (บทเรียน D83/D86)
  */
 export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Promise<void> }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const data = boot;
   const { setMsg } = useSaver();
   const [busy, setBusy] = useState(false);
@@ -57,7 +60,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
     if (!data.canConfig) return; // ไม่มีสิทธิ์ลบ = ไม่ต้องรู้
     setUsageLoading(true);
     try {
-      const r = await getMenuUsageAction();
+      const r = await getMenuUsageAction(entityId);
       // อ่านไม่ได้ ≠ ไม่เคยขาย (D89) → ปล่อยเป็น null ปุ่มลบเทาพร้อมบอกว่าตรวจไม่ได้
       setUsed(r.ok ? new Set(r.data as string[]) : null);
     } catch {
@@ -65,7 +68,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
     } finally {
       setUsageLoading(false);
     }
-  }, [data.canConfig]);
+  }, [data.canConfig, entityId]);
 
   useEffect(() => {
     void loadUsage();
@@ -104,7 +107,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
 
   async function toggleActive(m: BarMenu) {
     const next = m.active === false;
-    await run(() => setMenuActiveAction(m.menuId, next), menuToggleDoneText(m.name, next));
+    await run(() => setMenuActiveAction(entityId, m.menuId, next), menuToggleDoneText(m.name, next));
   }
 
   async function removeMenu(m: BarMenu) {
@@ -113,7 +116,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
     setBusy(true);
     setMsg(null);
     try {
-      const r = await deleteMenuAction(m.menuId);
+      const r = await deleteMenuAction(entityId, m.menuId);
       if (!r.ok) {
         setMsg({ ok: false, text: r.error ?? "ลบเมนูไม่สำเร็จ" });
         return;
@@ -308,7 +311,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
           busy={busy}
           onClose={() => setEdit(null)}
           onSave={async (input) => {
-            if (await run(() => saveMenuAction(input), "บันทึกเมนูแล้ว")) setEdit(null);
+            if (await run(() => saveMenuAction(entityId, input), "บันทึกเมนูแล้ว")) setEdit(null);
           }}
         />
       )}
@@ -333,6 +336,8 @@ function CategoryEditor({
   busy: boolean;
   onRun: (fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) => Promise<boolean>;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const { confirmNode, ask } = useConfirm();
   const [newName, setNewName] = useState("");
   const [order, setOrder] = useState<string[] | null>(null);
@@ -408,7 +413,7 @@ function CategoryEditor({
                     confirmText: "ลบหมวด",
                     danger: true,
                   });
-                  if (ok) await onRun(() => deleteCategoryAction(id), "ลบหมวดแล้ว");
+                  if (ok) await onRun(() => deleteCategoryAction(entityId, id), "ลบหมวดแล้ว");
                 }}
                 className="text-xs text-crit underline disabled:opacity-50"
               >
@@ -424,7 +429,7 @@ function CategoryEditor({
           type="button"
           disabled={busy || !dirty || problem !== ""}
           onClick={async () => {
-            if (await onRun(() => saveCategoriesAction({ order: ids, names }), "บันทึกหมวดแล้ว")) reset();
+            if (await onRun(() => saveCategoriesAction(entityId, { order: ids, names }), "บันทึกหมวดแล้ว")) reset();
           }}
           tone="primary"
         >
@@ -453,7 +458,7 @@ function CategoryEditor({
           type="button"
           disabled={busy || dirty || !newName.trim()}
           onClick={async () => {
-            if (await onRun(() => saveCategoryAction({ name: newName }), "เพิ่มหมวดแล้ว")) setNewName("");
+            if (await onRun(() => saveCategoryAction(entityId, { name: newName }), "เพิ่มหมวดแล้ว")) setNewName("");
           }}
           tone="primary"
         >
@@ -476,7 +481,7 @@ export function MenuModal({
   menuId: string | null;
   busy: boolean;
   onClose: () => void;
-  onSave: (input: Parameters<typeof saveMenuAction>[0]) => void;
+  onSave: (input: Parameters<typeof saveMenuAction>[1]) => void;
   prefill?: { name: string; rows: RecipeDraftRow[] };
   title?: string;
 }) {

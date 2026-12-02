@@ -25,6 +25,7 @@ import { Help, Select } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { getMenuSalesAction, reorderMenusAction } from "../actions";
 import { Button } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 const DAYS = 30;
 
@@ -37,6 +38,8 @@ export function MenuOrderEditor({
   busy: boolean;
   onRun: (fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) => Promise<boolean>;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const [view, setView] = useState<OrderView>(ALL_VIEW);
   const [draft, setDraft] = useState<string[] | null>(null);
   const [sales, setSales] = useState<Record<string, number> | null>(null);
@@ -44,7 +47,7 @@ export function MenuOrderEditor({
 
   useEffect(() => {
     let alive = true;
-    void getMenuSalesAction(DAYS).then((r) => {
+    void getMenuSalesAction(entityId, DAYS).then((r) => {
       if (!alive) return;
       if (r.ok) setSales(r.data ?? {});
       else setSalesErr(r.error ?? "");
@@ -52,7 +55,7 @@ export function MenuOrderEditor({
     return () => {
       alive = false;
     };
-  }, []);
+  }, [entityId]);
 
   const base = useMemo(() => orderableMenus(boot.menus, view), [boot.menus, view]);
   const baseIds = base.map((m) => m.menuId);
@@ -166,7 +169,7 @@ export function MenuOrderEditor({
               type="button"
               disabled={busy || !dirty}
               onClick={async () => {
-                if (await onRun(() => reorderMenusAction(view, ids), "บันทึกลำดับเมนูแล้ว")) setDraft(null);
+                if (await onRun(() => reorderMenusAction(entityId, view, ids), "บันทึกลำดับเมนูแล้ว")) setDraft(null);
               }}
               tone="primary"
             >

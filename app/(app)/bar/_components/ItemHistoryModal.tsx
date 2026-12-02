@@ -8,6 +8,7 @@ import { Empty, Help, LoadError, Modal, ModalCancel, fmt, useRead } from "@/lib/
 import { itemMovesAction, itemReceivesAction } from "../actions";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { SkeletonTable } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type MoveRow = {
   id: number;
@@ -43,15 +44,17 @@ export function ItemHistoryModal({
   canSeeCost: boolean;
   onClose: () => void;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const df = useDateFmt();
   const [view, setView] = useState<HistoryView>(canSeeCost ? "price" : "moves");
   const itemId = item?.itemId ?? "";
   const receives = useRead(
-    () => readOrThrow<ReceiveRecord>(itemReceivesAction(itemId)),
+    () => readOrThrow<ReceiveRecord>(itemReceivesAction(entityId, itemId)),
     [itemId],
     { skip: !canSeeCost || !itemId },
   );
-  const moves = useRead(() => readOrThrow<MoveRow>(itemMovesAction(itemId)), [itemId], { skip: !itemId });
+  const moves = useRead(() => readOrThrow<MoveRow>(itemMovesAction(entityId, itemId)), [itemId], { skip: !itemId });
 
   const unit = item?.unit ?? "";
   const unitWord = unit || "หน่วย";

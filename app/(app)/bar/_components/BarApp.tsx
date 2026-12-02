@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { BarBoot } from "../data";
 import { reloadBarAction } from "../actions";
 import { PosTab } from "./PosTab";
@@ -17,6 +17,12 @@ import { toRole, ROLE_LABEL } from "@/lib/shared/roles";
 import { IconGlass } from "@/lib/shared/icons";
 import { ModuleTabs, PageHeader } from "@/lib/shared/page";
 import { useTabUrl } from "../../_components/useTabUrl";
+import { switchEntityAction } from "../../actions";
+import type { ScreenEntity } from "@/lib/shared/screenEntity";
+import { ScreenEntityBadge, ScreenEntityProvider } from "@/lib/shared/screenEntityContext";
+import { barElsewhereHint } from "@/lib/bar/entityHint";
+import { Button } from "@/lib/shared/page";
+import { showToast } from "@/lib/shared/toast";
 
 /**
  * เปลือกของโมดูลบาร์ (D96)
@@ -25,7 +31,7 @@ import { useTabUrl } from "../../_components/useTabUrl";
  *    บั๊ก D85: 3 ใน 4 App ลืมเรียกตัวกรอง → พนักงานเห็นแท็บตั้งค่าที่ไม่ควรเห็น
  *    (`lib/shared/tabs.test.ts` อ่านซอร์สของทุก App มาตรวจข้อนี้)
  */
-export function BarApp({ boot }: { boot: BarBoot }) {
+export function BarApp({ entity, boot }: { entity: ScreenEntity; boot: BarBoot }) {
   /**
    * 🐛 **เจอตอนเทสในเบราว์เซอร์ 2026-09-12** — เดิมแต่ละแท็บถือ `useState(boot)` ของตัวเอง
    *    และแท็บ **mount ค้างไว้** (ซ่อนด้วย CSS เพื่อให้สลับลื่น) ⇒ แท็บที่ไม่ได้กดปุ่มเอง
@@ -40,9 +46,25 @@ export function BarApp({ boot }: { boot: BarBoot }) {
    *      และยังแก้ไม่ตรงจุด (ปัญหาคือมีสำเนาหลายชุด ไม่ใช่จังหวะโหลด)
    */
   const [data, setData] = useState(boot);
+  // ★ D191: โหลดใหม่ "ของกิจการของจอ" เสมอ (ไม่ใช่กิจการที่เลือกตอนนี้) — แท็บค้างจะไม่ได้ข้อมูลอีกกิจการมาโชว์ใต้ป้ายเก่า
   const reload = useCallback(async () => {
-    setData(await reloadBarAction());
-  }, []);
+    setData(await reloadBarAction(entity.entityId));
+  }, [entity.entityId]);
+
+  // ป้าย "บาร์อยู่กิจการอื่น — สลับไป?" (สเปกส่วนที่ 11) — ปุ่มสลับใช้ทางเดียวกับตัวสลับบนแถบบน
+  const router = useRouter();
+  const [switching, startSwitch] = useTransition();
+  const elsewhere = barElsewhereHint({ id: entity.entityId, name: entity.name }, data.barElsewhere);
+  function switchTo(id: string) {
+    startSwitch(async () => {
+      const r = await switchEntityAction(id);
+      if (!r.ok) {
+        showToast({ ok: false, text: r.error });
+        return;
+      }
+      router.refresh();
+    });
+  }
 
   const role = toRole(boot.role);
   const allowedTabs = tabsFor("bar", role);
@@ -70,26 +92,26 @@ export function BarApp({ boot }: { boot: BarBoot }) {
   const show = (t: string) => (tab === t ? "" : "hidden");
 
   return (
+    // ทาง Y (D191) — ทุกแท็บส่ง boot.entityId (= กิจการของจอ) ไปกับทุก action
+    <ScreenEntityProvider value={entity}>
     <div>
       {/* 🐛 D96 — เดิมเป็นอิโมจิ 🍸 ทั้งที่ D43 เลิกใช้อิโมจิทั้งแอปไปแล้ว
           (อิโมจิเปลี่ยนหน้าตาตาม OS · ปรับสีตาม token ไม่ได้ · ดู "ทำเล่น" ตอนเดโมขาย) */}
       <PageHeader icon={<IconGlass size={24} />} title="บาร์">
+        <ScreenEntityBadge entity={entity} />
         <span className="text-faint">บทบาท <b>{ROLE_LABEL[role]}</b></span>
       </PageHeader>
 
-      {/* ★ ยังไม่ได้ตั้งกิจการ = ทำอะไรไม่ได้เลย · ต้องบอกตรง ๆ ว่าไปกดที่ไหน (D83)
-          🚨 จงใจไม่เดาเป็นกิจการหลัก — เดาผิดแล้วยอดขายทั้งคืนไปลงบัญชีโรงกลั่น */}
-      {!data.entityId && (
-        <div className="mb-4 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
-          ยังไม่ได้ตั้ง <b>กิจการของบาร์</b> — ระบบจะไม่เดาให้ เพราะรายได้บาร์เป็นของอีกกิจการหนึ่ง
-          {data.canConfig ? (
-            <>
-              {" "}
-              ไปตั้งที่แท็บ <b>ตั้งค่าบาร์</b> ก่อน
-            </>
-          ) : (
-            <> ให้เจ้าของกิจการตั้งที่แท็บ ตั้งค่าบาร์ ก่อน</>
-          )}
+      {/* ★ D191 — กิจการนี้ไม่มีบาร์ แต่กิจการอื่นมี (เช่น DB เจ้าของ: บาร์อยู่ EID02) ⇒ บอก + ปุ่มสลับ
+          ไม่บล็อก — กิจการนี้อาจตั้งใจเริ่มบาร์ใหม่ */}
+      {elsewhere && (
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
+          <span className="min-w-0 flex-1">{elsewhere}</span>
+          {data.barElsewhere.map((o) => (
+            <Button key={o.id} size="sm" tone="primary" pending={switching} pendingText="กำลังสลับ…" onClick={() => switchTo(o.id)}>
+              สลับไป {o.id}
+            </Button>
+          ))}
         </div>
       )}
 
@@ -145,5 +167,6 @@ export function BarApp({ boot }: { boot: BarBoot }) {
         </div>
       )}
     </div>
+    </ScreenEntityProvider>
   );
 }

@@ -29,6 +29,7 @@ import { ItemHistoryModal } from "./ItemHistoryModal";
 import { PrepView } from "./PrepTab";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { Button } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 /**
  * สต็อกบาร์ (D96 · D103 · D104)
@@ -45,6 +46,8 @@ import { Button } from "@/lib/shared/page";
  * · การกรอง/ตัดสินทั้งหมดอยู่ที่ lib/bar/stockNav.ts (golden B25) — ที่นี่แค่วาด
  */
 export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Promise<void> }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const data = boot;
   const { setMsg } = useSaver();
   const [busy, setBusy] = useState(false);
@@ -273,7 +276,7 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
             setBusy(true);
             setMsg(null);
             try {
-              const r = await addItemsAction(rows);
+              const r = await addItemsAction(entityId, rows);
               if (r.ok) {
                 await onReload();
                 setMsg({ ok: true, text: `เพิ่มวัตถุดิบแล้ว ${rows.length} รายการ` });
@@ -396,6 +399,8 @@ function ItemsEditor({
   onRun: OnRun;
   onDone: () => void;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const [rows, setRows] = useState<ItemEditDraft[]>(() => editDrafts(boot.items));
   // ★ D127: นับเมนูที่ใช้ผ่านช่องเหล้าประจำบ้านด้วย + บอกทางแก้ให้ถูก (เปลี่ยนขวดของช่อง)
   const used = recipeUseCount(boot.menus, refsOf(boot));
@@ -504,7 +509,7 @@ function ItemsEditor({
           disabled={busy || plan.rows.length === 0 || plan.errors.length > 0}
           onClick={async () => {
             const n = plan.rows.length;
-            if (await onRun(() => updateItemsAction(plan.rows), `บันทึกวัตถุดิบแล้ว ${n} รายการ`)) onDone();
+            if (await onRun(() => updateItemsAction(entityId, plan.rows), `บันทึกวัตถุดิบแล้ว ${n} รายการ`)) onDone();
           }}
           tone="primary"
         >
@@ -569,6 +574,8 @@ function ReceiveCard({
   onRun: OnRun;
   onDirty: (d: boolean) => void;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const [rows, setRows] = useState<K<ReceiveDraft>[]>(() => blanks(3, newReceive));
   const [source, setSource] = useState("");
   const isDirty = rows.some((r) => r.itemId || r.qtyPack !== "" || r.costTotal !== "");
@@ -677,7 +684,7 @@ function ReceiveCard({
         disabled={busy || plan.rows.length === 0 || plan.errors.length > 0}
         onClick={async () => {
           const n = plan.rows.length;
-          if (await onRun(() => receiveBatchAction({ rows: plan.rows, source }), `รับของเข้าแล้ว ${n} รายการ`)) {
+          if (await onRun(() => receiveBatchAction(entityId, { rows: plan.rows, source }), `รับของเข้าแล้ว ${n} รายการ`)) {
             setRows(blanks(3, newReceive));
           }
         }}
@@ -707,6 +714,8 @@ function CountCard({
   onRun: OnRun;
   onDirty: (d: boolean) => void;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const [edits, setEdits] = useState<Record<string, CountDraft>>({});
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<CountFilter>("all");
@@ -827,7 +836,7 @@ function CountCard({
           disabled={busy || plan.rows.length === 0 || plan.errors.length > 0}
           onClick={async () => {
             const n = plan.rows.length;
-            if (await onRun(() => adjustBatchAction(plan.rows), `ปรับยอดแล้ว ${n} รายการ`)) setEdits({});
+            if (await onRun(() => adjustBatchAction(entityId, plan.rows), `ปรับยอดแล้ว ${n} รายการ`)) setEdits({});
           }}
           tone="primary"
         >

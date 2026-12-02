@@ -23,8 +23,9 @@ export const BAR_POST_REMINDER_ACTION = "BAR_POST_REMINDER";
  * ★ ผูกกับ *วันที่ยิง cron* ไม่ใช่จำนวนวันที่ค้าง เพราะยิง cron ซ้ำในวันเดียวกัน
  *   (retry / กดเอง) ต้องไม่ได้ข้อความซ้ำ
  */
-export function barReminderKey(todayISO: string): string {
-  return `bar-post|${todayISO}`;
+export function barReminderKey(todayISO: string, entityId?: string | null): string {
+  // ★ D191: บาร์ทำตามกิจการ — แต่ละกิจการเตือนแยกกัน (กิจการหนึ่งส่งแล้วต้องไม่ทำให้อีกกิจการเงียบ)
+  return entityId ? `bar-post|${todayISO}|${entityId}` : `bar-post|${todayISO}`;
 }
 
 export type BarReminderInput = {

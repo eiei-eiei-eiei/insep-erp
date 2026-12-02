@@ -43,6 +43,7 @@ import { BilledLineRow, EditBillCustomer } from "./BilledLines";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { Button } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 // D116 — เหลือ เงินสด · โอน/QR (ไม่รับบัตร · โอนกับ QR เคยทำงานเหมือนกันทุกอย่าง)
 const METHODS: readonly string[] = PAY_METHODS;
@@ -81,6 +82,8 @@ type Discounts = Record<string, DiscountInput>;
  *    PromptPay ไม่มี callback — **ระบบไม่มีทางรู้ว่าจ่ายแล้วจริง** ห้ามทำท่าว่ารู้
  */
 export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Promise<void> }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const df = useDateFmt();
   const data = boot;
   const { setMsg } = useSaver();
@@ -221,7 +224,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
   useEffect(() => {
     if (!chipOn || !customerId || custMenus[customerId]) return;
     let alive = true;
-    void getCustomerMenusAction(customerId, CUSTOMER_HISTORY_DAYS).then((r) => {
+    void getCustomerMenusAction(entityId, customerId, CUSTOMER_HISTORY_DAYS).then((r) => {
       if (!alive) return;
       setCustMenus((p) => ({
         ...p,
@@ -231,7 +234,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
     return () => {
       alive = false;
     };
-  }, [chipOn, customerId, custMenus]);
+  }, [chipOn, customerId, custMenus, entityId]);
   const custExtra = customerId ? custMenus[customerId] : undefined;
   const chipIds = useMemo(
     () =>
@@ -324,7 +327,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
   async function sendTray() {
     if (!saleNo || tray.length === 0) return;
     // 🚨 ส่ง `tray` (ผ่าน resolveLines แล้ว) ไม่ใช่ `rawTray` — ไม่งั้น % ไม่ถูกแปลงเป็นบาท
-    const r = await run(() => addLinesAction({ saleNo, lines: tray }), "ส่งเข้าบิลแล้ว");
+    const r = await run(() => addLinesAction(entityId, { saleNo, lines: tray }), "ส่งเข้าบิลแล้ว");
     if (r) setTrays((p) => ({ ...p, [saleNo]: [] }));
   }
 
@@ -518,7 +521,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                               danger: true,
                             });
                             if (!ok) return;
-                            const r = await run(() => voidSaleAction(s.saleNo), "ปิดบิลทิ้งแล้ว");
+                            const r = await run(() => voidSaleAction(entityId, s.saleNo), "ปิดบิลทิ้งแล้ว");
                             if (r) {
                               clearTray(s.saleNo);
                               if (saleNo === s.saleNo) setSaleNo(null);
@@ -538,7 +541,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                   customers={data.customers}
                   onAddCustomer={(pick) => setAddCust({ pick })}
                   onOpen={(name, channel, cust) =>
-                    run(() => openSaleAction({ tabName: name, channel, customerId: cust }), "เปิดบิลแล้ว").then(
+                    run(() => openSaleAction(entityId, { tabName: name, channel, customerId: cust }), "เปิดบิลแล้ว").then(
                       (r) => {
                         const no = (r?.data as { sale_no?: string } | undefined)?.sale_no;
                         if (no) setSaleNo(no);
@@ -730,7 +733,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                     onCancel={() => setEditBill(false)}
                     onSave={async (customerId, tabName) => {
                       const r = await run(
-                        () => setSaleCustomerAction({ saleNo: sale.saleNo, customerId, tabName }),
+                        () => setSaleCustomerAction(entityId, { saleNo: sale.saleNo, customerId, tabName }),
                         "แก้บิลแล้ว",
                       );
                       if (r) setEditBill(false);
@@ -757,7 +760,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                       })
                     }
                     onIssue={async () => {
-                      const r = await run(() => issueReceiptAction(justClosed.sale.saleNo), "ออกใบเสร็จแล้ว");
+                      const r = await run(() => issueReceiptAction(entityId, justClosed.sale.saleNo), "ออกใบเสร็จแล้ว");
                       const no = (r?.data as { rcpt_no?: string } | undefined)?.rcpt_no ?? null;
                       if (r) {
                         setJustClosed({ ...justClosed, rcptNo: no });
@@ -790,13 +793,13 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                           onSave={async (p) =>
                             Boolean(
                               await run(
-                                () => editLineAction({ saleNo: sale.saleNo, lineNo: l.lineNo, ...p }),
+                                () => editLineAction(entityId, { saleNo: sale.saleNo, lineNo: l.lineNo, ...p }),
                                 "แก้รายการแล้ว",
                               ),
                             )
                           }
                           onVoid={() =>
-                            run(() => voidLineAction({ saleNo: sale.saleNo, lineNo: l.lineNo }), "ยกเลิกรายการแล้ว")
+                            run(() => voidLineAction(entityId, { saleNo: sale.saleNo, lineNo: l.lineNo }), "ยกเลิกรายการแล้ว")
                           }
                         />
                       ))}
@@ -912,7 +915,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
             if (booth) {
               const r = await run(
                 () =>
-                  quickSaleAction({
+                  quickSaleAction(entityId, {
                     lines: tray,
                     method,
                     channel: boothChannel,
@@ -959,7 +962,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
             if (!sale) return;
             const r = await run(
               () =>
-                closeSaleAction({
+                closeSaleAction(entityId, {
                   saleNo: sale.saleNo,
                   method,
                   discount,
@@ -990,7 +993,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
           busy={busy}
           onClose={() => setAddCust(null)}
           onSave={async (input) => {
-            const r = await run(() => saveCustomerAction(input), "เพิ่มลูกค้าแล้ว");
+            const r = await run(() => saveCustomerAction(entityId, input), "เพิ่มลูกค้าแล้ว");
             if (!r) return; // ★ ล้มเหลว = ฟอร์มยังเปิดอยู่พร้อมข้อความบอกเหตุ ไม่ใช่ปิดเงียบ
             const id = (r.data as { customer_id?: string } | undefined)?.customer_id;
             if (id) addCust.pick(id);
@@ -1006,7 +1009,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
           busy={busy}
           onClose={() => setNewMenu(false)}
           onSave={async (input) => {
-            const r = await run(() => saveMenuAction(input), "บันทึกเมนูแล้ว");
+            const r = await run(() => saveMenuAction(entityId, input), "บันทึกเมนูแล้ว");
             if (r) {
               setNewMenu(false);
               const id = (r.data as { menu_id?: string } | undefined)?.menu_id;
@@ -1539,7 +1542,7 @@ function NewMenuModal({
   customerId: string | null;
   busy: boolean;
   onClose: () => void;
-  onSave: (input: Parameters<typeof saveMenuAction>[0]) => void;
+  onSave: (input: Parameters<typeof saveMenuAction>[1]) => void;
 }) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState<number | "">("");

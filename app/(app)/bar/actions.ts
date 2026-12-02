@@ -23,6 +23,9 @@ import type { ReceiveRecord } from "@/lib/bar/receiveHistory";
 import { can } from "@/lib/shared/roles";
 import { currentRole } from "@/lib/shared/guard";
 import { getBarBootstrap } from "./data";
+import { guardScreenEntity } from "@/lib/shared/screenEntity";
+import { sanitizeEntityId } from "@/lib/shared/entityWorkspace";
+import { readSettings, saveEntitySetting, saveEntitySettingList, settingValue, type BarSettingKind } from "@/lib/shared/entitySettings";
 
 /**
  * Server actions ของโมดูลบาร์ (D96)
@@ -51,21 +54,35 @@ async function rpc(fn: string, args: Record<string, unknown>): Promise<Res> {
   return okOf(data);
 }
 
-/** กิจการที่บาร์ใช้ — อ่านจากค่าตั้งค่าเสมอ 🚨 ห้ามเดาเป็นกิจการหลัก (ตระกูล D79) */
-async function barEntity(): Promise<string | null> {
-  const supabase = await createClient();
-  const { data } = await supabase.from("app_settings").select("value").eq("kind", "bar_entity").maybeSingle();
-  return (data?.value as string) || null;
+/**
+ * กิจการของจอ (ทาง Y เฟส 4 · D191) — ทุก action รับ `entityId` ที่จอแสดงอยู่ (มาจาก page.tsx → boot.entityId)
+ * 🚨 ห้ามให้ server คิดกิจการเอง (เดิมอ่านค่าตั้ง bar_entity — ยุบแล้ว Q9):
+ *    แท็บที่ค้างจอกิจการ A ขณะอีกแท็บสลับเป็น B → ส่ง A มา → DB (bar_guard → entity_guard / RLS) บล็อกพร้อมบอกให้รีเฟรช
+ *    ไม่บันทึกลง B เงียบ ๆ (Q8 · D187)
+ */
+function screenEntity(entityId: string | null | undefined): string | null {
+  return sanitizeEntityId(entityId);
 }
 
-const NO_ENTITY = "ยังไม่ได้ตั้งกิจการของบาร์ — ไปตั้งที่แท็บ ตั้งค่าบาร์ ก่อน";
+const NO_ENTITY = "ไม่รู้ว่าหน้านี้เป็นของกิจการไหน — รีเฟรชหน้านี้ก่อนบันทึก";
 
-export async function openSaleAction(input: {
+/**
+ * ด่านก่อนเขียนตรงเข้าตาราง (ไม่ผ่าน RPC) — กิจการของจอยังเป็นกิจการที่เลือกอยู่ + มีสิทธิ์ `cap`
+ * 🚨 RLS ปัดแถวของกิจการอื่นทิ้งเงียบ ๆ ⇒ update/delete ได้ 0 แถว ไม่มี error → จอขึ้น "บันทึกแล้ว" ทั้งที่ไม่ได้บันทึก
+ */
+async function writer(entityId: string | null | undefined, cap: "bar.write" | "bar.config") {
+  const supabase = await createClient();
+  const entity = screenEntity(entityId);
+  const err = entity ? await guardScreenEntity(supabase, entity, cap) : NO_ENTITY;
+  return { supabase, entity: entity ?? "", err };
+}
+
+export async function openSaleAction(entityId: string, input: {
   tabName?: string | null;
   channel?: string | null;
   customerId?: string | null;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_open_sale", {
     p_entity: entity,
@@ -75,8 +92,8 @@ export async function openSaleAction(input: {
   });
 }
 
-export async function addLinesAction(input: { saleNo: string; lines: CartLine[] }): Promise<Res> {
-  const entity = await barEntity();
+export async function addLinesAction(entityId: string, input: { saleNo: string; lines: CartLine[] }): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   if (!input.lines.length) return { ok: false, error: "ยังไม่ได้เลือกเมนู" };
   return rpc("fn_bar_add_lines", {
@@ -96,12 +113,12 @@ export async function addLinesAction(input: { saleNo: string; lines: CartLine[] 
   });
 }
 
-export async function voidLineAction(input: {
+export async function voidLineAction(entityId: string, input: {
   saleNo: string;
   lineNo: number;
   reason?: string;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_void_line", {
     p_entity: entity,
@@ -116,14 +133,14 @@ export async function voidLineAction(input: {
  * ★ ยอดรายการคิดที่นี่ด้วย `resolveLine` + `lineAmount` ตัวเดียวกับตอนส่งเข้าบิล
  *   จาก qty/ราคา **ที่อยู่ใน DB** (ไม่เชื่อตัวเลขจากหน้าจอ) · SQL แค่ตรวจว่าไม่ขัดกติกา
  */
-export async function editLineAction(input: {
+export async function editLineAction(entityId: string, input: {
   saleNo: string;
   lineNo: number;
   lineDiscount: number;
   lineDiscountPct: number | null;
   isComp: boolean;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
   const cur = await supabase
@@ -156,12 +173,12 @@ export async function editLineAction(input: {
 }
 
 /** เปลี่ยนลูกค้า/ชื่อบิล ของบิลที่ยังเปิดอยู่ (D112 · 0082) — บิลที่ปิดแล้ว SQL ปฏิเสธ */
-export async function setSaleCustomerAction(input: {
+export async function setSaleCustomerAction(entityId: string, input: {
   saleNo: string;
   customerId: string | null;
   tabName: string;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_set_sale_customer", {
     p_entity: entity,
@@ -175,7 +192,7 @@ export async function setSaleCustomerAction(input: {
  * ปิดบิล
  * ★ `business_date` คิดฝั่งนี้ด้วย `lib/bar/businessDate.ts` แล้วส่งไป — SQL ไม่คิดเอง
  */
-export async function closeSaleAction(input: {
+export async function closeSaleAction(entityId: string, input: {
   saleNo: string;
   method: string;
   discount?: number;
@@ -189,7 +206,7 @@ export async function closeSaleAction(input: {
    */
   businessDate?: string | null;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   if (!input.method?.trim()) return { ok: false, error: "เลือกวิธีรับเงินก่อน" };
   let bdate = businessDate(new Date(), input.window ?? null);
@@ -223,12 +240,12 @@ export async function closeSaleAction(input: {
  * D163 — แก้วันขาย/วิธีรับเงินของบิลที่ปิดแล้ว (หัวหน้าบาร์ขึ้นไป · `bar.config`)
  * ★ ด่านจริงอยู่ใน `fn_bar_edit_sale` (0109) · หน้าจอเช็คซ้ำด้วย `editSaleProblem`
  */
-export async function editSaleAction(input: {
+export async function editSaleAction(entityId: string, input: {
   saleNo: string;
   businessDate: string;
   method: string;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_edit_sale", {
     p_entity: entity,
@@ -239,7 +256,7 @@ export async function editSaleAction(input: {
 }
 
 /** ขายเร็วที่บูธ — เปิด+เพิ่ม+ปิด ในทรานแซกชันเดียว */
-export async function quickSaleAction(input: {
+export async function quickSaleAction(entityId: string, input: {
   lines: CartLine[];
   method: string;
   channel?: string | null;
@@ -249,7 +266,7 @@ export async function quickSaleAction(input: {
   roundCash?: boolean;
   window?: SaleWindow | null;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   if (!input.lines.length) return { ok: false, error: "ยังไม่ได้เลือกเมนู" };
   if (!input.method?.trim()) return { ok: false, error: "เลือกวิธีรับเงินก่อน" };
@@ -277,7 +294,7 @@ export async function quickSaleAction(input: {
 }
 
 /** สร้าง/แก้เมนูพร้อมสูตรในทรานแซกชันเดียว — สูตรพัง = เมนูต้องไม่เกิด */
-export async function saveMenuAction(input: {
+export async function saveMenuAction(entityId: string, input: {
   menuId?: string | null;
   name: string;
   price: number;
@@ -290,7 +307,7 @@ export async function saveMenuAction(input: {
   /** บรรทัดอ้างขวดตรง (itemId) · ช่องเหล้าประจำบ้าน (slotId · D127) · ชุดตกแต่ง (garnishId · D131) */
   recipe: BarRecipeLine[];
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   if (!input.name.trim()) return { ok: false, error: "ตั้งชื่อเมนูก่อน" };
   return rpc("fn_bar_save_menu", {
@@ -314,8 +331,8 @@ export async function saveMenuAction(input: {
  * D138 — รหัสเมนูที่เคยขาย/เคยใช้ทำคอนเทนต์ (ใช้บอกล่วงหน้าว่าเมนูไหนลบได้)
  * ★ คืนรหัสไม่ซ้ำจาก SQL (กันลิมิต 1000 แถวของ PostgREST · D82) · ตัวตัดสินจริงอยู่ใน fn_bar_delete_menu
  */
-export async function getMenuUsageAction(): Promise<Res> {
-  const entity = await barEntity();
+export async function getMenuUsageAction(entityId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("bar_menu_used_ids", { p_entity: entity });
@@ -328,10 +345,10 @@ export async function getMenuUsageAction(): Promise<Res> {
  * ★ สิทธิ์ `bar.write` เหมือนแก้เมนู (RLS update ของ 0096) · ไม่ต้องผ่านด่าน "เคยขาย" เพราะไม่มีอะไรหาย
  * 🚨 อ่านแถวที่แก้กลับมาเช็ค — RLS ตอบ 0 แถวเงียบ ๆ ไม่ใช่ error (D85)
  */
-export async function setMenuActiveAction(menuId: string, active: boolean): Promise<Res> {
-  const entity = await barEntity();
-  if (!entity) return { ok: false, error: NO_ENTITY };
-  const supabase = await createClient();
+export async function setMenuActiveAction(entityId: string, menuId: string, active: boolean): Promise<Res> {
+  // ★ D191: เขียนตรงเข้าตาราง ⇒ ด่านกิจการของจอก่อน (RLS ปัดแถวกิจการอื่นเป็น 0 แถวเงียบ ๆ)
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
   const { data, error } = await supabase
     .from("bar_menu")
     .update({ active })
@@ -345,8 +362,8 @@ export async function setMenuActiveAction(menuId: string, active: boolean): Prom
 }
 
 /** D138 — ลบเมนูทิ้ง (เฉพาะที่ไม่เคยขาย · `bar.config`) — ด่านทั้งหมดอยู่ใน fn_bar_delete_menu (0096) */
-export async function deleteMenuAction(menuId: string): Promise<Res> {
-  const entity = await barEntity();
+export async function deleteMenuAction(entityId: string, menuId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_delete_menu", { p_entity: entity, p_menu_id: menuId });
 }
@@ -356,13 +373,13 @@ export async function deleteMenuAction(menuId: string): Promise<Res> {
  * 🚨 ทั้งชุดเป็น transaction เดียว (0080) — แถวไหนล้ม ไม่มีแถวไหนเข้าเลย
  *    `row` = เลขแถวบนจอ ให้ข้อความ error ชี้ถูกแถว (แถวว่างถูกข้ามไปก่อนแล้ว)
  */
-export async function receiveBatchAction(input: {
+export async function receiveBatchAction(entityId: string, input: {
   rows: ReceiveRow[];
   source?: string | null;
   note?: string | null;
   docDate?: string | null;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   if (input.rows.length === 0) return { ok: false, error: "ยังไม่มีรายการให้รับเข้า" };
   return rpc("fn_bar_receive_batch", {
@@ -377,8 +394,8 @@ export async function receiveBatchAction(input: {
 }
 
 /** ปรับยอดตามที่นับได้จริง / ของเสีย / ชิม หลายรายการในครั้งเดียว (D103) — ทุกแถวเขียน `bar_move` */
-export async function adjustBatchAction(rows: AdjustRow[]): Promise<Res> {
-  const entity = await barEntity();
+export async function adjustBatchAction(entityId: string, rows: AdjustRow[]): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   if (rows.length === 0) return { ok: false, error: "ยังไม่มีรายการที่ยอดเปลี่ยน" };
   return rpc("fn_bar_adjust_batch", {
@@ -393,14 +410,14 @@ export async function adjustBatchAction(rows: AdjustRow[]): Promise<Res> {
  * เพิ่มวัตถุดิบหลายรายการในครั้งเดียว (D103) — insert คำสั่งเดียว = เข้าหมดหรือไม่เข้าเลย
  * 🚨 ตรวจชื่อซ้ำกับของใน DB อีกรอบฝั่ง server — หน้าจออาจเปิดค้างไว้ขณะอีกเครื่องเพิ่มชื่อเดียวกัน
  */
-export async function addItemsAction(rows: NewItemRow[]): Promise<Res> {
-  const entity = await barEntity();
-  if (!entity) return { ok: false, error: NO_ENTITY };
+export async function addItemsAction(entityId: string, rows: NewItemRow[]): Promise<Res> {
+  // ★ D191: เขียนตรงเข้าตาราง ⇒ ด่านกิจการของจอก่อน (RLS ปัดแถวกิจการอื่นเป็น 0 แถวเงียบ ๆ)
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
   if (rows.length === 0) return { ok: false, error: "ยังไม่มีรายการให้เพิ่ม" };
   if (rows.some((r) => !r.name.trim() || !r.unit.trim())) {
     return { ok: false, error: "ทุกรายการต้องมีชื่อและหน่วย" };
   }
-  const supabase = await createClient();
   const cur = await supabase.from("bar_item").select("name").eq("entity_id", entity);
   // 🚨 อ่านไม่ได้ ≠ ไม่มีชื่อซ้ำ (D89)
   if (cur.error) return { ok: false, error: mapDbError(cur.error) };
@@ -435,11 +452,11 @@ export async function addItemsAction(rows: NewItemRow[]): Promise<Res> {
  * 🚨 ตรวจล็อกหน่วยซ้ำฝั่ง server — หน้าจออาจเปิดค้างไว้ระหว่างที่อีกเครื่องรับของเข้า
  *    (ยอด 0 ตอนเปิดหน้า ≠ ยอด 0 ตอนกดบันทึก)
  */
-export async function updateItemsAction(rows: ItemEditRow[]): Promise<Res> {
-  const entity = await barEntity();
-  if (!entity) return { ok: false, error: NO_ENTITY };
+export async function updateItemsAction(entityId: string, rows: ItemEditRow[]): Promise<Res> {
+  // ★ D191: เขียนตรงเข้าตาราง ⇒ ด่านกิจการของจอก่อน (RLS ปัดแถวกิจการอื่นเป็น 0 แถวเงียบ ๆ)
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
   if (rows.length === 0) return { ok: false, error: "ยังไม่มีรายการที่เปลี่ยน" };
-  const supabase = await createClient();
   const [cur, rec, recSlot, slotRows, recGarnish, garnishRows] = await Promise.all([
     supabase.from("bar_item").select("item_id, name, unit, qty").eq("entity_id", entity),
     supabase.from("bar_recipe").select("menu_id, item_id").eq("entity_id", entity),
@@ -515,11 +532,11 @@ export async function updateItemsAction(rows: ItemEditRow[]): Promise<Res> {
  * · หมวดใหม่ต่อท้ายด้วย max+1 คิดฝั่ง server — 🪤 ของเดิมรับ "จำนวนหมวด" จากหน้าจอ
  *   เคยลบหมวดไปแล้ว = เลขชนกัน ลำดับบนหน้าขายสลับไปมาเอง (D101)
  */
-export async function saveCategoryAction(input: { name: string }): Promise<Res> {
-  const entity = await barEntity();
-  if (!entity) return { ok: false, error: NO_ENTITY };
+export async function saveCategoryAction(entityId: string, input: { name: string }): Promise<Res> {
+  // ★ D191: เขียนตรงเข้าตาราง ⇒ ด่านกิจการของจอก่อน (RLS ปัดแถวกิจการอื่นเป็น 0 แถวเงียบ ๆ)
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
   if (!input.name.trim()) return { ok: false, error: "ตั้งชื่อหมวดก่อน" };
-  const supabase = await createClient();
   {
     const cur = await supabase.from("bar_category").select("sort").eq("entity_id", entity);
     // 🚨 อ่านไม่ได้ ≠ ไม่มีหมวด (D89) — เดาเป็น 0 = ไปชนหมวดแรก
@@ -544,13 +561,13 @@ export async function saveCategoryAction(input: { name: string }): Promise<Res> 
  * 🚨 ชุดหมวดต้องตรงกับใน DB พอดี ไม่งั้นแปลว่าอีกเครื่องเพิ่ม/ลบหมวดระหว่างนั้น → ไม่เดา ให้รีเฟรช
  * 🪤 ไม่ใช่ transaction (หมวดมีไม่กี่แถว) — ล้มกลางทาง บางส่วนค้าง แต่ไม่มีข้อมูลเสีย กดบันทึกอีกครั้งเขียนให้ครบ
  */
-export async function saveCategoriesAction(input: {
+export async function saveCategoriesAction(entityId: string, input: {
   order: string[];
   names: Record<string, string>;
 }): Promise<Res> {
-  const entity = await barEntity();
-  if (!entity) return { ok: false, error: NO_ENTITY };
-  const supabase = await createClient();
+  // ★ D191: เขียนตรงเข้าตาราง ⇒ ด่านกิจการของจอก่อน (RLS ปัดแถวกิจการอื่นเป็น 0 แถวเงียบ ๆ)
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
   const cur = await supabase.from("bar_category").select("category_id, name, sort").eq("entity_id", entity);
   if (cur.error) return { ok: false, error: mapDbError(cur.error) };
   const rows = cur.data ?? [];
@@ -588,10 +605,10 @@ export async function saveCategoriesAction(input: {
  * 🪤 ไม่ใช่ transaction (แบบเดียวกับเรียงหมวด D101) — ล้มกลางทาง ลำดับค้างครึ่งเดียวแต่ไม่มีข้อมูลเสีย
  *    กดบันทึกอีกครั้งเขียนทั้งชุดใหม่ให้เอง
  */
-export async function reorderMenusAction(view: OrderView, ids: string[]): Promise<Res> {
-  const entity = await barEntity();
-  if (!entity) return { ok: false, error: NO_ENTITY };
-  const supabase = await createClient();
+export async function reorderMenusAction(entityId: string, view: OrderView, ids: string[]): Promise<Res> {
+  // ★ D191: เขียนตรงเข้าตาราง ⇒ ด่านกิจการของจอก่อน (RLS ปัดแถวกิจการอื่นเป็น 0 แถวเงียบ ๆ)
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
   const col = orderColumn(view);
   const cur = await supabase.from("bar_menu").select("menu_id, category_id, sort, sort_all").eq("entity_id", entity);
   // 🚨 อ่านไม่ได้ ≠ ไม่มีเมนู (D89)
@@ -627,10 +644,11 @@ export async function reorderMenusAction(view: OrderView, ids: string[]): Promis
  * ไม่นับบิลที่ยกเลิก / บรรทัดที่ยกเลิก
  */
 export async function getCustomerMenusAction(
+  entityId: string,
   customerId: string,
   days = 90,
 ): Promise<{ ok: boolean; error?: string; data?: { fav: string[]; ordered: string[] } }> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
@@ -667,9 +685,10 @@ export async function getCustomerMenusAction(
 type SaleItemRow = { sale_no: string; menu_id: string | null; qty: number; voided_at: string | null };
 
 export async function getMenuSalesAction(
+  entityId: string,
   days = 30,
 ): Promise<{ ok: boolean; error?: string; data?: Record<string, number> }> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
   const since = new Date(Date.now() - days * 86_400_000).toISOString();
@@ -716,10 +735,10 @@ export async function getMenuSalesAction(
   }
 }
 
-export async function deleteCategoryAction(categoryId: string): Promise<Res> {
-  const entity = await barEntity();
-  if (!entity) return { ok: false, error: NO_ENTITY };
-  const supabase = await createClient();
+export async function deleteCategoryAction(entityId: string, categoryId: string): Promise<Res> {
+  // ★ D191: เขียนตรงเข้าตาราง ⇒ ด่านกิจการของจอก่อน (RLS ปัดแถวกิจการอื่นเป็น 0 แถวเงียบ ๆ)
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
   const { error } = await supabase
     .from("bar_category")
     .delete()
@@ -744,12 +763,12 @@ export async function deleteCategoryAction(categoryId: string): Promise<Res> {
  * ค้นบิลย้อนหลัง — ไม่โหลดมาใน bootstrap เพราะโตไม่จำกัด
  * 🚨 อ่านไม่สำเร็จต้องฟ้อง ไม่ใช่คืนลิสต์ว่าง (D89)
  */
-export async function searchSalesAction(input: {
+export async function searchSalesAction(entityId: string, input: {
   from: string;
   to: string;
   q?: string;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
 
@@ -806,7 +825,7 @@ export async function searchSalesAction(input: {
  *    · ติ๊กแล้วบันทึก `consent_at` · **ถอนแล้วต้องล้าง `consent_at` ด้วย**
  *      (CHECK `bar_customer_consent_pair` ใน 0064 บังคับให้สองค่านี้ตรงกันเสมอ)
  */
-export async function saveCustomerAction(input: {
+export async function saveCustomerAction(entityId: string, input: {
   customerId?: string | null;
   name: string;
   nickname?: string | null;
@@ -818,11 +837,11 @@ export async function saveCustomerAction(input: {
   consentMarketing?: boolean;
   active?: boolean;
 }): Promise<Res> {
-  const entity = await barEntity();
-  if (!entity) return { ok: false, error: NO_ENTITY };
+  // ★ D191: เขียนตรงเข้าตาราง ⇒ ด่านกิจการของจอก่อน (RLS ปัดแถวกิจการอื่นเป็น 0 แถวเงียบ ๆ)
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
   if (!input.name.trim()) return { ok: false, error: "ตั้งชื่อลูกค้าก่อน" };
 
-  const supabase = await createClient();
   const consent = Boolean(input.consentMarketing);
   const row = {
     entity_id: entity,
@@ -872,10 +891,10 @@ export async function saveCustomerAction(input: {
  * 🪤 บิลเก่าอ้าง `customer_id` อยู่ · FK เป็น `on delete set null` (0064)
  *    ⇒ บิลไม่หาย แค่ไม่ผูกกับใครแล้ว ซึ่งถูกต้อง — ยอดขายที่เกิดขึ้นจริงต้องไม่หายไปกับคน
  */
-export async function deleteCustomerAction(customerId: string): Promise<Res> {
-  const entity = await barEntity();
-  if (!entity) return { ok: false, error: NO_ENTITY };
-  const supabase = await createClient();
+export async function deleteCustomerAction(entityId: string, customerId: string): Promise<Res> {
+  // ★ D191: เขียนตรงเข้าตาราง ⇒ ด่านกิจการของจอก่อน (RLS ปัดแถวกิจการอื่นเป็น 0 แถวเงียบ ๆ)
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
   const { error } = await supabase
     .from("bar_customer")
     .delete()
@@ -887,14 +906,14 @@ export async function deleteCustomerAction(customerId: string): Promise<Res> {
 }
 
 /** ปักหมุด/ถอนหมุดเมนูโปรดของลูกค้า */
-export async function toggleFavAction(input: {
+export async function toggleFavAction(entityId: string, input: {
   customerId: string;
   menuId: string;
   on: boolean;
 }): Promise<Res> {
-  const entity = await barEntity();
-  if (!entity) return { ok: false, error: NO_ENTITY };
-  const supabase = await createClient();
+  // ★ D191: เขียนตรงเข้าตาราง ⇒ ด่านกิจการของจอก่อน (RLS ปัดแถวกิจการอื่นเป็น 0 แถวเงียบ ๆ)
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
   if (input.on) {
     const { error } = await supabase
       .from("bar_customer_fav")
@@ -915,8 +934,8 @@ export async function toggleFavAction(input: {
 }
 
 /** การ์ดลูกค้า — เมนูโปรด + ประวัติที่เคยสั่ง (เรียงล่าสุดก่อน) */
-export async function customerCardAction(customerId: string): Promise<Res> {
-  const entity = await barEntity();
+export async function customerCardAction(entityId: string, customerId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
 
@@ -953,8 +972,8 @@ export async function customerCardAction(customerId: string): Promise<Res> {
 }
 
 /** ยอดขายในช่วง — ใช้ทำแดชบอร์ด · อ่านค่าที่ **แช่ไว้ในบิล** เท่านั้น (D75) */
-export async function dashboardAction(input: { from: string; to: string; prev?: { from: string; to: string } }): Promise<Res> {
-  const entity = await barEntity();
+export async function dashboardAction(entityId: string, input: { from: string; to: string; prev?: { from: string; to: string } }): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
 
@@ -1050,16 +1069,20 @@ export async function dashboardAction(input: { from: string; to: string; prev?: 
  * ลงบัญชียอดขายรายวัน — **จุดเชื่อมเดียวกับระบบเดิม**
  * 🚨 บัญชีรับเงินและหมวดรายรับต้องตั้งไว้ก่อน — ไม่เดาให้
  */
-export async function postDayAction(date: string): Promise<Res> {
-  const entity = await barEntity();
+export async function postDayAction(entityId: string, date: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
-  const { data: rows } = await supabase
-    .from("app_settings")
-    .select("kind, value")
-    .in("kind", ["bar_revenue_account", "bar_income_cat"]);
-  const account = rows?.find((r) => r.kind === "bar_revenue_account")?.value as string | undefined;
-  const category = rows?.find((r) => r.kind === "bar_income_cat")?.value as string | undefined;
+  // ★ D191: ค่าตั้งบาร์เป็นของกิจการ — อ่านของกิจการของจอ (ของกิจการอื่น = บัญชีผิดบริษัท)
+  //   🚨 D89: อ่านไม่ได้ ≠ ยังไม่ได้ตั้ง (เดิมทิ้ง error แล้วบอก "ยังไม่ได้ตั้งบัญชี" ผิดเรื่อง)
+  let rows: Awaited<ReturnType<typeof readSettings>>;
+  try {
+    rows = await readSettings(supabase, ["bar_revenue_account", "bar_income_cat"], entity);
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+  const account = settingValue(rows, "bar_revenue_account") || undefined;
+  const category = settingValue(rows, "bar_income_cat") || undefined;
   if (!account) {
     return { ok: false, error: "ยังไม่ได้ตั้งบัญชีที่รายได้บาร์เข้า — ไปตั้งที่แท็บ ตั้งค่าบาร์ ก่อน" };
   }
@@ -1071,8 +1094,8 @@ export async function postDayAction(date: string): Promise<Res> {
   });
 }
 
-export async function unpostDayAction(date: string): Promise<Res> {
-  const entity = await barEntity();
+export async function unpostDayAction(entityId: string, date: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_unpost_day", { p_entity: entity, p_date: date });
 }
@@ -1083,8 +1106,8 @@ export async function unpostDayAction(date: string): Promise<Res> {
  * 🚨 **เฉพาะแถวที่ `consent_marketing = true`** — เป็น *การส่งมอบที่มองเห็นได้ ไม่ใช่ท่อลับ*
  *    ผู้ใช้กดเอง รู้ตัวว่ากำลังส่งอะไรให้ใคร · ไม่มี query ข้ามกิจการที่ไหนในระบบ
  */
-export async function exportConsentedAction(): Promise<Res> {
-  const entity = await barEntity();
+export async function exportConsentedAction(entityId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -1098,8 +1121,8 @@ export async function exportConsentedAction(): Promise<Res> {
 }
 
 /** ประวัติความเคลื่อนไหวสต็อกของวัตถุดิบตัวหนึ่ง */
-export async function itemMovesAction(itemId: string): Promise<Res> {
-  const entity = await barEntity();
+export async function itemMovesAction(entityId: string, itemId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -1118,9 +1141,9 @@ export async function itemMovesAction(itemId: string): Promise<Res> {
  * 🚨 **เฉพาะคนที่เห็นต้นทุน (`bar.config`)** — ตรวจที่นี่ ไม่ใช่ซ่อนปุ่มอย่างเดียว
  *    หลักเดียวกับ `stripCost()` ใน data.ts: พนักงานบาร์ต้องไม่ได้รับตัวเลขราคาตั้งแต่ชั้นข้อมูล
  */
-export async function itemReceivesAction(itemId: string): Promise<Res> {
+export async function itemReceivesAction(entityId: string, itemId: string): Promise<Res> {
   if (!can(await currentRole(), "bar.config")) return { ok: false, error: "ไม่มีสิทธิ์ดูราคาต้นทุน" };
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -1144,31 +1167,33 @@ export async function itemReceivesAction(itemId: string): Promise<Res> {
   return okOf(rows);
 }
 
-export async function issueReceiptAction(saleNo: string): Promise<Res> {
-  const entity = await barEntity();
+export async function issueReceiptAction(entityId: string, saleNo: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_issue_receipt", { p_entity: entity, p_sale_no: saleNo });
 }
 
-export async function voidSaleAction(saleNo: string): Promise<Res> {
-  const entity = await barEntity();
+export async function voidSaleAction(entityId: string, saleNo: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_void_sale", { p_entity: entity, p_sale_no: saleNo });
 }
 
 /** โหลดข้อมูลใหม่ทั้งก้อน — ใช้หลังบันทึกเพื่อให้สต็อก/บิลบนจอตรงกับ DB */
-export async function reloadBarAction() {
-  return getBarBootstrap();
+/** โหลดข้อมูลทั้งหน้าใหม่ — ของกิจการของจอ (ไม่ใช่กิจการที่เลือกตอนนี้ · แท็บค้างจะได้ของว่างแทนของอีกกิจการ) */
+export async function reloadBarAction(entityId: string) {
+  return getBarBootstrap(entityId);
 }
 
 /**
- * บันทึกค่าตั้งค่าของบาร์
- * 🪤 `app_settings` มี CHECK whitelist และ `app_setting_cap()` คุมสิทธิ์รายคีย์อยู่แล้ว
- *    ที่นี่จึงเขียนตรง ๆ ได้ — RLS เป็นตัวปฏิเสธถ้าไม่มี `bar.config`
- * ★ ค่าที่เป็นลิสต์ (`bar_channels`) ลบทั้งชุดแล้วเขียนใหม่ · ค่าเดี่ยวลบแถวเดิมก่อน insert
+ * บันทึกค่าตั้งค่าของบาร์ — **ของกิจการของจอ** (D191 · ค่าตั้งบาร์เป็นต่อกิจการ · 0120)
+ * 🪤 `app_settings` มี CHECK whitelist + CHECK ต่อกิจการ และ `app_setting_cap()` คุมสิทธิ์รายคีย์ (bar_* = bar.config)
+ * 🚨 ด่านกิจการของจอก่อน — แท็บค้างจอกิจการ A แล้วกดบันทึก ต้องไม่ไปลบ/เขียนค่าตั้งของกิจการ B
+ *    (พร้อมเพย์/บัญชีรับเงินของบาร์ผิดกิจการ = เงินเข้าผิดบริษัท)
+ * ★ ค่าที่เป็นลิสต์ (`bar_channels`) ลบทั้งชุดแล้วเขียนใหม่ · ค่าเดี่ยวลบแถวเดิมก่อน insert (ว่าง = ลบอย่างเดียว)
+ * ★ เลิกช่อง "กิจการของบาร์" (bar_entity) — ยุบแล้ว (Q9) บาร์ = กิจการที่เลือกบนแถบบน
  */
-export async function saveBarSettingsAction(input: {
-  entityId?: string;
+export async function saveBarSettingsAction(entityId: string, input: {
   promptPayType?: string;
   promptPayId?: string;
   channels?: string[];
@@ -1183,10 +1208,10 @@ export async function saveBarSettingsAction(input: {
   /** ผังหน้าตาบิล — เก็บเป็น JSON ก้อนเดียว (ดูเหตุผลใน migration 0070) */
   layout?: unknown;
 }): Promise<Res> {
-  const supabase = await createClient();
+  const { supabase, entity, err } = await writer(entityId, "bar.config");
+  if (err) return { ok: false, error: err };
 
-  const singles: [string, string | undefined][] = [
-    ["bar_entity", input.entityId],
+  const singles: [BarSettingKind, string | undefined][] = [
     ["bar_promptpay_type", input.promptPayType],
     ["bar_promptpay_id", input.promptPayId],
     ["bar_day_start", input.dayStart],
@@ -1202,24 +1227,13 @@ export async function saveBarSettingsAction(input: {
 
   for (const [kind, value] of singles) {
     if (value === undefined) continue;
-    const del = await supabase.from("app_settings").delete().eq("kind", kind);
-    if (del.error) return { ok: false, error: mapDbError(del.error) };
-    if (value !== "") {
-      const ins = await supabase.from("app_settings").insert({ kind, value });
-      if (ins.error) return { ok: false, error: mapDbError(ins.error) };
-    }
+    const e = await saveEntitySetting(supabase, entity, kind, value);
+    if (e) return { ok: false, error: e };
   }
 
   if (input.channels) {
-    const del = await supabase.from("app_settings").delete().eq("kind", "bar_channels");
-    if (del.error) return { ok: false, error: mapDbError(del.error) };
-    const list = input.channels.map((c) => c.trim()).filter(Boolean);
-    if (list.length) {
-      const ins = await supabase
-        .from("app_settings")
-        .insert(list.map((value) => ({ kind: "bar_channels", value })));
-      if (ins.error) return { ok: false, error: mapDbError(ins.error) };
-    }
+    const e = await saveEntitySettingList(supabase, entity, "bar_channels", input.channels);
+    if (e) return { ok: false, error: e };
   }
 
   revalidatePath("/bar");
@@ -1231,8 +1245,8 @@ export async function saveBarSettingsAction(input: {
 //   หน้าจอตรวจด้วยฟังก์ชันใน lib/bar ก่อนกด (golden B23/B24) — ที่นี่แค่ส่งต่อ
 
 /** บันทึกช่องเหล้าประจำบ้านทั้งชุด (ลำดับ = ลำดับในลิสต์) */
-export async function saveHouseSlotsAction(rows: SlotDraft[]): Promise<Res> {
-  const entity = await barEntity();
+export async function saveHouseSlotsAction(entityId: string, rows: SlotDraft[]): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_save_house_slots", {
     p_entity: entity,
@@ -1241,8 +1255,8 @@ export async function saveHouseSlotsAction(rows: SlotDraft[]): Promise<Res> {
 }
 
 /** บันทึกชุดตกแต่งทั้งชุด (ลำดับ = ลำดับในลิสต์) */
-export async function saveGarnishesAction(rows: GarnishDraft[]): Promise<Res> {
-  const entity = await barEntity();
+export async function saveGarnishesAction(entityId: string, rows: GarnishDraft[]): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_save_garnishes", {
     p_entity: entity,
@@ -1252,8 +1266,8 @@ export async function saveGarnishesAction(rows: GarnishDraft[]): Promise<Res> {
 }
 
 /** วัตถุดิบใช้บ่อย — ลำดับ item_id ทั้งชุด · ตัวที่ไม่อยู่ในลำดับ = ถอดหมุด */
-export async function savePinsAction(itemIds: string[]): Promise<Res> {
-  const entity = await barEntity();
+export async function savePinsAction(entityId: string, itemIds: string[]): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_save_pins", { p_entity: entity, p_items: itemIds });
 }
@@ -1263,8 +1277,8 @@ export async function savePinsAction(itemIds: string[]): Promise<Res> {
 // 🚨 ตัวเลขทุนส่งให้เฉพาะคนที่มี bar.config — พนักงานบาร์ได้ 0 ตั้งแต่ชั้นนี้ (ไม่ใช่ซ่อนด้วย CSS · D96)
 
 /** ข้อมูลห้องทดลองทั้งหมดของกิจการบาร์ (หมวด · การ์ดสูตร · รายการพร้อมบรรทัด) */
-export async function labDataAction(): Promise<Res> {
-  const entity = await barEntity();
+export async function labDataAction(entityId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
   const canSeeCost = can(await currentRole(), "bar.config");
@@ -1359,7 +1373,7 @@ export async function labDataAction(): Promise<Res> {
 const recipeArg = (recipe: BarRecipeLine[]) => recipeRpcLines(recipe);
 
 /** ลองชง 1 รอบ — recipeId ว่าง = สูตรใหม่ */
-export async function labRoundAction(input: {
+export async function labRoundAction(entityId: string, input: {
   recipeId: string | null;
   name: string;
   glasses: number;
@@ -1368,7 +1382,7 @@ export async function labRoundAction(input: {
   /** รอบขายของร้าน — วันขายคิดฝั่ง TS (golden B6) แบบเดียวกับตอนปิดบิล */
   window?: SaleWindow | null;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_lab_round", {
     p_entity: entity,
@@ -1382,7 +1396,7 @@ export async function labRoundAction(input: {
 }
 
 /** ใช้เมนูที่มี / สูตรทดลอง / วัตถุดิบเดี่ยว (คอนเทนต์ และหมวดอื่น ๆ) */
-export async function labUseAction(input: {
+export async function labUseAction(entityId: string, input: {
   categoryId: string;
   eventName?: string | null;
   note?: string | null;
@@ -1391,7 +1405,7 @@ export async function labUseAction(input: {
   items: { itemId: string; qty: number }[];
   window?: SaleWindow | null;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_lab_use", {
     p_entity: entity,
@@ -1405,22 +1419,22 @@ export async function labUseAction(input: {
   });
 }
 
-export async function labDeleteUseAction(useId: string): Promise<Res> {
-  const entity = await barEntity();
+export async function labDeleteUseAction(entityId: string, useId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_lab_delete_use", { p_entity: entity, p_use_id: useId });
 }
 
-export async function labUpdateUseAction(input: { useId: string; note: string; eventName?: string | null }): Promise<Res> {
-  const entity = await barEntity();
+export async function labUpdateUseAction(entityId: string, input: { useId: string; note: string; eventName?: string | null }): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_lab_update_use", {
     p_entity: entity, p_use_id: input.useId, p_note: input.note, p_event: input.eventName ?? null,
   });
 }
 
-export async function labUpdateRecipeAction(input: { recipeId: string; name: string; status: string }): Promise<Res> {
-  const entity = await barEntity();
+export async function labUpdateRecipeAction(entityId: string, input: { recipeId: string; name: string; status: string }): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_lab_update_recipe", {
     p_entity: entity, p_recipe_id: input.recipeId, p_name: input.name, p_status: input.status,
@@ -1428,8 +1442,8 @@ export async function labUpdateRecipeAction(input: { recipeId: string; name: str
 }
 
 /** ส่งขึ้นเมนูขาย — ข้อมูลชุดเดียวกับ saveMenuAction แล้วผูกการ์ดสูตร (transaction เดียวใน SQL) */
-export async function labPromoteAction(recipeId: string, input: Parameters<typeof saveMenuAction>[0]): Promise<Res> {
-  const entity = await barEntity();
+export async function labPromoteAction(entityId: string, recipeId: string, input: Parameters<typeof saveMenuAction>[1]): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   if (!input.name.trim()) return { ok: false, error: "ตั้งชื่อเมนูก่อน" };
   return rpc("fn_bar_lab_promote", {
@@ -1450,14 +1464,14 @@ export async function labPromoteAction(recipeId: string, input: Parameters<typeo
   });
 }
 
-export async function labAddCategoryAction(name: string): Promise<Res> {
-  const entity = await barEntity();
+export async function labAddCategoryAction(entityId: string, name: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_lab_add_category", { p_entity: entity, p_name: name });
 }
 
-export async function labSaveCategoriesAction(rows: { categoryId: string; name: string }[]): Promise<Res> {
-  const entity = await barEntity();
+export async function labSaveCategoriesAction(entityId: string, rows: { categoryId: string; name: string }[]): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_lab_save_categories", {
     p_entity: entity,
@@ -1469,8 +1483,8 @@ export async function labSaveCategoriesAction(rows: { categoryId: string; name: 
 // ★ เขียนผ่าน RPC definer ใน 0092 (ไม่มี policy เขียน) · ทุนส่งให้เฉพาะ bar.config (D96)
 
 /** ของทำเองทั้งหมด (สูตรมาตรฐาน) + ล็อตพร้อมบรรทัด + ธง "ล็อตนี้เป็นการเคลื่อนไหวล่าสุด" (ไว้ยกเลิก) */
-export async function prepDataAction(): Promise<Res> {
-  const entity = await barEntity();
+export async function prepDataAction(entityId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
   const canSeeCost = can(await currentRole(), "bar.config");
@@ -1542,7 +1556,7 @@ export async function prepDataAction(): Promise<Res> {
 }
 
 /** ตั้ง/แก้ของทำเอง — itemId ว่าง = สร้างวัตถุดิบใหม่ */
-export async function prepSaveAction(input: {
+export async function prepSaveAction(entityId: string, input: {
   itemId: string | null;
   name: string;
   unit: string;
@@ -1550,7 +1564,7 @@ export async function prepSaveAction(input: {
   inputs: { itemId: string; qty: number }[];
   note?: string | null;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_prep_save", {
     p_entity: entity,
@@ -1563,14 +1577,14 @@ export async function prepSaveAction(input: {
   });
 }
 
-export async function prepDeleteAction(itemId: string): Promise<Res> {
-  const entity = await barEntity();
+export async function prepDeleteAction(entityId: string, itemId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_prep_delete", { p_entity: entity, p_item_id: itemId });
 }
 
 /** ทำล็อต — yieldQty มีค่า = ทำเสร็จแล้วเข้าสต็อกเลย · null = เริ่มแช่ */
-export async function prepStartAction(input: {
+export async function prepStartAction(entityId: string, input: {
   itemId: string;
   multiplier: number;
   inputs: { itemId: string; qty: number }[];
@@ -1578,7 +1592,7 @@ export async function prepStartAction(input: {
   note?: string | null;
   window?: SaleWindow | null;
 }): Promise<Res> {
-  const entity = await barEntity();
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_prep_start", {
     p_entity: entity,
@@ -1591,8 +1605,8 @@ export async function prepStartAction(input: {
   });
 }
 
-export async function prepFinishAction(input: { batchId: string; yieldQty: number; window?: SaleWindow | null }): Promise<Res> {
-  const entity = await barEntity();
+export async function prepFinishAction(entityId: string, input: { batchId: string; yieldQty: number; window?: SaleWindow | null }): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_prep_finish", {
     p_entity: entity,
@@ -1602,8 +1616,8 @@ export async function prepFinishAction(input: { batchId: string; yieldQty: numbe
   });
 }
 
-export async function prepCancelAction(batchId: string): Promise<Res> {
-  const entity = await barEntity();
+export async function prepCancelAction(entityId: string, batchId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   return rpc("fn_bar_prep_cancel", { p_entity: entity, p_batch_id: batchId });
 }

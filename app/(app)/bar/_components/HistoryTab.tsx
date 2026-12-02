@@ -13,6 +13,7 @@ import { EditSaleModal } from "./EditSaleModal";
 import { useReloadWhenShown } from "./useReloadWhenShown";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type SaleRow = {
   sale_no: string;
@@ -66,6 +67,8 @@ export function HistoryTab({
   /** แท็บนี้กำลังแสดงอยู่ไหม — ใช้ตัดสินจังหวะค้นใหม่ (D163) */
   active?: boolean;
 }) {
+  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
+  const { entityId } = useScreenEntity();
   const df = useDateFmt();
   const { setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -85,7 +88,7 @@ export function HistoryTab({
     setBusy(true);
     setMsg(null);
     try {
-      const r = await searchSalesAction({ from, to, q });
+      const r = await searchSalesAction(entityId, { from, to, q });
       if (!r.ok) {
         setMsg({ ok: false, text: r.error ?? "ค้นไม่สำเร็จ" });
         return;
@@ -189,7 +192,7 @@ export function HistoryTab({
           onClose={() => setEditing(null)}
           onSave={async (v) => {
             const r = await run(
-              () => editSaleAction({ saleNo: editing.sale_no, businessDate: v.businessDate, method: v.method }),
+              () => editSaleAction(entityId, { saleNo: editing.sale_no, businessDate: v.businessDate, method: v.method }),
               "แก้บิลแล้ว",
             );
             if (r) setEditing(null);
@@ -318,7 +321,7 @@ export function HistoryTab({
                                         cancelText: "กลับ",
                                         danger: true,
                                       });
-                                      if (ok) void run(() => voidLineAction({ saleNo: s.sale_no, lineNo: l.line_no }), "ยกเลิกรายการแล้ว");
+                                      if (ok) void run(() => voidLineAction(entityId, { saleNo: s.sale_no, lineNo: l.line_no }), "ยกเลิกรายการแล้ว");
                                     }}
                                     className="text-xs text-crit underline disabled:opacity-40"
                                   >
@@ -350,7 +353,7 @@ export function HistoryTab({
                                   type="button"
                                   disabled={busy || !boot.canWrite}
                                   onClick={async () => {
-                                    const r = await run(() => issueReceiptAction(s.sale_no), "ออกใบเสร็จแล้ว");
+                                    const r = await run(() => issueReceiptAction(entityId, s.sale_no), "ออกใบเสร็จแล้ว");
                                     if (r) await reprint({ ...s, rcpt_no: (r.data as { rcpt_no?: string })?.rcpt_no ?? null }, true);
                                   }}
                                   className="rounded-lg bg-card px-3 py-1.5 text-sm text-ink disabled:opacity-50"
@@ -382,7 +385,7 @@ export function HistoryTab({
                                       cancelText: "กลับ",
                                       danger: true,
                                     });
-                                    if (ok) void run(() => voidSaleAction(s.sale_no), "ยกเลิกบิลแล้ว");
+                                    if (ok) void run(() => voidSaleAction(entityId, s.sale_no), "ยกเลิกบิลแล้ว");
                                   }}
                                   className="rounded-lg bg-card px-3 py-1.5 text-sm text-crit disabled:opacity-40"
                                 >

@@ -4,18 +4,40 @@
  * `app_settings.entity_id` : null = ค่ากลางทั้ง tenant · มีค่า = ของกิจการนั้น
  * ตัวอ่านมีที่เดียวคือ SQL `settings_for(kinds, entity)` — ของกิจการ → ไม่มี ⇒ ค่ากลาง (สเปกส่วนที่ 6)
  *
- * 🚨 ฝาแฝด SQL: `ENTITY_SETTING_KINDS` ↔ CHECK `app_settings_entity_scope_check` ใน 0118
- *    (entitySettings.test.ts อ่าน SQL มาเทียบ) — kind ในลิสต์นี้ **ต้องมี** entity_id · นอกลิสต์ **ห้ามมี**
+ * 🚨 ฝาแฝด SQL: `ENTITY_SETTING_KINDS` ↔ CHECK `app_settings_entity_scope_check` (นิยามล่าสุด · 0120)
+ *    (lib/sales + lib/bar entityWorkspaceSql.test.ts อ่าน SQL มาเทียบ) — kind ในลิสต์นี้ **ต้องมี** entity_id · นอกลิสต์ **ห้ามมี**
  *    ⇒ ลืมส่งกิจการ = DB ล้มดัง ไม่ตกเป็นค่ากลางเงียบ ๆ (= บัญชีรับเงินของกิจการหนึ่งไปโผล่อีกกิจการ)
- * 🔁 เฟส 4-6 (บาร์ · เงินเดือน · LINE) เติม kind ของตัวเองที่นี่ + migration ใหม่ที่แก้ CHECK
+ * 🔁 เฟส 5-6 (เงินเดือน · LINE) เติม kind ของตัวเองที่นี่ + migration ใหม่ที่แก้ CHECK
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mapDbError } from "./dbError";
+
+/**
+ * D191 (0120) — ค่าตั้งบาร์ทั้งชุดเป็นของกิจการ (🚨 พร้อมเพย์/บัญชีรับเงินผิดกิจการ = เงินเข้าผิดบริษัท)
+ * ★ `bar_entity` ไม่อยู่ในลิสต์ — ยุบแล้ว (Q9) แถวเก่าเป็นค่ากลางที่ไม่มีใครอ่าน
+ * (แยกเป็นลิสต์ของตัวเองให้หน้าบาร์อ่าน/เขียนทั้งชุด)
+ */
+export const BAR_SETTING_KINDS = [
+  "bar_revenue_account",
+  "bar_cash_account",
+  "bar_income_cat",
+  "bar_promptpay_type",
+  "bar_promptpay_id",
+  "bar_channels",
+  "bar_day_start",
+  "bar_day_end",
+  "bar_round_cash",
+  "bar_block_negative",
+  "bar_receipt_footer",
+  "bar_receipt_layout",
+] as const;
+export type BarSettingKind = (typeof BAR_SETTING_KINDS)[number];
 
 export const ENTITY_SETTING_KINDS = [
   "sales_revenue_account",
   "sales_cash_account",
   "pos_walkin_contact",
+  ...BAR_SETTING_KINDS,
 ] as const;
 export type EntitySettingKind = (typeof ENTITY_SETTING_KINDS)[number];
 
@@ -60,5 +82,27 @@ export async function saveEntitySetting(
   const v = value.trim();
   if (!v) return null;
   const { error } = await db.from("app_settings").insert({ kind, value: v, entity_id: entityId });
+  return error ? mapDbError(error) : null;
+}
+
+/**
+ * เขียนค่าตั้งต่อกิจการแบบหลายแถว (ลิสต์ เช่น `bar_channels`) — ลบของกิจการนั้นทั้ง kind แล้ว insert ใหม่ตามลำดับ
+ * ★ ค่าว่าง/ช่องว่างถูกตัดทิ้ง · ลิสต์ว่าง = ลบอย่างเดียว · ไม่แตะกิจการอื่น/ค่ากลาง
+ * 🪤 ผู้เรียกต้อง guardScreenEntity ก่อน (เหตุผลเดียวกับ saveEntitySetting)
+ */
+export async function saveEntitySettingList(
+  db: SupabaseClient,
+  entityId: string,
+  kind: EntitySettingKind,
+  values: readonly string[],
+): Promise<string | null> {
+  const del = await db.from("app_settings").delete().eq("kind", kind).eq("entity_id", entityId);
+  if (del.error) return mapDbError(del.error);
+  const rows = values
+    .map((v) => v.trim())
+    .filter(Boolean)
+    .map((value, i) => ({ kind, value, entity_id: entityId, sort: i }));
+  if (!rows.length) return null;
+  const { error } = await db.from("app_settings").insert(rows);
   return error ? mapDbError(error) : null;
 }

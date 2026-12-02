@@ -21,7 +21,7 @@ export function CustomerModal({
   customerId: string | null;
   busy: boolean;
   onClose: () => void;
-  onSave: (input: Parameters<typeof saveCustomerAction>[0]) => void;
+  onSave: (input: Parameters<typeof saveCustomerAction>[1]) => void;
   /** ★ ไม่ส่งมา = ไม่มีปุ่มลบ (หน้าขายเพิ่มลูกค้าใหม่อย่างเดียว) */
   onDelete?: (id: string) => void;
 }) {

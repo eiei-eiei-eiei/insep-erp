@@ -14,6 +14,7 @@ import { QuickPickSettings } from "./QuickPickSettings";
 import { LabCategoriesCard } from "./LabTab";
 import type { ReceiptLayout } from "@/lib/bar/layout";
 import { Button } from "@/lib/shared/page";
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 /** ชวนเลือก — ★ พิมพ์เองได้เสมอ ผังบัญชีของแต่ละเจ้าไม่เหมือนกัน (บทเรียน D80-B2) */
 const INCOME_CATS = ["รายได้บาร์", "รายได้จากการขาย", "ขายสินค้า"];
@@ -36,7 +37,8 @@ export function BarSettingsTab({ boot, onReload }: { boot: BarBoot; onReload: ()
   const [busy, setBusy] = useState(false);
 
   const s = data.settings;
-  const [entityId, setEntityId] = useState(s.entityId);
+  // ทาง Y (D191) — ค่าตั้งบาร์เป็นของ "กิจการของจอ" (= กิจการที่เลือกบนแถบบน) · เลิกดร็อปดาวน์กิจการของบาร์ (Q9)
+  const { entityId, name: entityName } = useScreenEntity();
   const [ppType, setPpType] = useState(s.promptPayType as string);
   const [ppId, setPpId] = useState(s.promptPayId);
   const [channels, setChannels] = useState(s.channels.join("\n"));
@@ -55,9 +57,9 @@ export function BarSettingsTab({ boot, onReload }: { boot: BarBoot; onReload: ()
   //   ค่าอ้างอิง = boot ที่ onReload() โหลดใหม่หลังบันทึก ⇒ บันทึกแล้วเตือนหายเอง
   useUnsaved(
     formDiffers(
-      { entityId, ppType, ppId, channels, dayStart, dayEnd, roundCash, blockNegative, footer, revenueAccount, cashAccount, incomeCat, layout: JSON.stringify(layout) },
+      { ppType, ppId, channels, dayStart, dayEnd, roundCash, blockNegative, footer, revenueAccount, cashAccount, incomeCat, layout: JSON.stringify(layout) },
       {
-        entityId: s.entityId, ppType: s.promptPayType as string, ppId: s.promptPayId, channels: s.channels.join("\n"),
+        ppType: s.promptPayType as string, ppId: s.promptPayId, channels: s.channels.join("\n"),
         dayStart: s.window.start, dayEnd: s.window.end, roundCash: s.roundCash, blockNegative: s.blockNegative,
         footer: s.footer, revenueAccount: s.revenueAccount, cashAccount: s.cashAccount, incomeCat: s.incomeCat,
         layout: JSON.stringify(data.layout),
@@ -73,8 +75,7 @@ export function BarSettingsTab({ boot, onReload }: { boot: BarBoot; onReload: ()
     setBusy(true);
     setMsg(null);
     try {
-      const r = await saveBarSettingsAction({
-        entityId,
+      const r = await saveBarSettingsAction(entityId, {
         promptPayType: ppType,
         promptPayId: ppId,
         channels: channels.split("\n"),
@@ -115,19 +116,14 @@ export function BarSettingsTab({ boot, onReload }: { boot: BarBoot; onReload: ()
   const generalBody = (
     <div className="space-y-4">
       <SettingsCard title="กิจการของบาร์">
-        <Field label="รายได้บาร์เข้ากิจการไหน">
-          <Select value={entityId} onChange={(e) => setEntityId(e.target.value)}>
-            <option value="">— ยังไม่ได้ตั้ง —</option>
-            {data.entityOptions.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.id} · {e.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        {/* ★ D191 (ทาง Y Q9): เลิกช่องเลือก "รายได้บาร์เข้ากิจการไหน" — บาร์ = กิจการที่เลือกบนแถบบน
+            ค่าตั้งทุกช่องในหน้านี้ (พร้อมเพย์ · บัญชีรับเงิน · รอบขาย · ผังบิล) เป็นของกิจการนี้เท่านั้น */}
+        <p className="text-sm text-ink">
+          บาร์ของกิจการ <b>{entityId}</b> · {entityName}
+        </p>
         <p className="mt-1 text-xs text-faint">
-          🚨 ระบบ<b>ไม่เดาให้</b> — บาร์มักเป็นรายได้ของอีกกิจการหนึ่ง (คนละกิจการกับโรงกลั่น)
-          ตั้งผิดแล้วยอดขายทั้งคืนไปลงบัญชีผิดกิจการ
+          บาร์ทำตามกิจการที่เลือกบน<b>แถบบน</b> — จะตั้งบาร์ของกิจการอื่น ให้สลับกิจการที่แถบบนก่อน ·
+          🚨 ค่าตั้งในหน้านี้ (พร้อมเพย์ · บัญชีรับเงิน) เป็นของกิจการนี้เท่านั้น แต่ละกิจการตั้งแยกกัน
         </p>
         {data.seller && (
           <p className="mt-2 text-xs text-muted">
@@ -287,7 +283,7 @@ export function BarSettingsTab({ boot, onReload }: { boot: BarBoot; onReload: ()
 
   // ── หัวข้อ 4: เมนูและสต็อก (บันทึกแยกทีละการ์ด) ────────────────────────────
   // D127 — เหล้าประจำบ้าน · ชุดตกแต่ง · ใช้บ่อย · ต้องตั้งกิจการก่อน (ของผูกกิจการ)
-  const quickBody = s.entityId ? (
+  const quickBody = entityId ? (
     <div className="space-y-4">
       <QuickPickSettings boot={data} onReload={onReload} />
       {/* D129 — หมวดการใช้ของห้องทดลอง */}
@@ -295,7 +291,7 @@ export function BarSettingsTab({ boot, onReload }: { boot: BarBoot; onReload: ()
     </div>
   ) : (
     <p className="text-xs text-faint">
-      ตั้ง <b>กิจการของบาร์</b> แล้วกดบันทึกก่อน ถึงจะตั้งเหล้าประจำบ้าน/ชุดตกแต่ง/วัตถุดิบใช้บ่อยได้
+      ไม่รู้ว่าหน้านี้เป็นของกิจการไหน — รีเฟรชหน้านี้ก่อน
     </p>
   );
 
