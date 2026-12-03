@@ -10,6 +10,14 @@ describe("mapDbError — ฝั่งเขียน (ของเดิม ต�
     expect(mapDbError({ code: "42501" })).toContain("สิทธิ์ไม่พอ");
   });
 
+  it("D195: 23503 แยก 'เพิ่มแถวที่ชี้ของที่ไม่มี' ออกจาก 'ลบของที่ยังถูกอ้าง' ด้วยข้อความของ Postgres", () => {
+    const ins = mapDbError({ code: "23503", message: 'insert or update on table "sale_menu" violates foreign key constraint "sale_menu_product_fk"' });
+    expect(ins).toContain("บันทึกไม่ได้");
+    expect(ins).not.toContain("ลบไม่ได้");
+    const del = mapDbError({ code: "23503", message: 'update or delete on table "products" violates foreign key constraint "x" on table "sale_menu"' });
+    expect(del).toContain("ลบไม่ได้");
+  });
+
   it("P0001 (RAISE จาก RPC) คืนข้อความเดิม — เป็นไทยอยู่แล้ว", () => {
     expect(mapDbError({ code: "P0001", message: "งวดนี้บันทึกการจ่ายไปแล้ว" })).toBe("งวดนี้บันทึกการจ่ายไปแล้ว");
   });

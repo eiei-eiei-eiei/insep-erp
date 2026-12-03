@@ -78,6 +78,31 @@ export function entityColorIndex(entities: readonly EntityOption[], entityId: st
 }
 
 /**
+ * D195 — สลับกิจการในแท็บหนึ่ง แท็บอื่นของเบราว์เซอร์เดียวกันรู้ทันที (BroadcastChannel ชื่อนี้)
+ *
+ * ทำไม: ทั้งเบราว์เซอร์กิจการเดียว (Q8 · cookie) ⇒ สลับในแท็บ 2 แล้วแท็บ 1 ยังขึ้นป้ายกิจการเก่า
+ *   · บันทึกโดนด่าน entity_guard ครบแล้ว แต่ "อ่าน" ใช้คุกกี้ใหม่ ⇒ กดแท็บย่อยครั้งแรกได้ข้อมูลกิจการใหม่ใต้ป้ายเก่า
+ *   · ผู้ใช้เลือก (2026-12-03): ขึ้นแถบให้รีเฟรช (ไม่สลับให้เองเงียบ ๆ — อาจมีฟอร์มกรอกค้าง)
+ */
+export const ENTITY_CHANNEL = "insep-entity";
+
+/**
+ * ข้อความแถบ "สลับกิจการในอีกแท็บแล้ว" · null = ไม่ต้องขึ้น (ยังเป็นกิจการเดียวกัน / ไม่รู้กิจการของจอ)
+ */
+export function staleEntityNotice(
+  entities: readonly EntityOption[],
+  screenEntity: string | null,
+  switchedTo: string | null,
+): string | null {
+  if (!screenEntity || !switchedTo || screenEntity === switchedTo) return null;
+  const label = (id: string) => {
+    const e = entities.find((x) => x.entity_id === id);
+    return e ? `${e.entity_id} · ${e.name}` : id;
+  };
+  return `อีกแท็บสลับเป็นกิจการ ${label(switchedTo)} แล้ว — หน้านี้ยังเป็นของ ${label(screenEntity)} · ข้อมูลที่เปิดต่อจากนี้อาจไม่ตรงป้าย และการบันทึกจะถูกบล็อก — รีเฟรชก่อนทำงานต่อ`;
+}
+
+/**
  * 🪤 ฝาแฝดข้อความของ entity_guard() (migration 0115) — สองที่ต้องพูดเหมือนกัน
  *    (lib/shared/entityWorkspace.test.ts อ่าน SQL มาเทียบ)
  */

@@ -22,6 +22,9 @@ import { usePageTitle } from "@/lib/shared/pageGuardHost";
  * 🪤 และไม่ push เข้า history — ไม่งั้นกดปุ่ม back ของเบราว์เซอร์จะต้องย้อนทีละแท็บ
  *    กว่าจะออกจากหน้าได้
  */
+/** query ที่เป็น "หัวข้อย่อยในแท็บ" — สลับแท็บแล้วต้องทิ้ง (ใช้ซ้ำชื่อเดียวกันหลายแท็บ) */
+export const SUB_PARAMS = ["sec", "view"] as const;
+
 export function useTabUrl(
   workspaceKey: string,
   tab: string,
@@ -59,6 +62,9 @@ export function useTabUrl(
     written.current = slug;
     const params = new URLSearchParams(Array.from(sp.entries()));
     params.set("tab", slug);
+    // D195: หัวข้อย่อยเป็นของแท็บเดิม (ตั้งค่า ?sec= · สต็อกบาร์ ?view=) — ไม่ลบ = ติดไปแท็บใหม่
+    //   (เจอ /bar?tab=stock&sec=money · /payroll?tab=employees&sec=rates) แล้วรีเฟรช/ก๊อปลิงก์ได้หัวข้อผิด
+    for (const k of SUB_PARAMS) params.delete(k);
     window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, pathname]);

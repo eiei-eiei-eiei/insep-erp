@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import {
   ENTITY_COOKIE, ENTITY_HEADER, ENTITY_MISMATCH_HINT, ENTITY_SCOPED_MODULES,
-  entityColorIndex, entityHeadersFromCookie, sanitizeEntityId, showEntitySwitcher,
+  ENTITY_CHANNEL, entityColorIndex, entityHeadersFromCookie, sanitizeEntityId, showEntitySwitcher, staleEntityNotice,
 } from "./entityWorkspace";
 
 /**
@@ -161,5 +161,32 @@ describe("ท่อ cookie → header (อ่านซอร์สจริง)"
 
   it("ชื่อ cookie ไม่ชนคุกกี้เซสชันของ Supabase (ห้ามถูกลบ/อ่านปนกัน)", () => {
     expect(ENTITY_COOKIE.startsWith("sb-")).toBe(false);
+  });
+});
+
+describe("D195 · แท็บอื่นสลับกิจการ → แถบให้รีเฟรช", () => {
+  const ents = [{ entity_id: "EID01", name: "โรงหนึ่ง" }, { entity_id: "EID02", name: "โรงสอง" }];
+
+  it("ขึ้นเฉพาะเมื่ออีกแท็บสลับไปกิจการอื่นจากกิจการของจอ · บอกทั้ง 2 กิจการ", () => {
+    const t = staleEntityNotice(ents, "EID01", "EID02")!;
+    expect(t).toContain("EID02 · โรงสอง");
+    expect(t).toContain("EID01 · โรงหนึ่ง");
+    expect(t).toContain("รีเฟรช");
+    expect(staleEntityNotice(ents, "EID01", "EID01")).toBeNull(); // อีกแท็บสลับกลับมาตรงกันแล้ว
+    expect(staleEntityNotice(ents, "EID01", null)).toBeNull();
+    expect(staleEntityNotice(ents, null, "EID02")).toBeNull();
+    expect(staleEntityNotice(ents, "EID01", "EID09")).toContain("EID09"); // ไม่รู้ชื่อ = ใช้รหัส
+  });
+
+  it("ตัวสลับบนแถบบน: ฟังช่อง ENTITY_CHANNEL + สลับสำเร็จแล้วส่งผ่าน instance เดียวกับที่ฟัง (อ่านซอร์สจริง)", () => {
+    const src = stripTs(read("app/(app)/_components/EntitySwitcher.tsx"));
+    expect(ENTITY_CHANNEL).toBe("insep-entity");
+    expect(src).toMatch(/new BroadcastChannel\(ENTITY_CHANNEL\)/);
+    expect((src.match(/new BroadcastChannel\(/g) ?? []).length, "instance เดียว — ส่งเองแล้วไม่กะพริบในแท็บตัวเอง").toBe(1);
+    expect(src).toMatch(/channel\.current\?\.postMessage\(\{ entityId: next \}\)/);
+    // ส่งหลังสลับสำเร็จเท่านั้น (หลังเช็ค r.ok)
+    expect(src.indexOf("postMessage")).toBeGreaterThan(src.indexOf("if (!r.ok)"));
+    expect(src).toMatch(/staleEntityNotice\(entities, current, switchedTo\)/);
+    expect(src).toMatch(/window\.location\.reload\(\)/);
   });
 });
