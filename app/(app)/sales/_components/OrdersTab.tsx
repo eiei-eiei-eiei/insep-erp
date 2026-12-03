@@ -17,7 +17,7 @@ import {
   IconBox, IconClock, IconDoc, IconEdit, IconMoney, IconPrint, IconRefresh, IconSearch, IconTrash,
 } from "@/lib/shared/icons";
 import { can, toRole } from "@/lib/shared/roles";
-import { actionPostsRevenue, docDateNote, manualNoError, manualNoFields } from "@/lib/sales/backdate";
+import { actionPostsRevenue, docDateNote, manualNoError, manualNoFields, revenueAccountBlock } from "@/lib/sales/backdate";
 import { cancelledDocTypes } from "@/lib/sales/cancelledDocs";
 import { originalDateOnRevision, quotationDocDate, revisionLabel } from "@/lib/sales/quotationRevision";
 import { PAY_METHODS, chequeText, hasReceivedPayment } from "@/lib/sales/payments";
@@ -446,6 +446,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
               boot.customers.find((c) => c.name === dialog.order.customerName))?.creditTerm ?? 0
           }
           canManual={canCancel}
+          hasRevenueAccount={boot.hasRevenueAccount}
           onClose={() => setDialog(null)}
           onDone={(text) => {
             setDialog(null);
@@ -532,12 +533,15 @@ function PaymentDialog({
   action,
   creditDays,
   canManual,
+  hasRevenueAccount,
   onClose,
   onDone,
   installment,
 }: {
   order: OrderRow;
   action: OrderAction;
+  /** D196 — กิจการของจอตั้งบัญชีรับรายได้แล้วไหม (ไม่ตั้ง = บอกตั้งแต่เปิด + กันกดบันทึก) */
+  hasRevenueAccount: boolean;
   /** D147 — รับชำระงวดไหน (RECEIVE_INSTALLMENT) */
   installment?: Installment;
   creditDays: number;
@@ -575,6 +579,8 @@ function PaymentDialog({
        manualFields.pay && manualPay.trim() ? manualNoError(manualPay) : null].find(Boolean) ?? null
     : null;
   const dateNote = docDateNote(docDate, todayISO(), d.date, actionPostsRevenue(action));
+  // D196 — ยังไม่ตั้งบัญชีรับรายได้ของกิจการนี้: บอกตั้งแต่เปิด (เดิมต้องกดบันทึกก่อนถึงรู้) · ด่านจริงยังอยู่ server
+  const acctBlock = revenueAccountBlock(action, hasRevenueAccount, entityId);
   const [chequeBank, setChequeBank] = useState("");
   const [chequeNo, setChequeNo] = useState("");
   const [chequeDate, setChequeDate] = useState("");
@@ -615,7 +621,7 @@ function PaymentDialog({
       footer={
         <>
           <ModalCancel onClick={onClose} />
-          <Button onClick={submit} disabled={pending || !!manualErr || !!instErr} tone="primary">
+          <Button onClick={submit} disabled={pending || !!manualErr || !!instErr || !!acctBlock} tone="primary">
             {pending ? "กำลังบันทึก…" : "บันทึก"}
           </Button>
         </>
@@ -623,6 +629,7 @@ function PaymentDialog({
     >
       <div>
         <div className="space-y-3 text-sm">
+          {acctBlock && <div className="rounded bg-warn-bg p-2 text-warn" role="alert">{acctBlock}</div>}
           <div className="rounded bg-raised p-2 text-muted">
             {order.quNo} · {order.customerName}
             <br />

@@ -1,7 +1,7 @@
 import "server-only";
 import { mapDbError } from "@/lib/shared/dbError";
 import { bangkokDateISO } from "@/lib/shared/datetime";
-import { actionPostsRevenue, docDateError, saleDateError, manualNoError } from "@/lib/sales/backdate";
+import { actionPostsRevenue, docDateError, saleDateError, manualNoError, revenueAccountMissingText } from "@/lib/sales/backdate";
 import { quotationTotals, type CartItem } from "@/lib/sales/calc";
 import { processOrder, neededSerials, type OrderAction, type ActionPayload, type GeneratedSerials } from "@/lib/sales/orders";
 import { defaultRevenueCat } from "@/lib/sales/revenueCats";
@@ -202,7 +202,7 @@ export async function applyOrderActionCore(
   const needsRevenue = actionPostsRevenue(action); // แหล่งเดียวกับประโยคบนจอ (D100)
   if (needsRevenue && !config.accountName) {
     // 🪤 D80 — ข้อความต้องพาไปถึงหน้าที่ตั้งได้จริง
-    return { ok: false, error: `ยังไม่ได้ตั้งบัญชีที่รับรายได้จากการขายของกิจการ ${entityId} — ไปที่ ตั้งค่า → กิจการ → การ์ด “บัญชีที่รับรายได้จากการขาย” (ตั้งค่าตามกิจการที่เลือกบนแถบบน)` };
+    return { ok: false, error: revenueAccountMissingText(entityId) };
   }
 
   // ── D145 — แบ่งชำระหลายงวด: ปุ่มต้องตรงกับชนิดออเดอร์ · รับตามลำดับ · ยอดงวดสุดท้ายต้องเต็ม ──

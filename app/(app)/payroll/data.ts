@@ -346,6 +346,43 @@ function toItem(r: any): ItemRow {
 }
 
 /**
+ * รายงานการคำนวณรายงวด (D196) — ค่าที่แช่ไว้ของทุกคนในงวด + อัตราที่ใช้ตอนบันทึก + หัวกิจการ
+ * 🚨 D89: อ่านไม่ได้ต้อง throw (ไม่ใช่คืนงวดว่าง) — ตารางที่ว่างเพราะอ่านพลาดจะดูเหมือน "ยังไม่มีใครในงวด"
+ * ★ หัวกิจการอ่านไม่ได้ = null (รายงานบนจอยังเปิดได้ ปุ่มพิมพ์เป็นคนบอกเหตุผล — แบบเดียวกับสลิป)
+ */
+export async function getPeriodCalcSource(entityId: string, periodId: string): Promise<{
+  period: PeriodRow | null;
+  items: (ItemRow & { ratesSnapshot: Record<string, unknown> | null })[];
+  entity: FilingEntity | null;
+}> {
+  const supabase = await createClient();
+  const [p, it] = await Promise.all([
+    supabase
+      .from("payroll_periods")
+      .select("period_id, entity_id, year, month, work_days_std, pay_date, status, post_state")
+      .eq("entity_id", entityId)
+      .eq("period_id", periodId)
+      .maybeSingle(),
+    supabase.from("payroll_items").select("*").eq("entity_id", entityId).eq("period_id", periodId).order("emp_id"),
+  ]);
+  const pr = mustRead<any>(p, "งวดเงินเดือน");
+  const period = pr ? toPeriod(pr) : null;
+  const items = mustRead<any[]>(it, "รายการเงินเดือนของงวด").map((r: any) => ({
+    ...toItem(r),
+    ratesSnapshot: (r.rates_snapshot ?? null) as Record<string, unknown> | null,
+  }));
+  let entity: FilingEntity | null = null;
+  if (period) {
+    try {
+      entity = await filingEntity(period.entityId);
+    } catch {
+      entity = null;
+    }
+  }
+  return { period, items, entity };
+}
+
+/**
  * ข้อมูลรายงานของปีหนึ่ง — อ่านจาก `computed` ที่แช่ไว้ตอนกดบันทึกเท่านั้น
  * 🪤 ห้ามคำนวณสดจาก config ไม่งั้นรายงานของงวดเก่าจะขยับตามเกณฑ์ที่แก้ทีหลัง
  */

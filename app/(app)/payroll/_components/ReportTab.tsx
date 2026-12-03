@@ -6,14 +6,78 @@ import { Card, Field, NumBox, Empty, fmt, LoadError } from "@/lib/shared/ui";
 import { buildPayrollReport, type PayrollReport } from "@/lib/payroll/report";
 import { getPayrollReportAction } from "../read-actions";
 import { SkeletonTable } from "@/lib/shared/page";
+import { PeriodCalcReport } from "./PeriodCalcReport";
+import type { EmployeeRow, PeriodRow } from "../data";
+import type { PayrollConfig } from "./PayrollApp";
+
+type ReportView = "calc" | "year";
+const REPORT_VIEW_LABEL: Record<ReportView, string> = {
+  calc: "การคำนวณรายงวด",
+  year: "สรุปทั้งปี",
+};
+const REPORT_VIEWS: ReportView[] = ["calc", "year"];
 
 /**
- * แท็บรายงาน — บัญชีลงเป็นก้อน (ยอดสุทธิ/นำส่ง) เพื่อไม่ให้หมวดรายจ่ายรุงรัง
- * ข้างในก้อนนั้นเป็นอะไรบ้างมาดูที่นี่: แยกตามรายการ × รายคน
+ * แท็บรายงาน — 2 ส่วน สลับด้วยแถบบน (ผูก URL `?view=` แบบหน้าสต็อกบาร์ D128)
+ *   · การคำนวณรายงวด (D196) — งวดเดียว แถว = พนักงาน คอลัมน์ = ทุกขั้นการคำนวณตามการตั้งค่า
+ *   · สรุปทั้งปี — บัญชีลงเป็นก้อน (ยอดสุทธิ/นำส่ง) ข้างในก้อนเป็นอะไรบ้าง แยกตามรายการ × รายคน
  *
- * ★ ไม่ต้องมีตารางใหม่ — ข้อมูลมาจาก `payroll_items.computed` ที่แช่ไว้ตอนกดบันทึกอยู่แล้ว
+ * ★ ไม่ต้องมีตารางใหม่ — ข้อมูลมาจาก `payroll_items` ที่แช่ไว้ตอนกดบันทึกอยู่แล้ว
  */
-export function ReportTab({ active }: { active: boolean }) {
+export function ReportTab({
+  active,
+  config,
+  employees,
+  periods,
+}: {
+  active: boolean;
+  config: PayrollConfig;
+  employees: EmployeeRow[];
+  periods: PeriodRow[];
+}) {
+  const [view, setViewState] = useState<ReportView>("calc");
+  // อ่าน ?view= หลัง mount (อ่านตอน render = server กับ client ได้ค่าไม่ตรงกัน)
+  useEffect(() => {
+    const v = new URLSearchParams(window.location.search).get("view");
+    if (v === "calc" || v === "year") setViewState(v);
+  }, []);
+  const setView = (v: ReportView) => {
+    setViewState(v);
+    const params = new URLSearchParams(window.location.search);
+    params.set("view", v);
+    window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-card" role="tablist">
+        {REPORT_VIEWS.map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={view === v}
+            onClick={() => setView(v)}
+            className={`min-h-[44px] px-2 py-2 text-sm sm:min-h-0 ${
+              view === v ? "bg-brand-soft font-semibold text-brand" : "text-muted hover:bg-raised"
+            }`}
+          >
+            {REPORT_VIEW_LABEL[v]}
+          </button>
+        ))}
+      </div>
+      <div className={view === "calc" ? "" : "hidden"}>
+        <PeriodCalcReport config={config} employees={employees} periods={periods} active={active && view === "calc"} />
+      </div>
+      <div className={view === "year" ? "" : "hidden"}>
+        <YearReport active={active && view === "year"} />
+      </div>
+    </div>
+  );
+}
+
+/** สรุปทั้งปี (ของเดิมของแท็บรายงาน) */
+function YearReport({ active }: { active: boolean }) {
   const { entityId } = useScreenEntity();
   const [year, setYear] = useState(new Date().getFullYear());
   const [report, setReport] = useState<PayrollReport | null>(null);

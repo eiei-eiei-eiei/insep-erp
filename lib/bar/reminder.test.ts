@@ -69,6 +69,19 @@ describe("barReminderMessage (golden B13)", () => {
     })!;
     expect(text).toContain("(บาร์หน้าโรงกลั่น)");
   });
+
+  it("D196 — หลายกิจการ → บอกให้เลือกกิจการบนแถบบนก่อนเข้าบาร์ (ทั้ง 2 ทาง)", () => {
+    const ok = barReminderMessage({ days: days("2026-09-10"), hasRevenueAccount: true, entityName: "บาร์หน้าโรงกลั่น" })!;
+    expect(ok).toContain("เปิดแอป → เลือก “บาร์หน้าโรงกลั่น” บนแถบบน → บาร์ → แดชบอร์ด");
+    const noAcct = barReminderMessage({ days: days("2026-09-10"), hasRevenueAccount: false, entityName: "บาร์หน้าโรงกลั่น" })!;
+    expect(noAcct).toContain("เลือก “บาร์หน้าโรงกลั่น” บนแถบบน → บาร์ → ตั้งค่าบาร์");
+  });
+
+  it("กิจการเดียว → ข้อความเดิม ไม่มีเรื่องแถบบน", () => {
+    const text = barReminderMessage({ days: days("2026-09-10"), hasRevenueAccount: true })!;
+    expect(text).toContain("เปิดแอป → บาร์ → แดชบอร์ด → กด ลงบัญชีทั้งหมด");
+    expect(text).not.toContain("แถบบน");
+  });
 });
 
 describe("คีย์กันส่งซ้ำ", () => {

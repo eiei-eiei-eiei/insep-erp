@@ -64,6 +64,24 @@ export function actionPostsRevenue(action: OrderAction): boolean {
 }
 
 /**
+ * ข้อความ "ยังไม่ได้ตั้งบัญชีรับรายได้ของกิจการนี้" — แหล่งเดียวของด่าน server (orderCore) และป๊อปอัพรับเงิน
+ * 🪤 D80 — ต้องพาไปถึงหน้าที่ตั้งได้จริง · D196 — ป๊อปอัพบอกตั้งแต่เปิด ไม่ต้องรอกดบันทึกแล้วค่อยรู้
+ */
+export function revenueAccountMissingText(entityId: string): string {
+  return `ยังไม่ได้ตั้งบัญชีที่รับรายได้จากการขายของกิจการ ${entityId} — ไปที่ ตั้งค่า → กิจการ → การ์ด “บัญชีที่รับรายได้จากการขาย” (ตั้งค่าตามกิจการที่เลือกบนแถบบน)`;
+}
+
+/**
+ * ป๊อปอัพรับเงินต้องเตือน/กันกดไหม — null = ไม่ต้อง
+ * ★ เฉพาะ action ที่ลงบัญชีรายรับ (ใบแจ้งหนี้/ส่งคลังเครดิตยังไม่ลง — ไม่ต้องมีบัญชี)
+ * ★ ค่า `hasRevenueAccount` มาจากตอนเปิดหน้า — ตั้งในอีกแท็บแล้วต้องรีเฟรช จึงบอกไว้ท้ายข้อความ
+ */
+export function revenueAccountBlock(action: OrderAction, hasRevenueAccount: boolean, entityId: string): string | null {
+  if (hasRevenueAccount || !actionPostsRevenue(action)) return null;
+  return `${revenueAccountMissingText(entityId)} · ตั้งแล้วให้รีเฟรชหน้านี้`;
+}
+
+/**
  * คำอธิบายสีเหลืองใต้ช่องวันที่ของเอกสาร — วันนี้ = ไม่มีอะไรต้องบอก
  * @param postsRevenue ขั้นนี้ลงบัญชีไหม (`actionPostsRevenue`)
  * 🪤 เทสเบราว์เซอร์เจอ: เดิมบอก "บัญชี และ ภพ.30 จะเป็นของวันนั้น" ทุก action รวมขั้นออกใบแจ้งหนี้

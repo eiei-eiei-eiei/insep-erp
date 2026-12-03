@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   isRealISODate, docDateError, shipDateError, saleDateError, docDateNote, shipDateNote, saleDateNote,
-  manualNoFields, manualNoError, actionPostsRevenue,
+  manualNoFields, manualNoError, actionPostsRevenue, revenueAccountBlock, revenueAccountMissingText,
 } from "./backdate";
 import { neededSerials, type OrderAction, type OrderState } from "./orders";
 import { formatDate } from "../shared/dateFormat";
@@ -114,5 +114,22 @@ describe("ประโยคลงย้อนหลังต้องตรง�
   it("ขั้นที่ลงบัญชี ยังบอกครบเหมือนเดิม (ค่าปริยาย = ลงบัญชี)", () => {
     expect(docDateNote("2026-09-25", TODAY, F, true)).toMatch(/บัญชี และ ภพ\.30/);
     expect(docDateNote("2026-09-25", TODAY, F)).toBe(docDateNote("2026-09-25", TODAY, F, true));
+  });
+});
+
+describe("D196 — ป๊อปอัพรับเงินบอกตั้งแต่เปิดเมื่อกิจการยังไม่ตั้งบัญชีรับรายได้", () => {
+  it("action ที่ลงรายรับ + ยังไม่ตั้ง = เตือนพร้อมชื่อกิจการและที่ตั้ง + บอกให้รีเฟรช", () => {
+    const t = revenueAccountBlock("FULL_PAYMENT_AND_SEND", false, "EID02")!;
+    expect(t).toContain(revenueAccountMissingText("EID02"));
+    expect(t).toContain("ตั้งค่า → กิจการ");
+    expect(t).toContain("รีเฟรช");
+    expect(revenueAccountBlock("RECEIVE_INSTALLMENT", false, "EID02")).not.toBeNull();
+  });
+  it("ตั้งแล้ว = ไม่เตือน", () => {
+    expect(revenueAccountBlock("FULL_PAYMENT_AND_SEND", true, "EID02")).toBeNull();
+  });
+  it("ใบแจ้งหนี้/ส่งคลังเครดิต (ยังไม่ลงบัญชี) = ไม่ต้องมีบัญชี ไม่เตือน", () => {
+    expect(revenueAccountBlock("ISSUE_INVOICE_FULL", false, "EID02")).toBeNull();
+    expect(revenueAccountBlock("SEND_TO_WH", false, "EID02")).toBeNull();
   });
 });

@@ -2,6 +2,7 @@
 
 import {
   getPeriodDetail,
+  getPeriodCalcSource,
   getPayrollReportSource,
   getFilingPeriod,
   getFilingYear,
@@ -16,6 +17,11 @@ import {
  */
 export async function getPeriodDetailAction(entityId: string, periodId: string) {
   return getPeriodDetail(entityId, periodId);
+}
+
+/** รายงานการคำนวณรายงวด (D196 · แท็บรายงาน) — ค่าที่แช่ไว้ทั้งงวด */
+export async function getPeriodCalcAction(entityId: string, periodId: string) {
+  return getPeriodCalcSource(entityId, periodId);
 }
 
 /** ข้อมูลรายงานของปีหนึ่ง (แท็บรายงาน) */

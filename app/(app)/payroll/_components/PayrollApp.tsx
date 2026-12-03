@@ -113,7 +113,7 @@ export function PayrollApp({
       )}
       {visited.has("รายงาน") && (
         <div className={show("รายงาน")}>
-          <ReportTab active={tab === "รายงาน"} />
+          <ReportTab active={tab === "รายงาน"} config={config} employees={employees} periods={periods} />
         </div>
       )}
       {visited.has("เอกสารยื่น") && (

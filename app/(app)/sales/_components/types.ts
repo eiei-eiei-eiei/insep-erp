@@ -24,6 +24,8 @@ export type SalesBoot = {
   revenueCats: string[];
   /** ซื้อโมดูลบัญชีไหม (ไม่ซื้อ = ไม่บอกให้ไปตั้งที่บัญชี) */
   hasAccounting: boolean;
+  /** D196 — กิจการของจอตั้งบัญชีที่รับรายได้จากการขายแล้วไหม (แสดงผลเท่านั้น · ด่านจริงอยู่ server) */
+  hasRevenueAccount: boolean;
 };
 
 export type OrderItem = { name: string; qty: number; price: number };

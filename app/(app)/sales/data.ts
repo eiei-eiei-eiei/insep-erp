@@ -61,7 +61,8 @@ export async function getSalesBootstrap(entityId: string) {
     supabase.from("entities").select(ENTITY_DOC_COLS).order("entity_id"),
     // D148 — income_cat = ลิสต์ "ประเภทรายได้" (หมวดหมู่รายรับของบัญชี · เรียงตาม sort เหมือนหน้าบัญชี)
     // D190 — pos_walkin_contact เป็นค่าต่อกิจการ (settings_for: ของกิจการ → ไม่มี ⇒ ค่ากลาง)
-    readSettings(supabase, ["pos_walkin_contact", "income_cat", DOC_DATE_FORMAT_KIND], entityId),
+    // D196 — sales_revenue_account: ป๊อปอัพรับเงินบอกตั้งแต่เปิดเมื่อกิจการนี้ยังไม่ตั้ง (ตัวตัดสินจริงยังเป็นด่าน server)
+    readSettings(supabase, ["pos_walkin_contact", "income_cat", DOC_DATE_FORMAT_KIND, "sales_revenue_account"], entityId),
   ]);
 
   let role = "viewer";
@@ -134,7 +135,8 @@ export async function getSalesBootstrap(entityId: string) {
   // D148 — ประเภทรายได้ = หมวดหมู่รายรับของบัญชี (ส่งค่าที่ตั้งจริง · ว่าง = lib ใช้ค่าเริ่มต้น)
   const revenueCats = st.filter((r) => r.kind === "income_cat").map((r) => String(r.value ?? ""));
   const hasAccounting = hasModule(plan.modules, "accounting");
-  return { role, userName, customers, menu: menuList, company, isVat, posWalkinId, hasProduction, revenueCats, hasAccounting };
+  const hasRevenueAccount = settingValue(st, "sales_revenue_account").trim() !== "";
+  return { role, userName, customers, menu: menuList, company, isVat, posWalkinId, hasProduction, revenueCats, hasAccounting, hasRevenueAccount };
 }
 
 export type OrderRow = {
