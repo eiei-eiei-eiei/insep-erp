@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertTestEnv, cleanupTestTenants, seedTenant, seedUser, signIn, admin, type Tenant } from "./harness";
+import { ENTITY_HEADER, ENTITY_MISMATCH_HINT } from "../../lib/shared/entityWorkspace";
 
 /**
  * D120 จำกัดผู้ใช้ให้เห็นเฉพาะบางกิจการ (migration 0087) — ยิงด้วย client ของผู้ใช้จริง
@@ -13,6 +14,8 @@ import { assertTestEnv, cleanupTestTenants, seedTenant, seedUser, signIn, admin,
 
 let A: Tenant;
 let asMain: SupabaseClient;
+/** main ที่เลือกกิจการส่วนตัวอยู่ (ทาง Y เฟส 5 · D192 — เงินเดือนเห็นเฉพาะกิจการที่เลือก) */
+let asMainP: SupabaseClient;
 let asStaff: SupabaseClient;
 const P = "EIDP";
 const TX_C = "TR-ENT-C-0001";
@@ -60,11 +63,13 @@ beforeAll(async () => {
     { tenant_id: T, entity_id: P, period_id: PER_P, year: 2026, month: 9, work_days_std: 22 },
   ])).error);
   must("บรรทัดงวด", (await db.from("payroll_items").insert([
-    { tenant_id: T, period_id: PER_C, emp_id: "T-EMP-C", emp_name: "พนักงานบริษัท", net: 15000 },
-    { tenant_id: T, period_id: PER_P, emp_id: "T-EMP-P", emp_name: "คนสวนส่วนตัว", net: 9000 },
+    // D192 — บรรทัดงวดมี entity_id ของตัวเอง (0121 · FK พ่วงกิจการไปงวด + พนักงาน)
+    { tenant_id: T, entity_id: A.entityId, period_id: PER_C, emp_id: "T-EMP-C", emp_name: "พนักงานบริษัท", net: 15000 },
+    { tenant_id: T, entity_id: P, period_id: PER_P, emp_id: "T-EMP-P", emp_name: "คนสวนส่วนตัว", net: 9000 },
   ])).error);
 
   asMain = await signIn(A);
+  asMainP = await signIn(A, { [ENTITY_HEADER]: P });
   const staff = await seedUser(A, "finance_manager");
   must("จำกัดกิจการ", (await db.from("profiles").update({ allowed_entity_ids: [A.entityId] }).eq("id", staff.userId)).error);
   asStaff = staff.client;
@@ -72,6 +77,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await asMain?.auth.signOut().catch(() => {});
+  await asMainP?.auth.signOut().catch(() => {});
   await asStaff?.auth.signOut().catch(() => {});
   await cleanupTestTenants();
 });
@@ -142,17 +148,21 @@ describe("เงินเดือน", () => {
     const { data } = await asStaff.from("payroll_items").select("emp_name");
     expect((data ?? []).map((r) => r.emp_name)).toEqual(["พนักงานบริษัท"]);
   });
-  it("positive control: main เห็น 2 บรรทัด", async () => {
+  // 🔁 D192 (ทาง Y เฟส 5): เงินเดือนเห็นเฉพาะ "กิจการที่เลือกอยู่" — main ก็เห็นทีละกิจการ (สลับที่แถบบน)
+  it("positive control: main เห็นบรรทัดของกิจการที่เลือกอยู่ — ไม่ส่ง header = บริษัท · เลือกส่วนตัว = ส่วนตัว", async () => {
     const { data } = await asMain.from("payroll_items").select("emp_name");
-    expect(data).toHaveLength(2);
+    expect((data ?? []).map((r) => r.emp_name)).toEqual(["พนักงานบริษัท"]);
+    const { data: p } = await asMainP.from("payroll_items").select("emp_name");
+    expect((p ?? []).map((r) => r.emp_name)).toEqual(["คนสวนส่วนตัว"]);
   });
+  // 🔁 D192: ด่าน my_entities ของ D120 → entity_guard (กิจการของจอต้องเป็นกิจการที่เลือกอยู่ ซึ่งอยู่ในสิทธิ์เสมอ)
   it("🚨 staff ลงบัญชีงวดของกิจการส่วนตัวผ่าน RPC definer ไม่ได้", async () => {
-    const { error } = await asStaff.rpc("fn_post_payroll", { p_period_id: PER_P, p_kind: "net", p_date: "2026-09-30", p_payload: { lines: [] } });
-    expect(error?.message ?? "").toMatch(/ไม่มีสิทธิ์ในกิจการ/);
+    const { error } = await asStaff.rpc("fn_post_payroll", { p_entity: P, p_period_id: PER_P, p_kind: "net", p_date: "2026-09-30", p_payload: { lines: [] } });
+    expect(error?.message ?? "").toContain(ENTITY_MISMATCH_HINT);
   });
   it("staff ถอนการลงบัญชีงวดของกิจการส่วนตัวไม่ได้", async () => {
-    const { error } = await asStaff.rpc("fn_unpost_payroll", { p_period_id: PER_P, p_kind: "net" });
-    expect(error?.message ?? "").toMatch(/ไม่มีสิทธิ์ในกิจการ/);
+    const { error } = await asStaff.rpc("fn_unpost_payroll", { p_entity: P, p_period_id: PER_P, p_kind: "net" });
+    expect(error?.message ?? "").toContain(ENTITY_MISMATCH_HINT);
   });
 });
 

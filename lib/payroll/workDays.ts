@@ -39,10 +39,14 @@ export const WORK_DAY_RULE_NAME: Record<WorkDayWageType, string> = {
   daily: "วันทำงาน (รายวัน)",
 };
 
-/** แถวเริ่มต้นตอนรับลูกค้าใหม่ — ให้ผลเท่าพฤติกรรมเดิม (วันทำงาน = วันมาตรฐาน) */
-export function defaultWorkDayRows(tenantId: string) {
+/**
+ * แถวเริ่มต้นตอนรับลูกค้าใหม่ — ให้ผลเท่าพฤติกรรมเดิม (วันทำงาน = วันมาตรฐาน)
+ * ★ D192: กติกาเงินเดือนเป็นของกิจการ (0121 · pay_variables.entity_id not null) ⇒ ต้องบอกกิจการ
+ */
+export function defaultWorkDayRows(tenantId: string, entityId: string) {
   return WORK_DAY_WAGE_TYPES.map((wage) => ({
     tenant_id: tenantId,
+    entity_id: entityId,
     code: WORK_DAY_RULE_CODE[wage],
     name: WORK_DAY_RULE_NAME[wage],
     source: "work_days_std",

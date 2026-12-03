@@ -108,8 +108,10 @@ describe("สูตรวันทำงาน", () => {
   });
 
   it("ค่าเริ่มต้นที่ seed ให้ผลเท่าวันมาตรฐาน", () => {
-    const seeded = defaultWorkDayRows("t");
+    const seeded = defaultWorkDayRows("t", "EID01");
     expect(seeded).toHaveLength(2);
+    // D192: กติกาเป็นของกิจการ — ไม่มี entity_id = insert ล้ม (0121 not null ไม่มีค่าปริยาย)
+    for (const r of seeded) expect(r.entity_id).toBe("EID01");
     for (const r of seeded) {
       expect(formulaWorkDays({ ...r, workDaysFor: r.work_days_for, steps: [] } as unknown as PayVariable, 23, { personal_d: 2 })).toBe(23);
     }

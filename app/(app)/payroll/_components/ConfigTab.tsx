@@ -1,5 +1,6 @@
 "use client";
 
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Field, IconBtn, NumBox, SaveButton, Select, SuggestInput, TextInput, useSaver, Modal, ModalCancel, useConfirm } from "@/lib/shared/ui";
@@ -183,6 +184,7 @@ export function ConfigTab({ config, employees }: { config: PayrollConfig; employ
 
 // ── ค่าตั้งพื้นฐาน ───────────────────────────────────────────────────────────
 function BasicSettings({ config }: { config: PayrollConfig }) {
+  const { entityId } = useScreenEntity();
   const router = useRouter();
   const { pending, run } = useSaver();
   const [hours, setHours] = useState(config.settings.hoursPerDay);
@@ -196,7 +198,7 @@ function BasicSettings({ config }: { config: PayrollConfig }) {
         ["payroll_rounding", rounding],
         ["payroll_pay_account", pay],
       ] as [string, string][]) {
-        const r = await savePayrollSettingAction(k, v);
+        const r = await savePayrollSettingAction(entityId, k, v);
         if (!r.ok) return r;
       }
       return { ok: true };
@@ -230,6 +232,7 @@ function BasicSettings({ config }: { config: PayrollConfig }) {
 
 // ── กลุ่มพนักงาน ─────────────────────────────────────────────────────────────
 function Groups({ config }: { config: PayrollConfig }) {
+  const { entityId } = useScreenEntity();
   const router = useRouter();
   const { pending, run } = useSaver();
   const { confirmNode, askDelete } = useAskDelete();
@@ -245,8 +248,8 @@ function Groups({ config }: { config: PayrollConfig }) {
         pending={pending}
         placeholder="เช่น รายวัน / หัวหน้างาน แล้วกด Enter"
         emptyHint="— ยังไม่มี —"
-        onAdd={(v) => run(() => addPayGroupAction(v), "เพิ่มแล้ว", () => router.refresh())}
-        onDelete={(g) => askDelete(`กลุ่ม "${g}"`, () => run(() => deletePayGroupAction(g), "ลบแล้ว", () => router.refresh()))}
+        onAdd={(v) => run(() => addPayGroupAction(entityId, v), "เพิ่มแล้ว", () => router.refresh())}
+        onDelete={(g) => askDelete(`กลุ่ม "${g}"`, () => run(() => deletePayGroupAction(entityId, g), "ลบแล้ว", () => router.refresh()))}
       />
     </>
   );
@@ -254,6 +257,7 @@ function Groups({ config }: { config: PayrollConfig }) {
 
 // ── ช่องกรอกต่อคนต่องวด ──────────────────────────────────────────────────────
 function Inputs({ config }: { config: PayrollConfig }) {
+  const { entityId } = useScreenEntity();
   const router = useRouter();
   const { pending, run } = useSaver();
   const { confirmNode, askDelete } = useAskDelete();
@@ -275,7 +279,7 @@ function Inputs({ config }: { config: PayrollConfig }) {
     if (to < 0 || to >= codes.length) return;
     [codes[idx], codes[to]] = [codes[to], codes[idx]];
     setOrder(codes);
-    run(() => reorderPayInputsAction(codes), "ย้ายลำดับแล้ว", () => router.refresh());
+    run(() => reorderPayInputsAction(entityId, codes), "ย้ายลำดับแล้ว", () => router.refresh());
   }
 
   return (
@@ -307,7 +311,7 @@ function Inputs({ config }: { config: PayrollConfig }) {
                 checked={i.carryForward}
                 aria-label={`จำค่า ${i.label} จากงวดก่อน`}
                 onChange={(e) => run(
-                  () => savePayInputAction({ ...i, unit: i.unit ?? "", carryForward: e.target.checked }),
+                  () => savePayInputAction(entityId, { ...i, unit: i.unit ?? "", carryForward: e.target.checked }),
                   "บันทึกแล้ว",
                   () => router.refresh(),
                 )}
@@ -334,7 +338,7 @@ function Inputs({ config }: { config: PayrollConfig }) {
               <IconBtn
                 tone="red"
                 disabled={pending}
-                onClick={() => askDelete(`ช่อง "${i.label}"`, () => run(() => deletePayInputAction(i.code), "ลบแล้ว", () => { setOrder(null); router.refresh(); }))}
+                onClick={() => askDelete(`ช่อง "${i.label}"`, () => run(() => deletePayInputAction(entityId, i.code), "ลบแล้ว", () => { setOrder(null); router.refresh(); }))}
                 aria-label={`ลบ ${i.label}`}
                 title="ลบช่องนี้"
               ><IconTrash size={16} /></IconBtn>
@@ -349,7 +353,7 @@ function Inputs({ config }: { config: PayrollConfig }) {
           <SaveButton
             pending={pending}
             onClick={() => run(
-              () => savePayInputAction({ code: "", label, unit, sort: rows.length, active: true }),
+              () => savePayInputAction(entityId, { code: "", label, unit, sort: rows.length, active: true }),
               "เพิ่มช่องแล้ว",
               () => { setLabel(""); setUnit(""); setOrder(null); router.refresh(); },
             )}
@@ -485,6 +489,7 @@ function TierEditor({
  * ★ รายเดือนเต็มแสดงด้วยแต่แก้ไม่ได้ เพราะเงินไม่ขึ้นกับวันทำงาน
  */
 function WorkDays({ config }: { config: PayrollConfig }) {
+  const { entityId } = useScreenEntity();
   const router = useRouter();
   const { pending, run } = useSaver();
   const [edit, setEdit] = useState<{ wage: WorkDayWageType; v: PayVariable } | null>(null);
@@ -535,7 +540,7 @@ function WorkDays({ config }: { config: PayrollConfig }) {
         <Modal
           title={`วันทำงาน — ${WAGE_LABEL[edit.wage]}`}
           onClose={() => setEdit(null)}
-          onSubmit={() => run(() => saveWorkDayRuleAction(edit.wage, edit.v), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); })}
+          onSubmit={() => run(() => saveWorkDayRuleAction(entityId, edit.wage, edit.v), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); })}
           busy={pending}
           size="lg"
           footer={
@@ -543,7 +548,7 @@ function WorkDays({ config }: { config: PayrollConfig }) {
               <ModalCancel onClick={() => setEdit(null)} />
               <SaveButton
                 pending={pending}
-                onClick={() => run(() => saveWorkDayRuleAction(edit.wage, edit.v), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); })}
+                onClick={() => run(() => saveWorkDayRuleAction(entityId, edit.wage, edit.v), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); })}
               >บันทึก</SaveButton>
             </>
           }
@@ -566,6 +571,7 @@ type EditTarget =
   | { type: "comp"; c: PayComponent; isNew: boolean };
 
 function Formulas({ config, employees }: { config: PayrollConfig; employees: EmployeeRow[] }) {
+  const { entityId } = useScreenEntity();
   const router = useRouter();
   const { pending, run } = useSaver();
   const { confirmNode, askDelete } = useAskDelete();
@@ -599,11 +605,11 @@ function Formulas({ config, employees }: { config: PayrollConfig; employees: Emp
   function save() {
     if (!edit) return;
     if (edit.type === "var") {
-      run(() => savePayVariableAction(edit.v), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); });
+      run(() => savePayVariableAction(entityId, edit.v), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); });
     } else {
       // 🚨 เรียงขั้นบันไดก่อนบันทึกเสมอ — tierAmount() คืนขั้นแรกที่เข้าเงื่อนไข
       const c = { ...edit.c, tiers: sortTiers(edit.c.tiers) };
-      run(() => savePayComponentAction(c), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); });
+      run(() => savePayComponentAction(entityId, c), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); });
     }
   }
 
@@ -672,7 +678,7 @@ function Formulas({ config, employees }: { config: PayrollConfig; employees: Emp
               <IconBtn
                 tone="red"
                 disabled={pending}
-                onClick={() => askDelete(`ตัวแปร "${v.name}"`, () => run(() => deletePayVariableAction(v.code), "ลบแล้ว", () => router.refresh()))}
+                onClick={() => askDelete(`ตัวแปร "${v.name}"`, () => run(() => deletePayVariableAction(entityId, v.code), "ลบแล้ว", () => router.refresh()))}
                 aria-label={`ลบ ${v.name}`}
                 title="ลบตัวแปรนี้"
               ><IconTrash size={16} /></IconBtn>
@@ -719,7 +725,7 @@ function Formulas({ config, employees }: { config: PayrollConfig; employees: Emp
                 <IconBtn
                   tone="red"
                   disabled={pending}
-                  onClick={() => askDelete(`รายการ "${c.name}"`, () => run(() => deletePayComponentAction(c.code), "ลบแล้ว", () => router.refresh()))}
+                  onClick={() => askDelete(`รายการ "${c.name}"`, () => run(() => deletePayComponentAction(entityId, c.code), "ลบแล้ว", () => router.refresh()))}
                   aria-label={`ลบ ${c.name}`}
                   title="ลบรายการนี้"
                 ><IconTrash size={16} /></IconBtn>
@@ -1044,6 +1050,7 @@ function blankLeg(): PayPostLeg {
 }
 
 function PostLegs({ config }: { config: PayrollConfig }) {
+  const { entityId } = useScreenEntity();
   const router = useRouter();
   const { pending, run } = useSaver();
   const { confirmNode, askDelete } = useAskDelete();
@@ -1097,7 +1104,7 @@ function PostLegs({ config }: { config: PayrollConfig }) {
               <IconBtn
                 tone="red"
                 disabled={pending}
-                onClick={() => askDelete(`ขา "${l.name}"`, () => run(() => deletePayPostLegAction(l.code), "ลบแล้ว", () => router.refresh()))}
+                onClick={() => askDelete(`ขา "${l.name}"`, () => run(() => deletePayPostLegAction(entityId, l.code), "ลบแล้ว", () => router.refresh()))}
                 aria-label={`ลบ ${l.name}`}
                 title="ลบขานี้"
               ><IconTrash size={16} /></IconBtn>
@@ -1110,13 +1117,13 @@ function PostLegs({ config }: { config: PayrollConfig }) {
         <Modal
           title={edit.name || "ขาใหม่"}
           onClose={() => setEdit(null)}
-          onSubmit={() => run(() => savePayPostLegAction(edit), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); })}
+          onSubmit={() => run(() => savePayPostLegAction(entityId, edit), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); })}
           busy={pending}
           size="lg"
           footer={
             <>
               <ModalCancel onClick={() => setEdit(null)} />
-              <SaveButton pending={pending} onClick={() => run(() => savePayPostLegAction(edit), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); })}>
+              <SaveButton pending={pending} onClick={() => run(() => savePayPostLegAction(entityId, edit), "บันทึกแล้ว", () => { setEdit(null); router.refresh(); })}>
                 บันทึก
               </SaveButton>
             </>

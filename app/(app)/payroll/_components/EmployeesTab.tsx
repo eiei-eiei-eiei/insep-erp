@@ -1,5 +1,6 @@
 "use client";
 
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, Field, NumBox, SaveButton, Select, TextInput, useSaver, Empty, Modal, ModalCancel } from "@/lib/shared/ui";
@@ -22,6 +23,7 @@ function blank(): Partial<EmployeeRow> {
 export function EmployeesTab({ config, initial }: { config: PayrollConfig; initial: EmployeeRow[] }) {
   const router = useRouter();
   const { pending, run } = useSaver();
+  const { entityId } = useScreenEntity();
   const [edit, setEdit] = useState<Partial<EmployeeRow> | null>(null);
   const [q, setQ] = useState("");
 
@@ -37,7 +39,7 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
   function save() {
     if (!edit) return;
     const draft = edit;
-    run(() => saveEmployeeAction(draft), "บันทึกพนักงานแล้ว", (data) => {
+    run(() => saveEmployeeAction(entityId, draft), "บันทึกพนักงานแล้ว", (data) => {
       const empId = (data as { empId?: string } | undefined)?.empId ?? draft.empId ?? "";
       const saved = { ...draft, empId } as EmployeeRow;
       setRowsAll((prev) =>

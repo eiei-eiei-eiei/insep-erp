@@ -20,6 +20,9 @@ import {
   WORK_DAY_RULE_CODE, WORK_DAY_RULE_NAME, WORK_DAY_WAGE_TYPES, resolveWorkDays, storedOverride, workDayRuleError,
 } from "@/lib/payroll/workDays";
 import { isEmployedInPeriod } from "@/lib/payroll/employment";
+import { guardScreenEntity } from "@/lib/shared/screenEntity";
+import { sanitizeEntityId } from "@/lib/shared/entityWorkspace";
+import { PAYROLL_SETTING_KINDS, saveEntitySetting, type PayrollSettingKind } from "@/lib/shared/entitySettings";
 
 /**
  * server action ของโมดูลเงินเดือน
@@ -28,52 +31,79 @@ import { isEmployedInPeriod } from "@/lib/payroll/employment";
  *    ทั้งพรีวิวบนหน้าจอและตอนกดบันทึกต้องเรียกฟังก์ชันตัวเดียวกัน
  *    (ระบบเดิมบน GAS เขียนสูตรเบี้ยขยันซ้ำ 2 ที่ ค่าตรงกันโดยบังเอิญ
  *     แก้ที่เดียวเมื่อไหร่ใบเบี้ยขยันจะโชว์ยอดไม่ตรงกับที่จ่ายจริง)
+ *
+ * ทาง Y เฟส 5 (D192 · migration 0121) — ทุก action ที่เขียนรับ `entityId` (= กิจการของจอ) เป็นอาร์กิวเมนต์แรก
+ *   · เขียนตรงเข้าตาราง → ผ่าน `writer()` (guardScreenEntity) ก่อนเสมอ แล้วใส่/กรอง entity_id ของจอ
+ *   · RPC ลงบัญชี/ถอน → ส่ง `p_entity` ให้ entity_guard ใน DB
+ *   🚨 แท็บค้างจอกิจการ A ขณะอีกแท็บสลับเป็น B → บล็อกพร้อมบอกให้รีเฟรช ไม่บันทึกลง B เงียบ ๆ (Q8 · D187)
+ *   ★ ยกเว้นชุดอัตราตามกฎหมาย (pay_rates) — ใช้ร่วมทั้ง tenant (Q6) ไม่ผูกกิจการ
  */
 
 export type SaveResult = { ok: boolean; error?: string; data?: unknown };
 const fail = (error: string): SaveResult => ({ ok: false, error });
 
+const NO_ENTITY = "ไม่รู้ว่าหน้านี้เป็นของกิจการไหน — รีเฟรชหน้านี้ก่อนบันทึก";
+
+/**
+ * ด่านก่อนเขียน — กิจการของจอยังเป็นกิจการที่เลือกอยู่ + มีสิทธิ์ `cap`
+ * 🚨 RLS ปัดแถวของกิจการอื่นทิ้งเงียบ ๆ ⇒ update/delete ได้ 0 แถว ไม่มี error → จอขึ้น "บันทึกแล้ว" ทั้งที่ไม่ได้บันทึก
+ *    และตัวอ่านที่กรองกิจการของจอจะได้ "ไม่พบงวด" แทน "รีเฟรช" ⇒ ต้องเช็คก่อนทำอย่างอื่นทุกครั้ง
+ */
+async function writer(entityId: string | null | undefined, cap: "pay.write" | "pay.config") {
+  const supabase = await createClient();
+  const entity = sanitizeEntityId(entityId);
+  const err = entity ? await guardScreenEntity(supabase, entity, cap) : NO_ENTITY;
+  return { supabase, entity: entity ?? "", err };
+}
+
 // ── ตั้งค่า ─────────────────────────────────────────────────────────────────
 
-/** ค่าตั้งแบบ 1 แถวต่อ kind (delete-then-insert เหมือนที่อื่นในระบบ) */
-export async function savePayrollSettingAction(kind: string, value: string): Promise<SaveResult> {
-  const supabase = await createClient();
-  await supabase.from("app_settings").delete().eq("kind", kind);
-  if (value.trim()) {
-    const { error } = await supabase.from("app_settings").insert({ kind, value: value.trim() });
-    if (error) return fail(mapDbError(error));
+/** ค่าตั้งแบบ 1 แถวต่อ kind **ของกิจการของจอ** (D192 · ค่าตั้งเงินเดือนเป็นของกิจการ · 0121) */
+export async function savePayrollSettingAction(entityId: string, kind: string, value: string): Promise<SaveResult> {
+  // 🚨 รับเฉพาะ kind ของเงินเดือน (กันยิง action นี้ไปเขียนค่าตั้งของโมดูลอื่น) · กลุ่มพนักงานใช้ add/delete ของตัวเอง
+  if (!(PAYROLL_SETTING_KINDS as readonly string[]).includes(kind) || kind === "pay_group") {
+    return fail("ค่าตั้งนี้ไม่ใช่ของเงินเดือน");
   }
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  const e = await saveEntitySetting(supabase, entity, kind as PayrollSettingKind, value);
+  if (e) return fail(e);
   revalidatePath("/payroll");
   return { ok: true };
 }
 
-/** กลุ่มพนักงาน = list หลายแถวใน kind เดียว */
-export async function addPayGroupAction(value: string): Promise<SaveResult> {
-  const supabase = await createClient();
+/** กลุ่มพนักงาน = list หลายแถวใน kind เดียว (ของกิจการของจอ) */
+export async function addPayGroupAction(entityId: string, value: string): Promise<SaveResult> {
   const v = value.trim();
   if (!v) return fail("กรอกชื่อกลุ่มก่อน");
-  const { error } = await supabase.from("app_settings").insert({ kind: "pay_group", value: v });
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  const { error } = await supabase.from("app_settings").insert({ kind: "pay_group", value: v, entity_id: entity });
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
   return { ok: true };
 }
 
-export async function deletePayGroupAction(value: string): Promise<SaveResult> {
-  const supabase = await createClient();
-  const { error } = await supabase.from("app_settings").delete().eq("kind", "pay_group").eq("value", value);
+export async function deletePayGroupAction(entityId: string, value: string): Promise<SaveResult> {
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  const { error } = await supabase.from("app_settings").delete()
+    .eq("kind", "pay_group").eq("value", value).eq("entity_id", entity);
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
   return { ok: true };
 }
 
-export async function savePayInputAction(input: {
+export async function savePayInputAction(entityId: string, input: {
   code: string; label: string; unit: string; sort: number; active: boolean; carryForward?: boolean;
 }): Promise<SaveResult> {
-  const supabase = await createClient();
   if (!input.label.trim()) return fail("กรอกชื่อช่องที่จะให้แสดงบนหน้าจอ");
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
   // ★ ของใหม่ไม่ต้องคิดรหัสเอง · ของเดิมใช้รหัสเดิมเสมอ (ข้อมูลที่แช่ไว้อ้างรหัสนี้)
-  const code = input.code.trim() || (await nextCode(supabase, "pay_inputs", "in"));
+  const code = input.code.trim() || (await nextCode(supabase, entity, "pay_inputs", "in"));
   const { error } = await supabase.from("pay_inputs").upsert({
+    entity_id: entity,
     code, label: input.label.trim(), unit: input.unit.trim() || null,
     sort: input.sort, active: input.active, carry_forward: input.carryForward ?? false,
   });
@@ -82,18 +112,20 @@ export async function savePayInputAction(input: {
   return { ok: true };
 }
 
-export async function deletePayInputAction(code: string): Promise<SaveResult> {
-  const supabase = await createClient();
-  const { error } = await supabase.from("pay_inputs").delete().eq("code", code);
+export async function deletePayInputAction(entityId: string, code: string): Promise<SaveResult> {
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  const { error } = await supabase.from("pay_inputs").delete().eq("entity_id", entity).eq("code", code);
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
   return { ok: true };
 }
 
-export async function savePayComponentAction(c: PayComponent): Promise<SaveResult> {
-  const supabase = await createClient();
+export async function savePayComponentAction(entityId: string, c: PayComponent): Promise<SaveResult> {
   if (!c.name.trim()) return fail("กรอกชื่อรายการที่จะขึ้นบนสลิป");
-  const code = c.code.trim() || (await nextCode(supabase, "pay_components", "item"));
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  const code = c.code.trim() || (await nextCode(supabase, entity, "pay_components", "item"));
   if (c.method === "variable") {
     if (!c.variableCode) return fail("เลือกตัวแปรกลางที่จะใช้เป็นฐานก่อน");
     if (!c.multiplier) return fail("ใส่ตัวคูณ (เช่น 1.5 / 2 · ไม่คูณอะไรใส่ 1)");
@@ -101,6 +133,7 @@ export async function savePayComponentAction(c: PayComponent): Promise<SaveResul
   if (c.method === "tier_table" && (c.tiers ?? []).length === 0) return fail("ใส่ขั้นบันไดอย่างน้อย 1 ขั้น");
 
   const { error } = await supabase.from("pay_components").upsert({
+    entity_id: entity,
     code, name: c.name.trim(), kind: c.kind, method: c.method,
     amount: c.amount ?? 0, rate: c.rate ?? 0, multiplier: c.multiplier ?? 0,
     tiers: c.tiers ?? [],
@@ -117,14 +150,19 @@ export async function savePayComponentAction(c: PayComponent): Promise<SaveResul
   return { ok: true };
 }
 
-export async function deletePayComponentAction(code: string): Promise<SaveResult> {
-  const supabase = await createClient();
-  const { error } = await supabase.from("pay_components").delete().eq("code", code);
+export async function deletePayComponentAction(entityId: string, code: string): Promise<SaveResult> {
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  const { error } = await supabase.from("pay_components").delete().eq("entity_id", entity).eq("code", code);
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
   return { ok: true };
 }
 
+/**
+ * ชุดอัตราตามกฎหมาย — ★ ใช้ร่วมทั้ง tenant (Q6 · ไม่ผูกกิจการ · 0121 ไม่แตะ pay_rates)
+ * จึงไม่รับ entityId (อัตรา สปส./ภาษี เป็นของกฎหมาย ไม่ใช่ของบริษัท)
+ */
 export async function savePayRatesAction(r: PayRates): Promise<SaveResult> {
   const supabase = await createClient();
   if (!r.effectiveFrom) return fail("ใส่วันที่เริ่มมีผลก่อน");
@@ -151,10 +189,11 @@ export async function deletePayRatesAction(effectiveFrom: string): Promise<SaveR
 
 // ── ตัวแปรกลาง ───────────────────────────────────────────────────────────────
 
-export async function savePayVariableAction(v: PayVariable): Promise<SaveResult> {
-  const supabase = await createClient();
+export async function savePayVariableAction(entityId: string, v: PayVariable): Promise<SaveResult> {
   if (!v.name.trim()) return fail("ตั้งชื่อตัวแปรที่คนอ่านรู้เรื่อง เช่น อัตราค่าล่วงเวลาต่อชั่วโมง");
-  const code = v.code.trim() || (await nextCode(supabase, "pay_variables", "var"));
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  const code = v.code.trim() || (await nextCode(supabase, entity, "pay_variables", "var"));
   if (v.source === "input" && !v.inputKey) return fail("เลือกช่องกรอกที่จะใช้เป็นตัวตั้ง");
 
   // 🚨 ด่านจริงของ "ชุดปิด" อยู่ตรงนี้ — anon key เป็นค่าสาธารณะ ยิง PostgREST ตรงได้
@@ -167,6 +206,7 @@ export async function savePayVariableAction(v: PayVariable): Promise<SaveResult>
   if (v.rounding && !VAR_ROUNDINGS.includes(v.rounding)) return fail("ค่าความละเอียดไม่ถูกต้อง");
 
   const { error } = await supabase.from("pay_variables").upsert({
+    entity_id: entity,
     code, name: v.name.trim(), source: v.source,
     const_value: v.constValue ?? 0, input_key: v.inputKey ?? null,
     // ★ เขียน op ลงไปเสมอ (ไม่ปล่อยว่างให้ไปพึ่งค่าปริยาย) — ข้อมูลที่อ่านแล้วเข้าใจได้เอง
@@ -180,15 +220,16 @@ export async function savePayVariableAction(v: PayVariable): Promise<SaveResult>
   return { ok: true };
 }
 
-export async function deletePayVariableAction(code: string): Promise<SaveResult> {
-  const supabase = await createClient();
-  // กันลบตัวแปรที่ยังมีรายการอ้างอยู่ — ลบแล้วรายการนั้นจะคิดได้ 0 เงียบ ๆ
+export async function deletePayVariableAction(entityId: string, code: string): Promise<SaveResult> {
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  // กันลบตัวแปรที่ยังมีรายการอ้างอยู่ — ลบแล้วรายการนั้นจะคิดได้ 0 เงียบ ๆ (รายการของกิจการเดียวกัน)
   const { data: used } = await supabase
-    .from("pay_components").select("name").eq("variable_code", code).limit(1);
+    .from("pay_components").select("name").eq("entity_id", entity).eq("variable_code", code).limit(1);
   if (used && used.length > 0) {
     return fail(`ลบไม่ได้ — รายการ "${used[0].name}" ยังใช้ตัวแปรนี้อยู่`);
   }
-  const { error } = await supabase.from("pay_variables").delete().eq("code", code);
+  const { error } = await supabase.from("pay_variables").delete().eq("entity_id", entity).eq("code", code);
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
   return { ok: true };
@@ -199,6 +240,7 @@ export async function deletePayVariableAction(code: string): Promise<SaveResult>
  * 🚨 ด่านจริงของชุดตัวเลือกอยู่ตรงนี้ — สูตรที่อ้างค่าจ้างจะวนกลับมาหาตัวเอง
  */
 export async function saveWorkDayRuleAction(
+  entityId: string,
   wage: WorkDayWageType,
   rule: Pick<PayVariable, "source" | "constValue" | "inputKey" | "steps">,
 ): Promise<SaveResult> {
@@ -209,8 +251,10 @@ export async function saveWorkDayRuleAction(
   for (const st of steps) {
     if (st.op && !VAR_OPS.includes(st.op)) return fail("ตัวดำเนินการต้องเป็น บวก/ลบ/คูณ/หาร เท่านั้น");
   }
-  const supabase = await createClient();
+  const { supabase, entity, err: gErr } = await writer(entityId, "pay.config");
+  if (gErr) return fail(gErr);
   const { error } = await supabase.from("pay_variables").upsert({
+    entity_id: entity,
     code: WORK_DAY_RULE_CODE[wage],
     name: WORK_DAY_RULE_NAME[wage],
     source: rule.source,
@@ -227,15 +271,17 @@ export async function saveWorkDayRuleAction(
 
 // ── ขาลงบัญชี ────────────────────────────────────────────────────────────────
 
-export async function savePayPostLegAction(l: PayPostLeg): Promise<SaveResult> {
-  const supabase = await createClient();
+export async function savePayPostLegAction(entityId: string, l: PayPostLeg): Promise<SaveResult> {
   if (!l.name.trim()) return fail("ตั้งชื่อขาที่จะขึ้นบนปุ่ม");
-  const code = l.code.trim() || (await nextCode(supabase, "pay_post_legs", "leg"));
   if (!l.category.trim()) return fail("กรอกหมวดรายจ่ายที่จะขึ้นบนรายการบัญชี");
   if (l.amountSource === "component" && !l.componentCode) {
     return fail("เลือกรายการที่จะเอายอดมาลงบัญชี");
   }
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  const code = l.code.trim() || (await nextCode(supabase, entity, "pay_post_legs", "leg"));
   const { error } = await supabase.from("pay_post_legs").upsert({
+    entity_id: entity,
     code, name: l.name.trim(), amount_source: l.amountSource,
     component_code: l.componentCode ?? null,
     split_by_employee: l.splitByEmployee ?? false,
@@ -250,9 +296,10 @@ export async function savePayPostLegAction(l: PayPostLeg): Promise<SaveResult> {
   return { ok: true };
 }
 
-export async function deletePayPostLegAction(code: string): Promise<SaveResult> {
-  const supabase = await createClient();
-  const { error } = await supabase.from("pay_post_legs").delete().eq("code", code);
+export async function deletePayPostLegAction(entityId: string, code: string): Promise<SaveResult> {
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  const { error } = await supabase.from("pay_post_legs").delete().eq("entity_id", entity).eq("code", code);
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
   return { ok: true };
@@ -260,8 +307,7 @@ export async function deletePayPostLegAction(code: string): Promise<SaveResult> 
 
 // ── พนักงาน ─────────────────────────────────────────────────────────────────
 
-export async function saveEmployeeAction(e: Partial<EmployeeRow>): Promise<SaveResult> {
-  const supabase = await createClient();
+export async function saveEmployeeAction(entityId: string, e: Partial<EmployeeRow>): Promise<SaveResult> {
   if (!e.name?.trim()) return fail("กรอกชื่อ-สกุล");
   if (!e.wageType) return fail("เลือกวิธีคิดค่าจ้าง");
   if (!(Number(e.baseWage) > 0)) return fail("ใส่ค่าจ้างมากกว่า 0");
@@ -288,9 +334,16 @@ export async function saveEmployeeAction(e: Partial<EmployeeRow>): Promise<SaveR
     active: e.active ?? true,
   };
 
+  // ★ D192: พนักงานเป็นของกิจการของจอ (ย้ายบริษัท = ปิดใช้ที่เดิม เพิ่มใหม่ที่ใหม่ · สเปกส่วนที่ 5)
+  const { supabase, entity, err } = await writer(entityId, "pay.write");
+  if (err) return fail(err);
+
   if (e.empId) {
-    const { error } = await supabase.from("employees").update(row).eq("emp_id", e.empId);
+    const { data: upd, error } = await supabase.from("employees").update(row)
+      .eq("entity_id", entity).eq("emp_id", e.empId).select("emp_id");
     if (error) return fail(mapDbError(error));
+    // RLS ปัดแถวกิจการอื่นทิ้งเงียบ ๆ — 0 แถว = ไม่ได้บันทึกจริง ต้องบอก ไม่ใช่ขึ้น "บันทึกแล้ว"
+    if (!upd?.length) return fail(`ไม่พบพนักงาน ${e.empId} ในกิจการ ${entity} — รีเฟรชหน้านี้ก่อน`);
     revalidatePath("/payroll");
     return { ok: true, data: { empId: e.empId } };
   }
@@ -298,7 +351,7 @@ export async function saveEmployeeAction(e: Partial<EmployeeRow>): Promise<SaveR
   const { data: idData, error: idErr } = await supabase.rpc("next_emp_id");
   if (idErr) return fail(mapDbError(idErr));
   const empId = idData as string;
-  const { error } = await supabase.from("employees").insert({ ...row, emp_id: empId });
+  const { error } = await supabase.from("employees").insert({ ...row, emp_id: empId, entity_id: entity });
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
   return { ok: true, data: { empId } };
@@ -307,19 +360,23 @@ export async function saveEmployeeAction(e: Partial<EmployeeRow>): Promise<SaveR
 // ── งวดจ่าย ─────────────────────────────────────────────────────────────────
 
 /** สร้างงวด + เติมบรรทัดให้พนักงานที่ยัง active (เรียกซ้ำได้ ไม่สร้างซ้ำ) */
-export async function createPeriodAction(input: {
+export async function createPeriodAction(entityId: string, input: {
   year: number; month: number; workDaysStd: number; payDate: string;
 }): Promise<SaveResult> {
-  const supabase = await createClient();
   if (!(input.workDaysStd > 0)) return fail("ใส่จำนวนวันทำงานมาตรฐานของเดือนนี้");
+  // ★ D192 (Q7): งวดเป็นของกิจการของจอ — 2 กิจการมีงวดเดือนเดียวกัน (PR-YYYY-MM) ของตัวเองได้
+  const { supabase, entity, err } = await writer(entityId, "pay.write");
+  if (err) return fail(err);
   const periodId = `PR-${input.year}-${String(input.month).padStart(2, "0")}`;
 
   const { data: exist, error: existErr } = await supabase
-    .from("payroll_periods").select("status, work_days_std").eq("period_id", periodId).maybeSingle();
+    .from("payroll_periods").select("status, work_days_std")
+    .eq("entity_id", entity).eq("period_id", periodId).maybeSingle();
   if (existErr) return fail(mapDbError(existErr));
 
   if (!exist) {
     const { error } = await supabase.from("payroll_periods").insert({
+      entity_id: entity,
       period_id: periodId, year: input.year, month: input.month,
       work_days_std: input.workDaysStd, pay_date: input.payDate || null,
     });
@@ -329,16 +386,17 @@ export async function createPeriodAction(input: {
   } else {
     const { error } = await supabase.from("payroll_periods")
       .update({ work_days_std: input.workDaysStd, pay_date: input.payDate || null })
-      .eq("period_id", periodId);
+      .eq("entity_id", entity).eq("period_id", periodId);
     if (error) return fail(mapDbError(error));
   }
 
   // เติมบรรทัดของคนที่ยังไม่มีในงวดนี้
   // 🚨 กรองด้วย **ช่วงเวลาที่เป็นลูกจ้างจริง** ไม่ใช่ธง active อย่างเดียว —
   //    คนที่ลาออกกลางเดือนยังต้องได้เงินงวดนั้น (ดูเหตุผลเต็มใน lib/payroll/employment)
+  //    ★ D192: พนักงานของกิจการของงวดเท่านั้น (FK บรรทัดงวด → พนักงาน พ่วงกิจการ · 0121)
   const [{ data: emps }, { data: rows, error: rowsErr }] = await Promise.all([
-    supabase.from("employees").select("emp_id, name, group_code, wage_type, start_date, end_date, active"),
-    supabase.from("payroll_items").select("emp_id, inputs").eq("period_id", periodId),
+    supabase.from("employees").select("emp_id, name, group_code, wage_type, start_date, end_date, active").eq("entity_id", entity),
+    supabase.from("payroll_items").select("emp_id, inputs").eq("entity_id", entity).eq("period_id", periodId),
   ]);
   if (rowsErr) return fail(mapDbError(rowsErr));
   const have = new Set((rows ?? []).map((r) => r.emp_id as string));
@@ -359,7 +417,7 @@ export async function createPeriodAction(input: {
       if ("workDaysOverride" in inputs) continue;
       const { error } = await supabase.from("payroll_items")
         .update({ inputs: { ...inputs, workDaysOverride: override } })
-        .eq("period_id", periodId).eq("emp_id", r.emp_id);
+        .eq("entity_id", entity).eq("period_id", periodId).eq("emp_id", r.emp_id);
       if (error) return fail(mapDbError(error));
     }
   }
@@ -374,10 +432,11 @@ export async function createPeriodAction(input: {
       ),
   );
   if (toAdd.length > 0) {
-    const carried = await carriedByEmployee(supabase, toAdd.map((e) => e.emp_id as string), periodId);
+    const carried = await carriedByEmployee(supabase, entity, toAdd.map((e) => e.emp_id as string), periodId);
     if (!carried.ok) return fail(carried.error);
     const { error } = await supabase.from("payroll_items").insert(
       toAdd.map((e) => ({
+        entity_id: entity,
         period_id: periodId, emp_id: e.emp_id, emp_name: e.name, group_code: e.group_code,
         inputs: {
           workDays: input.workDaysStd,
@@ -400,12 +459,13 @@ export async function createPeriodAction(input: {
  */
 async function carriedByEmployee(
   supabase: Awaited<ReturnType<typeof createClient>>,
+  entity: string,
   empIds: string[],
   periodId: string,
 ): Promise<{ ok: true; byEmp: Map<string, Record<string, number>> } | { ok: false; error: string }> {
   const byEmp = new Map<string, Record<string, number>>();
   const { data: flagged, error: fErr } = await supabase
-    .from("pay_inputs").select("code").eq("carry_forward", true);
+    .from("pay_inputs").select("code").eq("entity_id", entity).eq("carry_forward", true);
   if (fErr) return { ok: false, error: mapDbError(fErr) };
   const codes = (flagged ?? []).map((r) => r.code as string);
   if (codes.length === 0) return { ok: true, byEmp };
@@ -413,7 +473,7 @@ async function carriedByEmployee(
   // ★ รหัสงวดเป็น PR-YYYY-MM เรียงตามตัวอักษรได้ · ใหม่สุดมาก่อน → แถวแรกของคนนั้นคือแถวล่าสุด
   const { data: prev, error: pErr } = await supabase
     .from("payroll_items").select("emp_id, inputs")
-    .in("emp_id", empIds).lt("period_id", periodId)
+    .eq("entity_id", entity).in("emp_id", empIds).lt("period_id", periodId)
     .order("period_id", { ascending: false }).limit(empIds.length * 36);
   if (pErr) return { ok: false, error: mapDbError(pErr) };
 
@@ -440,21 +500,23 @@ export type LineInput = {
  * คำนวณทั้งงวดแล้วบันทึก — **แช่ผลลัพธ์ไว้** (computed + rates_snapshot)
  * 🪤 ห้ามคำนวณสดตอนเปิดดู ไม่งั้นลูกค้าแก้เกณฑ์กลางปีแล้วงวดที่ยื่นไปแล้วเปลี่ยนตัวเลขย้อนหลัง
  */
-export async function savePeriodLinesAction(periodId: string, lines: LineInput[]): Promise<SaveResult> {
-  const supabase = await createClient();
-  const { period } = await getPeriodDetail(periodId);
+export async function savePeriodLinesAction(entityId: string, periodId: string, lines: LineInput[]): Promise<SaveResult> {
+  const { supabase, entity, err } = await writer(entityId, "pay.write");
+  if (err) return fail(err);
+  const { period } = await getPeriodDetail(entity, periodId);
   if (!period) return fail("ไม่พบงวด " + periodId);
   if (period.status !== "draft") {
     return fail("งวดนี้ลงบัญชีไปแล้วบางส่วน — ต้องถอนการลงบัญชีให้ครบก่อนถึงจะแก้ตัวเลขได้");
   }
 
-  const cfg = await getPayrollConfig();
+  // ★ D192: กติกา/ค่าตั้งของกิจการของงวด (Q6) — สูตรคำนวณไม่เปลี่ยน เปลี่ยนแค่ "ชุดกติกาของบริษัทไหน"
+  const cfg = await getPayrollConfig(entity);
   const periodEnd = lastDayISO(period.year, period.month);
   const rates = ratesOn(cfg.rates, periodEnd);
   if (!rates) return fail(`ยังไม่มีชุดอัตราที่มีผลถึงวันที่ ${periodEnd} — ไปตั้งที่แท็บตั้งค่าการคำนวณก่อน`);
 
   // ★ ใช้ตัวอ่านเดียวกับที่หน้าจอใช้ (mapper เดียวกัน) → ประกอบ Employee ได้เหมือนกันเป๊ะ
-  const empById = new Map((await getEmployees()).map((e) => [e.empId, e]));
+  const empById = new Map((await getEmployees(entity)).map((e) => [e.empId, e]));
 
   for (const ln of lines) {
     const r = empById.get(ln.empId);
@@ -475,7 +537,7 @@ export async function savePeriodLinesAction(periodId: string, lines: LineInput[]
       deductions: result.line.deductions,
       net: result.line.net,
       updated_at: new Date().toISOString(),
-    }).eq("period_id", periodId).eq("emp_id", ln.empId);
+    }).eq("entity_id", entity).eq("period_id", periodId).eq("emp_id", ln.empId);
     if (error) return fail(mapDbError(error));
   }
 
@@ -486,12 +548,15 @@ export async function savePeriodLinesAction(periodId: string, lines: LineInput[]
 // ── ลงบัญชี ─────────────────────────────────────────────────────────────────
 
 export async function postPayrollAction(
+  entityId: string,
   periodId: string,
   legCode: string,
   date: string,
 ): Promise<SaveResult> {
-  const supabase = await createClient();
-  const [{ period, items }, cfg] = await Promise.all([getPeriodDetail(periodId), getPayrollConfig()]);
+  // ★ D192: ด่านก่อนอ่าน — แท็บค้างจอกิจการเก่าต้องได้ "รีเฟรช" ไม่ใช่ "ไม่พบงวด"
+  const { supabase, entity, err } = await writer(entityId, "pay.write");
+  if (err) return fail(err);
+  const [{ period, items }, cfg] = await Promise.all([getPeriodDetail(entity, periodId), getPayrollConfig(entity)]);
   if (!period) return fail("ไม่พบงวด " + periodId);
   if (!date) return fail("เลือกวันที่ลงบัญชีก่อน");
 
@@ -504,8 +569,10 @@ export async function postPayrollAction(
   const monthLabel = `${String(period.month).padStart(2, "0")}/${period.year}`;
   const lines = items.map((i) => ({ ...i, items: itemsOf(i) }));
 
+  // ★ D192 (Q9): บิลเข้ากิจการของงวด = กิจการของจอ (RPC ใช้ p_entity เป็นตัวจริง · entityId ในก้อนนี้แค่จดลง log)
+  //   เลิก payroll_entity — ปิด "2 นิยาม" (ลงบัญชีตามค่าตั้ง vs เอกสารยื่นตามงวด · R1)
   const base = {
-    entityId: cfg.entityId || period.entityId,
+    entityId: entity,
     accountName: account,
     category: leg.category,
     contactName: leg.contactName ?? "",
@@ -532,7 +599,7 @@ export async function postPayrollAction(
   }
 
   const { data, error } = await supabase.rpc("fn_post_payroll", {
-    p_period_id: periodId, p_kind: leg.code, p_date: date, p_payload: payload,
+    p_entity: entity, p_period_id: periodId, p_kind: leg.code, p_date: date, p_payload: payload,
   });
   if (error) return fail(mapDbError(error));
   const res = data as { ok: boolean; error?: string; duplicate?: boolean };
@@ -542,9 +609,12 @@ export async function postPayrollAction(
   revalidatePath("/accounting");
   return { ok: true, data: res };
 }
-export async function unpostPayrollAction(periodId: string, legCode: string): Promise<SaveResult> {
+export async function unpostPayrollAction(entityId: string, periodId: string, legCode: string): Promise<SaveResult> {
+  const entity = sanitizeEntityId(entityId);
+  if (!entity) return fail(NO_ENTITY);
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("fn_unpost_payroll", { p_period_id: periodId, p_kind: legCode });
+  // ด่านจริงอยู่ใน RPC (entity_guard) — ส่งกิจการของจอไปให้ DB ตัดสิน
+  const { data, error } = await supabase.rpc("fn_unpost_payroll", { p_entity: entity, p_period_id: periodId, p_kind: legCode });
   if (error) return fail(mapDbError(error));
   const res = data as { ok: boolean; error?: string };
   if (!res?.ok) return fail(res?.error ?? "ถอนการลงบัญชีไม่สำเร็จ");
@@ -625,9 +695,8 @@ export async function nextEmpWhtDocNoAction(entityId: string): Promise<string> {
  * ★ ไม่ส่ง `p_tx_ids` — ใบของพนักงานไม่ผูกกับ transaction ใบใดใบหนึ่ง (ขา NET ลงเป็นรายเดือน)
  *   ถ้าส่งไป RPC จะไปเขียน `payment_date` ทับรายการบัญชี ซึ่งไม่ใช่ความหมายของใบนี้
  */
-export async function issueEmp50TawiAction(input: {
+export async function issueEmp50TawiAction(entityId: string, input: {
   docNo: string;
-  entityId: string;
   empId: string;
   empName: string;
   address?: string;
@@ -639,7 +708,9 @@ export async function issueEmp50TawiAction(input: {
   if (!input.docNo.trim()) return fail("ยังไม่ได้ระบุเลขที่เอกสาร");
   if (!input.empId) return fail("ยังไม่ได้เลือกพนักงาน");
 
-  const supabase = await createClient();
+  // ★ D192 (Q7): 50ทวิ ของพนักงานออกในนามกิจการของงวด = กิจการของจอ (ด่านก่อน — แท็บค้างจอ = บล็อก)
+  const { supabase, entity, err } = await writer(entityId, "pay.write");
+  if (err) return fail(err);
   const { data, error } = await supabase.rpc("fn_issue_wht", {
     p_doc_no: input.docNo.trim(),
     p_tx_ids: [],
@@ -652,7 +723,7 @@ export async function issueEmp50TawiAction(input: {
     p_income_seq: 1, // มาตรา 40(1) เงินเดือน ค่าจ้าง
     p_base_amount: input.income,
     p_payment_date: null,
-    p_entity_id: input.entityId,
+    p_entity_id: entity,
     p_contact_id: null, // ★ ลูกจ้างไม่ได้อยู่ใน contacts โดยตั้งใจ (D66)
     p_emp_id: input.empId,
     p_tax_year: input.taxYearBE,
@@ -677,11 +748,12 @@ const VAR_ROUNDINGS: string[] = ["none", "int", "dec2"];
  * ★ เขียนใหม่ทั้งชุดตามลำดับที่ส่งมา (ไม่ใช่สลับทีละคู่) — ลำดับที่เห็นบนจอ
  *   คือลำดับที่บันทึก ไม่มีทางเหลื่อมกัน แม้ค่า sort เดิมจะซ้ำ/ข้ามเลข
  */
-export async function reorderPayInputsAction(codes: string[]): Promise<SaveResult> {
-  const supabase = await createClient();
+export async function reorderPayInputsAction(entityId: string, codes: string[]): Promise<SaveResult> {
   if (codes.length === 0) return { ok: true };
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
   for (let i = 0; i < codes.length; i++) {
-    const { error } = await supabase.from("pay_inputs").update({ sort: i }).eq("code", codes[i]);
+    const { error } = await supabase.from("pay_inputs").update({ sort: i }).eq("entity_id", entity).eq("code", codes[i]);
     if (error) return fail(mapDbError(error));
   }
   revalidatePath("/payroll");
@@ -699,10 +771,12 @@ export async function reorderPayInputsAction(codes: string[]): Promise<SaveResul
  */
 async function nextCode(
   supabase: Awaited<ReturnType<typeof createClient>>,
+  entity: string,
   table: "pay_inputs" | "pay_variables" | "pay_components" | "pay_post_legs",
   prefix: string,
 ): Promise<string> {
-  const { data } = await supabase.from(table).select("code");
+  // ★ D192: รหัสไม่ซ้ำ "ในกิจการ" (PK พ่วงกิจการ · Q6) — กิจการอื่นใช้รหัสเดียวกันได้
+  const { data } = await supabase.from(table).select("code").eq("entity_id", entity);
   let max = 0;
   for (const r of data ?? []) {
     const m = /^([a-z_]+)(\d+)$/.exec(String((r as { code: string }).code ?? ""));
@@ -720,16 +794,17 @@ async function nextCode(
  *
  * 🚨 งวดที่ลงบัญชีไปแล้วห้ามลบ — ยอดที่ลงบัญชี/ยื่นไปแล้วจะไม่ตรงกับงวดทันที
  */
-export async function removePeriodLineAction(periodId: string, empId: string): Promise<SaveResult> {
-  const supabase = await createClient();
+export async function removePeriodLineAction(entityId: string, periodId: string, empId: string): Promise<SaveResult> {
+  const { supabase, entity, err } = await writer(entityId, "pay.write");
+  if (err) return fail(err);
   const { data: period } = await supabase
-    .from("payroll_periods").select("status").eq("period_id", periodId).maybeSingle();
+    .from("payroll_periods").select("status").eq("entity_id", entity).eq("period_id", periodId).maybeSingle();
   if (!period) return fail("ไม่พบงวด " + periodId);
   if (period.status !== "draft") {
     return fail("งวดนี้ลงบัญชีไปแล้ว — ต้องถอนการลงบัญชีให้ครบก่อนถึงจะเอาคนออกจากงวดได้");
   }
   const { error } = await supabase
-    .from("payroll_items").delete().eq("period_id", periodId).eq("emp_id", empId);
+    .from("payroll_items").delete().eq("entity_id", entity).eq("period_id", periodId).eq("emp_id", empId);
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
   return { ok: true };

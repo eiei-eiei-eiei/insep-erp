@@ -4,10 +4,10 @@
  * `app_settings.entity_id` : null = ค่ากลางทั้ง tenant · มีค่า = ของกิจการนั้น
  * ตัวอ่านมีที่เดียวคือ SQL `settings_for(kinds, entity)` — ของกิจการ → ไม่มี ⇒ ค่ากลาง (สเปกส่วนที่ 6)
  *
- * 🚨 ฝาแฝด SQL: `ENTITY_SETTING_KINDS` ↔ CHECK `app_settings_entity_scope_check` (นิยามล่าสุด · 0120)
- *    (lib/sales + lib/bar entityWorkspaceSql.test.ts อ่าน SQL มาเทียบ) — kind ในลิสต์นี้ **ต้องมี** entity_id · นอกลิสต์ **ห้ามมี**
+ * 🚨 ฝาแฝด SQL: `ENTITY_SETTING_KINDS` ↔ CHECK `app_settings_entity_scope_check` (นิยามล่าสุด · 0121)
+ *    (lib/sales + lib/bar + lib/payroll entityWorkspaceSql.test.ts อ่าน SQL มาเทียบ) — kind ในลิสต์นี้ **ต้องมี** entity_id · นอกลิสต์ **ห้ามมี**
  *    ⇒ ลืมส่งกิจการ = DB ล้มดัง ไม่ตกเป็นค่ากลางเงียบ ๆ (= บัญชีรับเงินของกิจการหนึ่งไปโผล่อีกกิจการ)
- * 🔁 เฟส 5-6 (เงินเดือน · LINE) เติม kind ของตัวเองที่นี่ + migration ใหม่ที่แก้ CHECK
+ * 🔁 เฟส 6 (LINE) เติม kind ของตัวเองที่นี่ + migration ใหม่ที่แก้ CHECK
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mapDbError } from "./dbError";
@@ -33,11 +33,27 @@ export const BAR_SETTING_KINDS = [
 ] as const;
 export type BarSettingKind = (typeof BAR_SETTING_KINDS)[number];
 
+/**
+ * D192 (0121) — ค่าตั้งเงินเดือนเป็นของกิจการ (Q6 · บัญชีจ่ายเงินเดือนผูกบริษัท · กติกาแยกต่อบริษัท)
+ * ★ `payroll_entity` ไม่อยู่ในลิสต์ — ยุบแล้ว (Q9) แถวเก่าเป็นค่ากลางที่ไม่มีใครอ่าน
+ * ★ `pay_group` เป็นลิสต์หลายแถว (กลุ่มพนักงาน) · ที่เหลือแถวเดียว
+ */
+export const PAYROLL_SETTING_KINDS = [
+  "payroll_pay_account",
+  "payroll_sso_account",
+  "payroll_wht_account",
+  "payroll_hours_per_day",
+  "payroll_rounding",
+  "pay_group",
+] as const;
+export type PayrollSettingKind = (typeof PAYROLL_SETTING_KINDS)[number];
+
 export const ENTITY_SETTING_KINDS = [
   "sales_revenue_account",
   "sales_cash_account",
   "pos_walkin_contact",
   ...BAR_SETTING_KINDS,
+  ...PAYROLL_SETTING_KINDS,
 ] as const;
 export type EntitySettingKind = (typeof ENTITY_SETTING_KINDS)[number];
 

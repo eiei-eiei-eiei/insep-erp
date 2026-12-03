@@ -229,7 +229,7 @@ export async function createTenant(
   if (sErr) fail(`ตั้งแบรนด์: ${sErr.message}`);
 
   // ★ สูตรวันทำงานเริ่มต้นเป็นแถวจริง ลูกค้าเห็นในหน้าตั้งค่าว่าระบบคิดจากอะไร (D152)
-  const { error: wErr } = await db.from("pay_variables").insert(defaultWorkDayRows(tenantId));
+  const { error: wErr } = await db.from("pay_variables").insert(defaultWorkDayRows(tenantId, input.entityId));
   if (wErr) fail(`ตั้งสูตรวันทำงานเริ่มต้น: ${wErr.message}`);
 
   // ── 4. ผู้ใช้ role main ──

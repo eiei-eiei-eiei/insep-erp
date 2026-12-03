@@ -47,8 +47,9 @@ beforeAll(async () => {
     tenant_id: T.tenantId, entity_id: T.entityId,
     emp_id: "EMP-9001", name: "พนักงานทดสอบสิทธิ์", wage_type: "monthly", base_wage: 15000,
   });
+  // D192 — กติกาเงินเดือนเป็นของกิจการ (0121 · entity_id not null) · ผู้ใช้ไม่ส่ง header = กิจการหลัก
   await admin().from("pay_components").insert({
-    tenant_id: T.tenantId, code: "base", name: "เงินเดือน", kind: "earning", method: "manual",
+    tenant_id: T.tenantId, entity_id: T.entityId, code: "base", name: "เงินเดือน", kind: "earning", method: "manual",
   });
   for (const r of ROLES_UNDER_TEST) {
     as[r] = (await seedUser(T, r)).client;
@@ -252,7 +253,7 @@ describe("🚨 ยิง RPC ตรงโดยไม่ผ่านหน้า
 
   it("ฝ่ายขายลงบัญชีเงินเดือนไม่ได้", async () => {
     const { error } = await as.sales.rpc("fn_post_payroll", {
-      p_period_id: "zz-ไม่มีจริง", p_kind: "NET",
+      p_entity: T.entityId, p_period_id: "zz-ไม่มีจริง", p_kind: "NET",
       p_date: "2026-08-31", p_payload: {},
     });
     expect(error, "ต้องมี error").not.toBeNull();

@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { mustRead } from "@/lib/shared/dbError";
+import { PAYROLL_SETTING_KINDS, readSettings } from "@/lib/shared/entitySettings";
 import type { ReportSource } from "@/lib/payroll/report";
 import { countsForFiling, keepFiledItems } from "@/lib/payroll/filings";
 import type { FilingItem, FilingEmployee, PeriodFilingStatus } from "@/lib/payroll/filings";
@@ -17,8 +18,11 @@ import type {
 /**
  * ข้อมูลของโมดูลเงินเดือน
  *
- * ★ ทุก query อาศัย RLS ของ 0040 กรองให้ (tenant + role main + entity scope)
+ * ★ ทุก query อาศัย RLS กรองให้ (tenant + cap + กิจการที่เลือกอยู่ · 0121)
  *   ไม่ต้องใส่ .eq("tenant_id", …) เอง — และห้ามใส่ เพราะ my_tenant() เป็นแหล่งความจริงเดียว
+ * ★ ทาง Y เฟส 5 (D192): ทุกตัวอ่านรับ "กิจการของจอ" (entityId) แล้วกรอง entity_id ซ้ำอีกชั้น
+ *   ⇒ แท็บที่ค้างจอกิจการ A หลังอีกแท็บสลับเป็น B จะอ่านได้ "ว่าง" แทนที่จะเอาข้อมูลของ B มาโชว์ใต้ป้าย A
+ *   (ข้อสังเกตของเฟส 3 ใน NEXT_STEPS — "ลืมกรอง = มองไม่เห็น" ไม่ใช่ "เห็นของอีกกิจการ")
  */
 
 export type PayInput = { code: string; label: string; unit: string | null; sort: number; active: boolean; carryForward: boolean };
@@ -70,10 +74,9 @@ export type ItemRow = {
 };
 
 /** ค่าตั้งของโมดูล (app_settings) + กลุ่มพนักงาน */
-export async function getPayrollConfig(): Promise<{
+export async function getPayrollConfig(entityId: string): Promise<{
   settings: PayrollSettings;
   groups: string[];
-  entityId: string;
   /** บัญชีเงินหลักที่ใช้จ่ายเงินเดือน (ขาที่ไม่ระบุบัญชีจะใช้ตัวนี้) */
   payAccount: string;
   /** รายชื่อบัญชีเงินที่มีอยู่จริง — ให้หน้าจอทำเป็นดร็อปดาวน์ ไม่ต้องพิมพ์เอง */
@@ -91,21 +94,18 @@ export async function getPayrollConfig(): Promise<{
   rates: PayRates[];
 }> {
   const supabase = await createClient();
-  const [s, inputs, comps, vars, legs, rates, accts, cats, contacts] = await Promise.all([
-    supabase.from("app_settings").select("kind, value, sort").in("kind", [
-      "pay_group",
-      "payroll_entity",
-      "payroll_pay_account",
-      "payroll_hours_per_day",
-      "payroll_rounding",
-      // ★ รายการหมวดรายจ่ายชุดเดียวกับที่ฝั่งบัญชีใช้ทำดร็อปดาวน์ของตัวเอง
-      //   (หมวดที่ตั้งไว้แต่ยังไม่เคยลงบัญชีจริงจะไม่โผล่ถ้าดูแต่ transactions)
-      "expense_cat",
-    ]).order("sort"),
-    supabase.from("pay_inputs").select("code, label, unit, sort, active, carry_forward").order("sort"),
-    supabase.from("pay_components").select("*").order("sort"),
-    supabase.from("pay_variables").select("*").order("sort"),
-    supabase.from("pay_post_legs").select("*").order("sort"),
+  const [rows, inputs, comps, vars, legs, rates, accts, cats, contacts] = await Promise.all([
+    // ★ D192: ค่าตั้งเงินเดือนเป็นของกิจการ — อ่านผ่าน settings_for() ของกิจการของจอ (ตัวอ่านเดียว · D190)
+    //   เลิก payroll_entity (Q9 — กิจการของเงินเดือน = กิจการที่เลือกอยู่)
+    //   ★ expense_cat = รายการหมวดรายจ่ายชุดเดียวกับที่ฝั่งบัญชีใช้ (ค่ากลาง)
+    //     (หมวดที่ตั้งไว้แต่ยังไม่เคยลงบัญชีจริงจะไม่โผล่ถ้าดูแต่ transactions)
+    //   🚨 readSettings โยน error เมื่ออ่านไม่ได้ (D89) — ไม่ใช่ "ยังไม่ได้ตั้งบัญชีจ่ายเงินเดือน"
+    readSettings(supabase, [...PAYROLL_SETTING_KINDS, "expense_cat"], entityId),
+    // ★ กติกาเป็นของกิจการ (Q6) — RLS กรองให้แล้ว · eq ซ้ำกันแท็บค้างจอ
+    supabase.from("pay_inputs").select("code, label, unit, sort, active, carry_forward").eq("entity_id", entityId).order("sort"),
+    supabase.from("pay_components").select("*").eq("entity_id", entityId).order("sort"),
+    supabase.from("pay_variables").select("*").eq("entity_id", entityId).order("sort"),
+    supabase.from("pay_post_legs").select("*").eq("entity_id", entityId).order("sort"),
     supabase.from("pay_rates").select("*").order("effective_from", { ascending: false }),
     supabase.from("bank_accounts").select("account_name, active").order("account_name"),
     // ★ ข้อเสนอแนะเท่านั้น — ขาลงบัญชียัง "พิมพ์เองได้" ตามที่ตัดสินไว้ใน D67
@@ -118,7 +118,6 @@ export async function getPayrollConfig(): Promise<{
     supabase.from("contacts").select("name").order("name").limit(500),
   ]);
 
-  const rows = s.data ?? [];
   const list = (k: string) => rows.filter((r) => r.kind === k).map((r) => r.value as string);
   const one = (k: string) => list(k)[0] ?? "";
   const varRows = (vars.data ?? []).map(toVariable);
@@ -130,7 +129,6 @@ export async function getPayrollConfig(): Promise<{
       rounding: one("payroll_rounding") === "satang" ? "satang" : "baht",
     },
     groups: list("pay_group"),
-    entityId: one("payroll_entity"),
     payAccount: one("payroll_pay_account"),
     // ★ D125: ตัดบัญชีที่ปิดใช้ออก แต่คงบัญชีที่ตั้งไว้แล้ว (บัญชีจ่ายหลัก + ของขาลงบัญชี)
     bankAccounts: (accts.data ?? [])
@@ -153,23 +151,24 @@ export async function getPayrollConfig(): Promise<{
   };
 }
 
-export async function getEmployees(): Promise<EmployeeRow[]> {
+export async function getEmployees(entityId: string): Promise<EmployeeRow[]> {
   const supabase = await createClient();
-  const { data } = await supabase.from("employees").select("*").order("emp_id");
+  const { data } = await supabase.from("employees").select("*").eq("entity_id", entityId).order("emp_id");
   return (data ?? []).map(toEmployee);
 }
 
-export async function getPeriods(): Promise<PeriodRow[]> {
+export async function getPeriods(entityId: string): Promise<PeriodRow[]> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("payroll_periods")
     .select("period_id, entity_id, year, month, work_days_std, pay_date, status, post_state")
+    .eq("entity_id", entityId)
     .order("period_id", { ascending: false })
     .limit(36);
   return (data ?? []).map(toPeriod);
 }
 
-export async function getPeriodDetail(periodId: string): Promise<{
+export async function getPeriodDetail(entityId: string, periodId: string): Promise<{
   period: PeriodRow | null;
   items: ItemRow[];
   /** กิจการของงวด — หัวสลิปเงินเดือน (ชื่อ/ที่อยู่/เลขผู้เสียภาษี) · null = อ่านไม่สำเร็จ */
@@ -180,9 +179,10 @@ export async function getPeriodDetail(periodId: string): Promise<{
     supabase
       .from("payroll_periods")
       .select("period_id, entity_id, year, month, work_days_std, pay_date, status, post_state")
+      .eq("entity_id", entityId)
       .eq("period_id", periodId)
       .maybeSingle(),
-    supabase.from("payroll_items").select("*").eq("period_id", periodId).order("emp_id"),
+    supabase.from("payroll_items").select("*").eq("entity_id", entityId).eq("period_id", periodId).order("emp_id"),
   ]);
   const period = p.data ? toPeriod(p.data) : null;
   // 🪤 อ่านกิจการไม่สำเร็จ → คืน null (ไม่ throw) — หน้างวดจ่ายยังต้องเปิดได้
@@ -190,7 +190,7 @@ export async function getPeriodDetail(periodId: string): Promise<{
   let entity: FilingEntity | null = null;
   if (period) {
     try {
-      entity = await filingEntity(period.entityId || null);
+      entity = await filingEntity(period.entityId);
     } catch {
       entity = null;
     }
@@ -349,7 +349,7 @@ function toItem(r: any): ItemRow {
  * ข้อมูลรายงานของปีหนึ่ง — อ่านจาก `computed` ที่แช่ไว้ตอนกดบันทึกเท่านั้น
  * 🪤 ห้ามคำนวณสดจาก config ไม่งั้นรายงานของงวดเก่าจะขยับตามเกณฑ์ที่แก้ทีหลัง
  */
-export async function getPayrollReportSource(year: number): Promise<ReportSource[]> {
+export async function getPayrollReportSource(entityId: string, year: number): Promise<ReportSource[]> {
   const supabase = await createClient();
   // ★ ต้องดึง employees มาด้วย — **ชื่อ = ค่าปัจจุบันเสมอ · ตัวเงิน = ค่าที่แช่ไว้เสมอ** (D75/D80)
   //   ของเดิม query แต่ payroll_items → รายงานทั้งปีติดชื่อ snapshot ค้างไปด้วย
@@ -357,9 +357,10 @@ export async function getPayrollReportSource(year: number): Promise<ReportSource
     supabase
       .from("payroll_items")
       .select("period_id, emp_id, emp_name, group_code, computed, base_amount, gross, sso, sso_employer, wht, net")
+      .eq("entity_id", entityId)
       .like("period_id", `PR-${year}-%`)
       .order("period_id"),
-    supabase.from("employees").select("emp_id, name"),
+    supabase.from("employees").select("emp_id, name").eq("entity_id", entityId),
   ]);
   // 🚨 D89 — ยอดทั้งปีหายเงียบ ๆ = รายงานเงินเดือนผิดโดยไม่มีอะไรฟ้อง
   const nameNow = new Map(
@@ -392,11 +393,13 @@ export type FilingData = {
   emps: FilingEmployee[];
 };
 
-/** ข้อมูลกิจการที่ออกเอกสาร — งวด/ปีอ้าง entity_id ของตัวเอง */
-async function filingEntity(entityId: string | null): Promise<FilingEntity> {
+/**
+ * ข้อมูลกิจการที่ออกเอกสาร — **กิจการของงวด = กิจการของจอ** (D192 · Q7)
+ * ★ เลิกตกไปใช้กิจการหลัก (is_default) เมื่อไม่รู้กิจการ — ภงด.1/50ทวิ ออกในนามบริษัทผิด = เอกสารราชการผิด
+ */
+async function filingEntity(entityId: string): Promise<FilingEntity> {
   const supabase = await createClient();
-  let q = supabase.from("entities").select("entity_id, name, tax_id, branch, address, sso_employer_no");
-  q = entityId ? q.eq("entity_id", entityId) : q.eq("is_default", true);
+  const q = supabase.from("entities").select("entity_id, name, tax_id, branch, address, sso_employer_no").eq("entity_id", entityId);
   // 🚨 D89 — อ่านไม่ได้ = ชื่อ/เลขผู้เสียภาษี/เลขนายจ้าง สปส. ว่างบนแบบที่ยื่นราชการ
   const data = mustRead<any>(await q.maybeSingle(), "ข้อมูลกิจการสำหรับเอกสารยื่น");
   return {
@@ -439,6 +442,7 @@ function toFilingEmployee(r: any): FilingEmployee {
 
 /** เอกสารรายเดือน (ภงด.1 · สปส.1-10) */
 export async function getFilingPeriod(
+  entityId: string,
   periodId: string,
 ): Promise<FilingData & { period: PeriodRow | null }> {
   const supabase = await createClient();
@@ -446,14 +450,16 @@ export async function getFilingPeriod(
     supabase
       .from("payroll_periods")
       .select("period_id, entity_id, year, month, work_days_std, pay_date, status, post_state")
+      .eq("entity_id", entityId)
       .eq("period_id", periodId)
       .maybeSingle(),
     supabase
       .from("payroll_items")
       .select("period_id, emp_id, emp_name, computed, gross, sso, sso_employer, wht")
+      .eq("entity_id", entityId)
       .eq("period_id", periodId)
       .order("emp_id"),
-    supabase.from("employees").select("emp_id, name, national_id, sso_no, address, sso_exempt"),
+    supabase.from("employees").select("emp_id, name, national_id, sso_no, address, sso_exempt").eq("entity_id", entityId),
   ]);
 
   const period = p.data ? toPeriod(p.data) : null;
@@ -465,7 +471,8 @@ export async function getFilingPeriod(
 
   return {
     period,
-    entity: await filingEntity(period?.entityId ?? null),
+    // ★ D192: ออกในนามกิจการของงวด = กิจการของจอ (งวดอ่านด้วย eq entity_id แล้ว)
+    entity: await filingEntity(entityId),
     // 🚨 D89 — อ่านไม่ได้แล้วปล่อยผ่าน = ยื่น ภงด.1/สปส.1-10 ขาดพนักงาน
     items: filed ? mustRead<any[]>(it, "รายการเงินเดือนของงวด").map(toFilingItem) : [],
     emps: mustRead<any[]>(em, "ทะเบียนพนักงาน").map(toFilingEmployee),
@@ -474,6 +481,7 @@ export async function getFilingPeriod(
 
 /** เอกสารรายปี (ภงด.1ก · 50ทวิ) — `year` เป็น ค.ศ. ตาม period_id */
 export async function getFilingYear(
+  entityId: string,
   year: number,
 ): Promise<FilingData & { certs: EmpCertRow[]; draftPeriodIds: string[] }> {
   const supabase = await createClient();
@@ -481,21 +489,24 @@ export async function getFilingYear(
     supabase
       .from("payroll_items")
       .select("period_id, emp_id, emp_name, computed, gross, sso, sso_employer, wht")
+      .eq("entity_id", entityId)
       .like("period_id", `PR-${year}-%`)
       .order("emp_id"),
-    supabase.from("employees").select("emp_id, name, national_id, sso_no, address, sso_exempt"),
+    supabase.from("employees").select("emp_id, name, national_id, sso_no, address, sso_exempt").eq("entity_id", entityId),
     supabase
       .from("wht_certificates")
       // contact_name = ชื่อที่พิมพ์ลงใบ ณ วันออก — ใบที่ออกแล้วต้องพิมพ์ซ้ำได้เหมือนเดิมเป๊ะ (D80)
       .select("doc_no, issue_date, emp_id, tax_year, base_amount, wht_amount, contact_name")
+      .eq("entity_id", entityId)
       .eq("tax_year", year + 543)
       .not("emp_id", "is", null),
-    // 🪤 กิจการต้องมาจาก **งวดของปีนั้นจริง ๆ** ไม่ใช่กิจการปริยายของ tenant —
-    //    โรงที่รันเงินเดือนใต้กิจการที่ 2 จะได้หัวเอกสาร/เลข 50ทวิ ผิดกิจการทันที
+    // 🪤 กิจการต้องเป็น **กิจการของงวดของปีนั้น** ไม่ใช่กิจการปริยายของ tenant —
+    //    ★ D192: งวดเป็นของกิจการ (PK พ่วงกิจการ · Q7) ⇒ อ่านงวดของกิจการของจอเท่านั้น = หัวเอกสารเป็นกิจการนี้เสมอ
     //    ★ D81: ดึง status มาด้วย เพราะต้องคัดงวดร่างออกจากยอดทั้งปี
     supabase
       .from("payroll_periods")
       .select("period_id, entity_id, status")
+      .eq("entity_id", entityId)
       .like("period_id", `PR-${year}-%`)
       .order("period_id"),
   ]);
@@ -504,9 +515,6 @@ export async function getFilingYear(
   const periods = mustRead<PeriodStatusRow[]>(per, "รายชื่องวดของปีนี้");
   const filed = periods.filter((p) => countsForFiling(p.status));
   const draftPeriodIds = periods.filter((p) => !countsForFiling(p.status)).map((p) => p.period_id);
-
-  // กิจการเอาจากงวดที่**นับได้**ก่อน — ปีที่มีแต่งวดร่างค่อยตกไปใช้งวดแรกที่มี
-  const entityId = (filed[0] ?? periods[0])?.entity_id ?? null;
 
   return {
     entity: await filingEntity(entityId),
@@ -537,3 +545,22 @@ export type EmpCertRow = {
   /** ชื่อที่พิมพ์ลงใบตอนออก — ใช้ตอนแสดง/พิมพ์ซ้ำใบที่ออกแล้ว ห้ามแทนด้วยชื่อปัจจุบัน */
   empName: string;
 };
+
+/**
+ * รหัส+ชื่อกิจการอื่น (ในสิทธิ์ผู้ใช้) ที่มีงวด/พนักงาน — ป้าย "งวดเดิมอยู่กิจการอื่น — สลับไป?" (D192 · สเปกส่วนที่ 11)
+ * ★ คืนว่างเมื่อกิจการของจอมีข้อมูลเงินเดือนอยู่แล้ว (มีหลายกิจการเป็นเรื่องปกติ ไม่ต้องบอก)
+ * 🚨 D89: อ่านไม่ได้ ≠ ไม่มีงวดที่อื่น — แต่ป้ายนี้เป็นตัวช่วย ไม่ใช่ข้อมูลเงิน ⇒ อ่านไม่ได้ = ไม่โชว์ป้าย (ไม่ล้มทั้งหน้า)
+ */
+export async function getPayrollElsewhere(entityId: string): Promise<{ id: string; name: string }[]> {
+  const supabase = await createClient();
+  const [withPay, ents] = await Promise.all([
+    supabase.rpc("fn_payroll_data_entities"),
+    supabase.from("entities").select("entity_id, name").order("entity_id"),
+  ]);
+  if (withPay.error || ents.error) return [];
+  const has = new Set((withPay.data ?? []) as string[]);
+  if (has.has(entityId)) return [];
+  return (ents.data ?? [])
+    .filter((e) => has.has(e.entity_id as string) && e.entity_id !== entityId)
+    .map((e) => ({ id: e.entity_id as string, name: e.name as string }));
+}

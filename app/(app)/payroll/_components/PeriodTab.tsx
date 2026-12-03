@@ -1,5 +1,6 @@
 "use client";
 
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { showToast } from "@/lib/shared/toast";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -60,6 +61,7 @@ export function PeriodTab({
   const df = useDateFmt();
   const router = useRouter();
   const { pending, run, setMsg } = useSaver();
+  const { entityId } = useScreenEntity();
   const { confirmNode, ask } = useConfirm();
   const now = new Date();
 
@@ -83,7 +85,7 @@ export function PeriodTab({
   const load = useCallback((id: string) => {
     if (!id) return;
     setLoading(true);
-    getPeriodDetailAction(id).then((d) => {
+    getPeriodDetailAction(entityId, id).then((d) => {
       setPeriod(d.period);
       setItems(d.items);
       setEntity(d.entity);
@@ -106,7 +108,7 @@ export function PeriodTab({
       setBaseline(loaded);
       setLoading(false);
     });
-  }, []);
+  }, [entityId]);
 
   useEffect(() => { if (active && periodId) load(periodId); }, [active, periodId, load]);
 
@@ -216,7 +218,7 @@ export function PeriodTab({
   }
 
   function doSave() {
-    run(() => savePeriodLinesAction(periodId, Object.values(draft)), "คำนวณและบันทึกแล้ว", () => {
+    run(() => savePeriodLinesAction(entityId, periodId, Object.values(draft)), "คำนวณและบันทึกแล้ว", () => {
       load(periodId);
       router.refresh();
     });
@@ -224,7 +226,7 @@ export function PeriodTab({
 
   function doPost(legCode: string, name: string, date: string) {
     if (!date) { showToast({ ok: false, text: "เลือกวันที่ลงบัญชีก่อน" }); return; }
-    run(() => postPayrollAction(periodId, legCode, date), `ลงบัญชี${name}แล้ว`, () => {
+    run(() => postPayrollAction(entityId, periodId, legCode, date), `ลงบัญชี${name}แล้ว`, () => {
       load(periodId);
       router.refresh();
     });
@@ -232,7 +234,7 @@ export function PeriodTab({
 
   async function doUnpost(legCode: string, name: string) {
     if (!(await ask({ title: `ถอนการลงบัญชี${name}?`, detail: `รายการในบัญชีจะถูกเปลี่ยนเป็น "ยกเลิก" (ไม่ได้ลบทิ้ง)`, confirmText: "ถอนการลงบัญชี", cancelText: "กลับ", danger: true }))) return;
-    run(() => unpostPayrollAction(periodId, legCode), "ถอนแล้ว", () => {
+    run(() => unpostPayrollAction(entityId, periodId, legCode), "ถอนแล้ว", () => {
       load(periodId);
       router.refresh();
     });
@@ -360,7 +362,7 @@ export function PeriodTab({
           <SaveButton
             pending={pending}
             onClick={() =>
-              run(() => createPeriodAction({ year, month, workDaysStd, payDate }), "สร้าง/อัปเดตงวดแล้ว", (d) => {
+              run(() => createPeriodAction(entityId, { year, month, workDaysStd, payDate }), "สร้าง/อัปเดตงวดแล้ว", (d) => {
                 const r = d as { periodId: string; rebased: number; kept: number };
                 setPeriodId(r.periodId);
                 load(r.periodId);
@@ -527,7 +529,7 @@ export function PeriodTab({
                                 disabled={pending}
                                 onClick={async () => {
                                   if (await ask({ title: `เอา ${nameOf(it, employees)} ออกจากงวดนี้?`, detail: "ค่าที่กรอกไว้ของคนนี้ในงวดจะหายไปด้วย", confirmText: "เอาออก" })) {
-                                    run(() => removePeriodLineAction(periodId, it.empId), "เอาออกจากงวดแล้ว", () => load(periodId));
+                                    run(() => removePeriodLineAction(entityId, periodId, it.empId), "เอาออกจากงวดแล้ว", () => load(periodId));
                                   }
                                 }}
                                 className="text-xs text-crit hover:underline"

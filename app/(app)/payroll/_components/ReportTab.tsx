@@ -1,5 +1,6 @@
 "use client";
 
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { useCallback, useEffect, useState } from "react";
 import { Card, Field, NumBox, Empty, fmt, LoadError } from "@/lib/shared/ui";
 import { buildPayrollReport, type PayrollReport } from "@/lib/payroll/report";
@@ -13,6 +14,7 @@ import { SkeletonTable } from "@/lib/shared/page";
  * ★ ไม่ต้องมีตารางใหม่ — ข้อมูลมาจาก `payroll_items.computed` ที่แช่ไว้ตอนกดบันทึกอยู่แล้ว
  */
 export function ReportTab({ active }: { active: boolean }) {
+  const { entityId } = useScreenEntity();
   const [year, setYear] = useState(new Date().getFullYear());
   const [report, setReport] = useState<PayrollReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -21,7 +23,7 @@ export function ReportTab({ active }: { active: boolean }) {
   const load = useCallback((y: number) => {
     setLoading(true);
     setErr(false);
-    getPayrollReportAction(y)
+    getPayrollReportAction(entityId, y)
       .then((src) => {
         setReport(buildPayrollReport(src));
         setLoading(false);
@@ -31,7 +33,7 @@ export function ReportTab({ active }: { active: boolean }) {
         setErr(true);
         setLoading(false);
       });
-  }, []);
+  }, [entityId]);
 
   useEffect(() => { if (active) load(year); }, [active, year, load]);
 

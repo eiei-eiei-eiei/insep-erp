@@ -36,8 +36,9 @@ beforeAll(async () => {
     { tenant_id: A.tenantId, entity_id: A.entityId, kind: "sales_revenue_account", value: OLD },
     { tenant_id: A.tenantId, entity_id: A.entityId, kind: "bar_cash_account", value: SETTING_ONLY },
   ])).error);
+  // D192 — ขาลงบัญชีเป็นกติกาต่อกิจการ (0121 · entity_id not null ไม่มีค่าปริยาย)
   must("ขาลงบัญชี", (await db.from("pay_post_legs").insert({
-    tenant_id: A.tenantId, code: "tnet", name: "ทดสอบสุทธิ", amount_source: "net", category: "เงินเดือน", account_name: OLD,
+    tenant_id: A.tenantId, entity_id: A.entityId, code: "tnet", name: "ทดสอบสุทธิ", amount_source: "net", category: "เงินเดือน", account_name: OLD,
   })).error);
 
   asMain = await signIn(A);

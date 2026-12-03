@@ -1,5 +1,6 @@
 "use client";
 
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { showToast } from "@/lib/shared/toast";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -43,6 +44,7 @@ const DOC_LABEL: Record<Doc, string> = {
 const EMPTY_ENTITY: FilingEntity = { entityId: "", name: "" };
 
 export function FilingTab({ periods, active }: { periods: PeriodRow[]; active: boolean }) {
+  const { entityId } = useScreenEntity();
   const [doc, setDoc] = useState<Doc>("pnd1");
   const monthly = doc === "pnd1" || doc === "sso110";
 
@@ -70,13 +72,13 @@ export function FilingTab({ periods, active }: { periods: PeriodRow[]; active: b
     if (monthly && !periodId) return;
     setLoading(true);
     const p = monthly
-      ? getFilingPeriodAction(periodId).then((d) => {
+      ? getFilingPeriodAction(entityId, periodId).then((d) => {
           setPeriod(d.period);
           setCerts([]);
           setDraftPeriodIds([]);
           return d;
         })
-      : getFilingYearAction(year).then((d) => {
+      : getFilingYearAction(entityId, year).then((d) => {
           setPeriod(null);
           setCerts(d.certs);
           setDraftPeriodIds(d.draftPeriodIds);
@@ -94,7 +96,7 @@ export function FilingTab({ periods, active }: { periods: PeriodRow[]; active: b
       setErr(true);
       setLoading(false);
     });
-  }, [monthly, periodId, year]);
+  }, [entityId, monthly, periodId, year]);
 
   useEffect(() => { if (active) load(); }, [active, load]);
 
@@ -520,8 +522,8 @@ function Wht50View({
                   const t = wht50Totals(items, target.empId);
                   const e = emps.find((x) => x.empId === target.empId);
                   run(
-                    () => issueEmp50TawiAction({
-                      docNo, entityId, empId: target.empId, empName: target.name,
+                    () => issueEmp50TawiAction(entityId, {
+                      docNo, empId: target.empId, empName: target.name,
                       address: e?.address ?? "", taxYearBE: yearBE,
                       income: t.income, whtAmount: t.wht, issueDate,
                     }),
