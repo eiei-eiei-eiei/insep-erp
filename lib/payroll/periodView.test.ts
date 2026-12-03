@@ -197,3 +197,40 @@ describe("periodDraftDirty — เตือนยังไม่บันทึ�
     expect(load).toContain("setBaseline(");
   });
 });
+
+describe("D197 — หน้างวดจ่าย: อ่านไม่ได้ ≠ งวดว่าง (D89 · อ่านซอร์ส)", () => {
+  const code = (path: string) =>
+    readFileSync(path, "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+
+  it("getPeriodDetail ใช้ mustRead ทั้งงวดและรายการ · ไม่ทิ้ง error ด้วย `.data ?? []`", () => {
+    const src = code("app/(app)/payroll/data.ts");
+    const start = src.indexOf("export async function getPeriodDetail(");
+    const fn = src.slice(start, src.indexOf("\n}\n", start));
+    expect(fn).toMatch(/mustRead\(p, "งวดเงินเดือน"\)/);
+    expect(fn).toMatch(/mustRead\(it, "รายการเงินเดือนของงวด"\)/);
+    expect(fn).not.toMatch(/\.data \?\?/);
+    expect(fn).not.toMatch(/p\.data/);
+  });
+
+  it("PeriodTab: load() มี .catch → LoadError · โหลดงวดเดิมพลาดไม่ล้างตารางที่กรอกค้าง", () => {
+    const src = code("app/(app)/payroll/_components/PeriodTab.tsx");
+    const start = src.indexOf("const load = useCallback");
+    const load = src.slice(start, src.indexOf("}, [entityId]);", start));
+    expect(load).toContain(".catch(");
+    expect(load).toContain("setLoadErr(true)");
+    // ล้างเฉพาะเมื่อพลาดตอนเปลี่ยนไปงวดอื่น
+    expect(load).toMatch(/if \(shownId\.current !== id\) \{[^}]*setDraft\(\{\}\)/);
+    expect(src).toMatch(/<LoadError err=\{loadErr\}/);
+  });
+
+  it("ตัวบันทึก/ลงบัญชีฝั่ง server จับ throw เป็นข้อความ (ไม่ลงยอด 0 จากรายการที่อ่านไม่ได้)", () => {
+    const src = code("app/(app)/payroll/actions.ts");
+    const calls = src.split("getPeriodDetail(entity, periodId)").length - 1;
+    expect(calls).toBe(2);
+    for (const fn of ["savePeriodLinesAction", "postPayrollAction"]) {
+      const s = src.indexOf(`export async function ${fn}(`);
+      const body = src.slice(s, src.indexOf("\n}\n", s));
+      expect(body).toMatch(/try \{[\s\S]*getPeriodDetail\(entity, periodId\)[\s\S]*\} catch \(e\) \{\s*return fail\(/);
+    }
+  });
+});

@@ -1,5 +1,7 @@
 import type { PayLineItem } from "./types";
 import type { FilingEntity } from "./filingHtml";
+// D197 — ป้ายรายการหักตัวเดียวกับรายงานการคำนวณ (ชื่อ "หักมาสาย" ต้องไม่กลายเป็น "หัก หักมาสาย")
+import { deductionLabel } from "./calcReport";
 import { branchLabel } from "../sales/company";
 import { showToast } from "../shared/toast";
 import { mountDocViewer, viewerHead } from "../shared/docViewer";
@@ -148,7 +150,7 @@ export function slipHtml(d: SlipData): string {
       <tr class="sec"><td>รวมเงินได้</td><td class="num">${money(d.gross)}</td></tr>
       ${d.sso ? row("หัก ประกันสังคม", -d.sso) : ""}
       ${d.wht ? row("หัก ภาษี ณ ที่จ่าย", -d.wht) : ""}
-      ${ded.map((i) => row("หัก " + i.name, -i.amount)).join("")}
+      ${ded.map((i) => row(deductionLabel(i.name), -i.amount)).join("")}
       <tr class="total"><td>ยอดเงินสุทธิ</td><td class="num">${money(d.net)}</td></tr>
     </table>
 

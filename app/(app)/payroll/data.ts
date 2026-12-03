@@ -168,6 +168,12 @@ export async function getPeriods(entityId: string): Promise<PeriodRow[]> {
   return (data ?? []).map(toPeriod);
 }
 
+/**
+ * งวด + รายการของงวด (หน้างวดจ่าย · ตัวบันทึก/ลงบัญชีฝั่ง server)
+ * 🚨 D89/D197: อ่านไม่ได้ต้อง throw — เดิมทิ้ง error (`it.data ?? []`) อ่านพลาดแล้วหน้างวดดูเหมือน
+ *    "ยังไม่มีพนักงานในงวด" และฝั่งลงบัญชีจะเห็นงวดที่ไม่มีใคร = ลงยอด 0 · `period` null = ไม่พบงวดจริง ๆ
+ * ★ หัวกิจการอ่านไม่ได้ = null (หน้างวดยังเปิดได้ ปุ่มพิมพ์สลิปเป็นคนบอกเหตุผล)
+ */
 export async function getPeriodDetail(entityId: string, periodId: string): Promise<{
   period: PeriodRow | null;
   items: ItemRow[];
@@ -184,7 +190,9 @@ export async function getPeriodDetail(entityId: string, periodId: string): Promi
       .maybeSingle(),
     supabase.from("payroll_items").select("*").eq("entity_id", entityId).eq("period_id", periodId).order("emp_id"),
   ]);
-  const period = p.data ? toPeriod(p.data) : null;
+  const pr = mustRead(p, "งวดเงินเดือน");
+  const period = pr ? toPeriod(pr) : null;
+  const items = mustRead(it, "รายการเงินเดือนของงวด") ?? [];
   // 🪤 อ่านกิจการไม่สำเร็จ → คืน null (ไม่ throw) — หน้างวดจ่ายยังต้องเปิดได้
   //    แล้วปุ่มพิมพ์สลิปเป็นคนบอกผู้ใช้เองว่าอ่านหัวสลิปไม่ได้ (ไม่พิมพ์หัวเปล่า/รหัสกิจการแทนชื่อ)
   let entity: FilingEntity | null = null;
@@ -197,7 +205,7 @@ export async function getPeriodDetail(entityId: string, periodId: string): Promi
   }
   return {
     period,
-    items: (it.data ?? []).map(toItem),
+    items: items.map(toItem),
     entity,
   };
 }

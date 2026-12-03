@@ -14,7 +14,7 @@ import type {
   PayrollSettings,
   WorkDayWageType,
 } from "@/lib/payroll/types";
-import { getPayrollConfig, getPeriodDetail, getEmployees, type EmployeeRow } from "./data";
+import { getPayrollConfig, getPeriodDetail, getEmployees, type EmployeeRow, type PeriodRow } from "./data";
 import { carriedValues, employeeForCalc } from "@/lib/payroll/periodView";
 import {
   WORK_DAY_RULE_CODE, WORK_DAY_RULE_NAME, WORK_DAY_WAGE_TYPES, resolveWorkDays, storedOverride, workDayRuleError,
@@ -503,7 +503,13 @@ export type LineInput = {
 export async function savePeriodLinesAction(entityId: string, periodId: string, lines: LineInput[]): Promise<SaveResult> {
   const { supabase, entity, err } = await writer(entityId, "pay.write");
   if (err) return fail(err);
-  const { period } = await getPeriodDetail(entity, periodId);
+  // D197 — อ่านงวดไม่ได้ = getPeriodDetail throw · แปลงเป็นข้อความบนจอ (throw ใน server action ข้อความหายตอน production)
+  let period: PeriodRow | null;
+  try {
+    ({ period } = await getPeriodDetail(entity, periodId));
+  } catch (e) {
+    return fail((e as Error).message);
+  }
   if (!period) return fail("ไม่พบงวด " + periodId);
   if (period.status !== "draft") {
     return fail("งวดนี้ลงบัญชีไปแล้วบางส่วน — ต้องถอนการลงบัญชีให้ครบก่อนถึงจะแก้ตัวเลขได้");
@@ -556,7 +562,15 @@ export async function postPayrollAction(
   // ★ D192: ด่านก่อนอ่าน — แท็บค้างจอกิจการเก่าต้องได้ "รีเฟรช" ไม่ใช่ "ไม่พบงวด"
   const { supabase, entity, err } = await writer(entityId, "pay.write");
   if (err) return fail(err);
-  const [{ period, items }, cfg] = await Promise.all([getPeriodDetail(entity, periodId), getPayrollConfig(entity)]);
+  // 🚨 D197 — เดิมอ่านรายการของงวดพลาดแล้วได้ items ว่าง = ลงบัญชียอด 0 · ตอนนี้อ่านไม่ได้ = ไม่ลง พร้อมบอกเหตุ
+  let detail: Awaited<ReturnType<typeof getPeriodDetail>>;
+  let cfg: Awaited<ReturnType<typeof getPayrollConfig>>;
+  try {
+    [detail, cfg] = await Promise.all([getPeriodDetail(entity, periodId), getPayrollConfig(entity)]);
+  } catch (e) {
+    return fail((e as Error).message);
+  }
+  const { period, items } = detail;
   if (!period) return fail("ไม่พบงวด " + periodId);
   if (!date) return fail("เลือกวันที่ลงบัญชีก่อน");
 

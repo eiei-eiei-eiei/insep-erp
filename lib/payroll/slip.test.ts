@@ -82,6 +82,20 @@ describe("slipHtml", () => {
   it("escape ชื่อพนักงาน", () => {
     expect(slipHtml(slip({ empName: 'a"<b>' }))).toContain("a&quot;&lt;b&gt;");
   });
+  it("D197 — รายการหัก: เติม \"หัก\" เฉพาะชื่อที่ยังไม่ขึ้นต้นด้วยหัก · ตัวเลขติดลบเหมือนเดิม", () => {
+    const html = slipHtml(slip({
+      items: [
+        { code: "LATE", name: "หักมาสาย", kind: "deduction", amount: 100 },
+        { code: "LOAN", name: "เงินกู้", kind: "deduction", amount: 500 },
+        { code: "OT", name: "ค่าล่วงเวลา", kind: "earning", amount: 300 },
+      ],
+    }));
+    expect(html).not.toContain("หัก หักมาสาย");
+    expect(html).toContain("<td>หักมาสาย</td>");
+    expect(html).toContain("<td>หัก เงินกู้</td>");
+    expect(html).toContain("<td>ค่าล่วงเวลา</td>");
+    expect(html).toContain("<td>หัก ประกันสังคม</td>");
+  });
 });
 
 describe("หน้าต่างสลิป", () => {

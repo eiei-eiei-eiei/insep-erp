@@ -2,9 +2,9 @@
 
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { showToast } from "@/lib/shared/toast";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Card, Field, NumBox, SaveButton, Select, TextInput, useSaver, Empty, fmt, useConfirm } from "@/lib/shared/ui";
+import { Card, Field, NumBox, SaveButton, Select, TextInput, useSaver, Empty, LoadError, fmt, useConfirm } from "@/lib/shared/ui";
 import { calcPayrollLine } from "@/lib/payroll/calc";
 import { ratesOn } from "@/lib/payroll/sso";
 import { printSlips, slipCompany, type SlipCompany, type SlipData } from "@/lib/payroll/slip";
@@ -74,6 +74,10 @@ export function PeriodTab({
   /** ค่าที่โหลดมาตอนเปิดงวด/หลังบันทึก — ไว้เทียบว่ามีอะไรแก้ค้าง (D173 งานค้าง ข้อ 1) */
   const [baseline, setBaseline] = useState<Record<string, LineInput>>({});
   const [loading, setLoading] = useState(false);
+  /** D89/D197 — อ่านงวดไม่สำเร็จ (อ่านไม่ได้ ≠ งวดว่าง) */
+  const [loadErr, setLoadErr] = useState(false);
+  /** งวดที่ข้อมูลบนจอ (items/draft) เป็นของมันจริง ๆ — ไว้ตัดสินตอนโหลดพลาดว่าจะคงตารางไว้ได้ไหม */
+  const shownId = useRef<string | null>(null);
 
   // ฟอร์มสร้างงวด
   const [year, setYear] = useState(now.getFullYear());
@@ -85,7 +89,9 @@ export function PeriodTab({
   const load = useCallback((id: string) => {
     if (!id) return;
     setLoading(true);
+    setLoadErr(false);
     getPeriodDetailAction(entityId, id).then((d) => {
+      shownId.current = id;
       setPeriod(d.period);
       setItems(d.items);
       setEntity(d.entity);
@@ -106,6 +112,20 @@ export function PeriodTab({
       }]));
       setDraft(loaded);
       setBaseline(loaded);
+      setLoading(false);
+    }).catch(() => {
+      // 🚨 D89/D197 — อ่านไม่ได้ต้องฟ้อง ไม่ใช่โชว์ "ยังไม่มีพนักงานในงวดนี้"
+      // ★ โหลดซ้ำงวดเดิมพลาด (เช่น หลังบันทึก) → คงตาราง+ตัวเลขที่กรอกค้างไว้ ไม่ให้หาย
+      //   เปลี่ยนไปงวดอื่นแล้วพลาด → ล้างของงวดเก่าออก ไม่งั้นปุ่มบันทึกจะเอาแถวงวดเก่าไปเขียนทับงวดใหม่
+      if (shownId.current !== id) {
+        shownId.current = null;
+        setPeriod(null);
+        setItems([]);
+        setEntity(null);
+        setDraft({});
+        setBaseline({});
+      }
+      setLoadErr(true);
       setLoading(false);
     });
   }, [entityId]);
@@ -376,6 +396,8 @@ export function PeriodTab({
           </SaveButton>
         </div>
       </Card>
+
+      <LoadError err={loadErr} onRetry={() => load(periodId)} what="งวดเงินเดือน" />
 
       {period && (
         <>
