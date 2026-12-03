@@ -8,6 +8,7 @@
  * 🚨 อ่านค่าที่แช่ไว้ในบิลเท่านั้น (กติกาเดียวกับ dashboard.ts · D75)
  */
 import { countedSales, summarize, type SaleRow, type TopMenu } from "./dashboard";
+import { shiftDateMonths, type PeriodKind } from "../shared/periodRange";
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -95,6 +96,19 @@ export function addDays(isoDate: string, n: number): string {
 export function previousRange(from: string, to: string): { from: string; to: string } {
   const days = Math.round((parse(to).getTime() - parse(from).getTime()) / 86_400_000) + 1;
   return { from: addDays(from, -days), to: addDays(from, -1) };
+}
+
+/**
+ * D201 (ผู้ใช้สั่ง 2026-12-04) — ช่วงที่ใช้เทียบ ▲▼ ตามปุ่มที่เลือก
+ * · เดือน → **ช่วงเดียวกันของเดือนก่อน** (1–3 ธ.ค. เทียบ 1–3 พ.ย. · ทั้ง พ.ย. เทียบทั้ง ต.ค.)
+ * · ปี → **ช่วงเดียวกันของปีก่อน** (1 ม.ค.–3 ธ.ค. 69 เทียบ 1 ม.ค.–3 ธ.ค. 68)
+ * · วันนี้/เลือกเอง → ช่วงยาวเท่ากันติดกันก่อนหน้า (previousRange · กติกาเดิม D115)
+ * 🪤 เดิมใช้ previousRange กับทุกแบบ ⇒ "ปีนี้" เทียบกับ 29 ม.ค. 68 – 31 ธ.ค. 68 (อ่านไม่ออก)
+ */
+export function comparisonRange(kind: PeriodKind, from: string, to: string): { from: string; to: string } {
+  if (kind === "month") return { from: shiftDateMonths(from, -1), to: shiftDateMonths(to, -1) };
+  if (kind === "year") return { from: shiftDateMonths(from, -12), to: shiftDateMonths(to, -12) };
+  return previousRange(from, to);
 }
 
 /**

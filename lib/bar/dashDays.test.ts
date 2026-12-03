@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  dailyRows, previousRange, changePct, sortTopMenus, addDays,
+  dailyRows, previousRange, comparisonRange, changePct, sortTopMenus, addDays,
 } from "./dashDays";
 import type { SaleRow, TopMenu } from "./dashboard";
 
@@ -83,5 +83,27 @@ describe("B20 — ถามยืนยันก่อนลงวันขา�
     expect(t).toContain("บิลเปิดอยู่ 2 ใบ");
     expect(t).toContain("ปิดบิลเข้าวันนี้ไม่ได้");
     expect(postConfirmText("selling", 0)).not.toContain("บิลเปิดอยู่");
+  });
+});
+
+describe("D201 — ▲▼ เทียบช่วงเดียวกันของเดือน/ปีก่อน", () => {
+  it("เดือนนี้ (ตัดที่วันนี้) → วันเดียวกันของเดือนก่อน", () => {
+    expect(comparisonRange("month", "2026-12-01", "2026-12-03")).toEqual({ from: "2026-11-01", to: "2026-11-03" });
+    // วันที่ 31 → เดือนก่อนมีแค่ 30 = ตัดเป็นวันสุดท้าย
+    expect(comparisonRange("month", "2026-12-01", "2026-12-31")).toEqual({ from: "2026-11-01", to: "2026-11-30" });
+    expect(comparisonRange("month", "2026-03-01", "2026-03-30")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+  });
+  it("ทั้งเดือน (เลื่อนดูเดือนก่อน) → ทั้งเดือนก่อนหน้า · ข้ามปี", () => {
+    expect(comparisonRange("month", "2026-11-01", "2026-11-30")).toEqual({ from: "2026-10-01", to: "2026-10-31" });
+    expect(comparisonRange("month", "2026-01-01", "2026-01-31")).toEqual({ from: "2025-12-01", to: "2025-12-31" });
+  });
+  it("ปีนี้ → ช่วงเดียวกันของปีก่อน · 29 ก.พ.", () => {
+    expect(comparisonRange("year", "2026-01-01", "2026-12-03")).toEqual({ from: "2025-01-01", to: "2025-12-03" });
+    expect(comparisonRange("year", "2028-01-01", "2028-02-29")).toEqual({ from: "2027-01-01", to: "2027-02-28" });
+    expect(comparisonRange("year", "2029-01-01", "2029-02-28")).toEqual({ from: "2028-01-01", to: "2028-02-29" });
+  });
+  it("วันนี้ / เลือกเอง → ช่วงยาวเท่ากันก่อนหน้า (กติกาเดิม D115)", () => {
+    expect(comparisonRange("day", "2026-12-03", "2026-12-03")).toEqual({ from: "2026-12-02", to: "2026-12-02" });
+    expect(comparisonRange("custom", "2026-10-12", "2026-10-18")).toEqual({ from: "2026-10-05", to: "2026-10-11" });
   });
 });

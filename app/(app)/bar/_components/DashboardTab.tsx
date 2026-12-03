@@ -8,7 +8,7 @@ import {
   type SaleRow, type SaleItemRow, type Summary,
 } from "@/lib/bar/dashboard";
 import {
-  dailyRows, previousRange, changePct, sortTopMenus, postConfirmText,
+  dailyRows, comparisonRange, changePct, sortTopMenus, postConfirmText,
   TOP_SORT_LABEL, type TopSort, type DayRow,
 } from "@/lib/bar/dashDays";
 import { businessDate } from "@/lib/bar/businessDate";
@@ -83,14 +83,16 @@ export function DashboardTab({
    */
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [topSort, setTopSort] = useState<TopSort>("qty");
-  const rangeKey = `${range.from ?? ""}|${range.to ?? ""}`;
+  // ★ ใส่ kind ด้วย — ช่วงวันที่เดียวกันแต่คนละปุ่ม (เดือนนี้ vs เลือกเอง) เทียบ ▲▼ คนละช่วง
+  const kind = period.value.kind;
+  const rangeKey = `${kind}|${range.from ?? ""}|${range.to ?? ""}`;
   const ready = loadedKey === rangeKey;
 
   async function load(r = range) {
     setBusy(true);
     setMsg(null);
     try {
-      const res = await dashboardAction(entityId, { from: r.from, to: r.to, prev: r.from && r.to ? previousRange(r.from, r.to) : undefined });
+      const res = await dashboardAction(entityId, { from: r.from, to: r.to, prev: r.from && r.to ? comparisonRange(kind, r.from, r.to) : undefined });
       if (!res.ok) {
         setMsg({ ok: false, text: res.error ?? "โหลดข้อมูลไม่สำเร็จ" });
         return;
@@ -141,7 +143,7 @@ export function DashboardTab({
           fmt,
         ),
       );
-      setLoadedKey(`${r.from ?? ""}|${r.to ?? ""}`);
+      setLoadedKey(`${kind}|${r.from ?? ""}|${r.to ?? ""}`);
     } finally {
       setBusy(false);
     }
@@ -289,7 +291,7 @@ export function DashboardTab({
           </div>
           <p className="-mt-2 text-xs text-faint">
             ต้นทุน {fmt(s.cost)} · เฉลี่ยต่อบิล {s.avgPerBill === null ? "—" : fmt(s.avgPerBill)}
-            {range.from && range.to ? <> · ▲▼ เทียบกับ {prevNote(range.from, range.to, p, df.date)}</> : " · ไม่มี ▲▼ เพราะไม่มีช่วงก่อนหน้าให้เทียบ"}
+            {range.from && range.to ? <> · ▲▼ เทียบกับ {prevNote(comparisonRange(kind, range.from, range.to), p, df.date)}</> : " · ไม่มี ▲▼ เพราะไม่มีช่วงก่อนหน้าให้เทียบ"}
           </p>
           {/* D129 — ทุนห้องทดลอง แยกบรรทัด (ไม่ได้หักจากกำไรขั้นต้นข้างบน · ประโยคตัดสินใน lib) */}
           {labText && <p className="-mt-2 text-xs text-muted">{labText}</p>}
@@ -491,8 +493,7 @@ export function DashboardTab({
 }
 
 /** ช่วงที่ใช้เทียบ — บอกให้ชัดว่าเทียบกับอะไร ไม่งั้น ▲▼ อ่านไม่ออก */
-function prevNote(from: string, to: string, prev: Summary, date: (iso: string) => string): string {
-  const r = previousRange(from, to);
+function prevNote(r: { from: string; to: string }, prev: Summary, date: (iso: string) => string): string {
   const span = r.from === r.to ? date(r.from) : `${date(r.from)} – ${date(r.to)}`;
   return prev.bills === 0 ? `${span} (ช่วงนั้นไม่มียอด)` : span;
 }

@@ -211,3 +211,15 @@ export function isoRangeError(from?: string | null, to?: string | null): string 
   if (from && to && from > to) return "วันเริ่มต้องไม่หลังวันสุดท้าย";
   return "";
 }
+
+/**
+ * เลื่อนวันที่ไป n เดือน (ติดลบ = ถอย) · วันเกินท้ายเดือนปลายทาง = ตัดเป็นวันสุดท้าย (31 มี.ค. − 1 = 28/29 ก.พ.)
+ * ★ วันสุดท้ายของเดือน → วันสุดท้ายของเดือนปลายทางเสมอ (30 พ.ย. − 1 = 31 ต.ค. · ทั้งเดือนเทียบทั้งเดือน)
+ */
+export function shiftDateMonths(iso: string, n: number): string {
+  const ym = shiftMonthYM(iso.slice(0, 7), n);
+  const last = lastDayOfMonth(ym);
+  if (iso === lastDayOfMonth(iso.slice(0, 7))) return last;
+  const day = `${ym}-${iso.slice(8, 10)}`;
+  return day > last ? last : day;
+}
