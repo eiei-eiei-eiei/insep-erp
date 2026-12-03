@@ -99,7 +99,7 @@ beforeAll(async () => {
   cSaleB = sale.client;
 
   // ผู้ใช้ connector: พนักงานทุกฝ่าย (เห็นทุกกิจการ) + ฝ่ายขายที่ถูกจำกัดให้เห็นแค่ A
-  for (const [who, role] of [["staff", "general_staff"], ["limited", "sales"]] as const) {
+  for (const [who, role] of [["staff", "general_staff"], ["limited", "sales_manager"]] as const) {
     const u = await seedUser(T, role);
     userId[who] = u.userId;
     must(`connector ${who}`, await db.from("connector_users").insert({ user_id: u.userId, note: "zz-test D193" }));

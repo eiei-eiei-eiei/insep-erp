@@ -91,14 +91,20 @@ export function LineCard({
           ) : (
             <div className="flex items-center gap-2">
               <span className="rounded bg-raised px-3 py-2 text-sm text-muted">
-                ตั้งค่าแล้ว · ลงท้ายด้วย {current.tokenTail || "…"}
+                {/* D193 — การ์ดกิจการที่ไม่ได้ตั้งโทเคนแยก (บันทึกแค่ Group ID) ห้ามขึ้น "ตั้งค่าแล้ว" — ใช้โทเคนกลางอยู่
+                    (เจอตอนเทสเบราว์เซอร์: หลังบันทึก ช่องโทเคนปิดแล้วขึ้น "ตั้งค่าแล้ว · ลงท้ายด้วย …" ทั้งที่ไม่มีโทเคนของกิจการ) */}
+                {current.hasToken
+                  ? `ตั้งค่าแล้ว · ลงท้ายด้วย ${current.tokenTail || "…"}`
+                  : entity
+                    ? "ไม่ได้ตั้งแยก — ใช้โทเคนของกลุ่มกลาง"
+                    : "ยังไม่ได้ตั้ง"}
               </span>
               <button
                 type="button"
                 onClick={() => setEditingToken(true)}
                 className="rounded border border-line px-3 py-2 text-sm text-muted transition hover:bg-raised"
               >
-                เปลี่ยนโทเคน
+                {current.hasToken ? "เปลี่ยนโทเคน" : "ตั้งโทเคน"}
               </button>
             </div>
           )}
