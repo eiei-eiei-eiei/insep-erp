@@ -15,6 +15,9 @@ import type { Bootstrap } from "./types";
 import { Card, Combobox, Field, NumBox, SaveButton, Select, TextInput, fmt, useSaver, useRead, LoadError } from "./ui";
 import { Modal, ModalCancel } from "@/lib/shared/ui";
 import { billTotals, billTotalLabel, billTotalsNote } from "@/lib/accounting/billTotals";
+import { billCapNote } from "@/lib/accounting/billSearch";
+import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
+import { bangkokDateISO } from "@/lib/shared/datetime";
 import { can, toRole } from "@/lib/shared/roles";
 import { ADVANCE_TYPE, ADVANCE_REFUND_TYPE, advanceStatusLabel } from "@/lib/accounting/advance";
 import { entityMoveBlock, entityMoveError, entityMoveWarnings, entityMoveSavedText, type MoveTx } from "@/lib/accounting/entityMove";
@@ -24,7 +27,7 @@ import { SkeletonTable, SkeletonText } from "@/lib/shared/page";
 type Bills = Awaited<ReturnType<typeof searchBillsAction>>;
 type Detail = Awaited<ReturnType<typeof getBillDetailAction>>;
 // searchBills คืน Tx[] แต่ raw มีคอลัมน์เพิ่ม (po_group_id/transfer_id ฯลฯ) — cast เพื่ออ่านตอนคุมสิทธิ์แก้
-type BillRow = Bills[number] & {
+type BillRow = Bills["rows"][number] & {
   po_group_id?: string | null; transfer_id?: string | null; installment_no?: number | null;
   advance_status?: string | null; advance_for_entity?: string | null; advance_clear_id?: string | null;
 };
@@ -45,12 +48,19 @@ function statusExtra(r: BillRow): string {
   return "";
 }
 
-export function BillsTab({ boot, period, entityId, active }: { boot: Bootstrap; period: string; entityId: string; active: boolean }) {
+export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId: string; active: boolean }) {
   const [text, setText] = useState("");
+  // ★ D201 — ข้อความค้นฝั่ง server (ทั้งช่วง ไม่ใช่แค่ 500 แถวที่โหลด) · หน่วงให้พิมพ์จบก่อนค่อยค้น
+  const [textQ, setTextQ] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setTextQ(text.trim()), 350);
+    return () => clearTimeout(t);
+  }, [text]);
   const [type, setType] = useState("");
   const [contact, setContact] = useState("");
   const d = useDateFmt();
-  const [useMonth, setUseMonth] = useState(true);
+  // D201 — ตัวเลือกช่วงเวลาตัวกลาง (ค่าเริ่มต้นเดือนนี้) แทนติ๊ก "เฉพาะเดือน X"
+  const period = usePeriod(bangkokDateISO());
   const [includeVoid, setIncludeVoid] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
@@ -63,21 +73,20 @@ export function BillsTab({ boot, period, entityId, active }: { boot: Bootstrap; 
   // ดึงข้อมูลใหม่เมื่อฟิลเตอร์เปลี่ยน/กลับเข้าแท็บ — โชว์ผลเดิมค้างระหว่างโหลด (loading เฉพาะครั้งแรก)
   // 🚨 D89 — ผ่าน useRead เพื่อให้ query ที่พังกลายเป็น "แถบแดง" ไม่ใช่ตารางว่างที่อ่านว่า "ไม่มีบิล"
   const { data, loading, err, reload } = useRead(
-    () => searchBillsAction({ entityId, month: useMonth ? period : undefined, type: type || undefined, contact: contact || undefined, includeVoid }),
-    [entityId, period, type, contact, useMonth, includeVoid, reloadKey],
-    { skip: !active },
+    () => searchBillsAction({
+      entityId, from: period.range.from, to: period.range.to,
+      type: type || undefined, contact: contact || undefined, text: textQ || undefined, includeVoid,
+    }),
+    [entityId, period.range.from, period.range.to, type, contact, textQ, includeVoid, reloadKey],
+    { skip: !active || !!period.error },
   );
-  const rows: Bills = useMemo(() => data ?? [], [data]);
-
-  // กรอง live จากรายละเอียดบิล (พิมพ์แล้วกรองทันที ไม่ต้องกดค้นหา)
-  const shown = useMemo(() => {
-    const t = text.trim().toLowerCase();
-    if (!t) return rows;
-    return rows.filter((r) => (r.description ?? "").toLowerCase().includes(t));
-  }, [rows, text]);
-  // D139 — ยอดรวมตามที่เห็นบนจอ (ตามช่องค้นรายละเอียดด้วย) · แยกตามประเภท ไม่บวกปนกัน
-  const totals = useMemo(() => billTotals(shown), [shown]);
-  const totalsNote = billTotalsNote(totals, rows.length >= 500);
+  const rows: Bills["rows"] = useMemo(() => data?.rows ?? [], [data]);
+  const shown = rows;
+  const total = data?.total ?? 0;
+  // D139 — ยอดรวมแยกตามประเภท ไม่บวกปนกัน · ★ D201 คิดฝั่ง server จาก **ทุกแถว** ในช่วง (ไม่ใช่ 500 แถวที่โหลด)
+  const totals = data?.totals ?? billTotals([]);
+  const totalsNote = billTotalsNote(totals, false);
+  const capNote = billCapNote(rows.length, total);
 
   // คู่ค้าหลายสาขาใช้ชื่อเดียวกัน และค้นบิลกรองด้วยชื่อ ⇒ ยุบชื่อซ้ำ
   const contactOptions = useMemo(
@@ -94,7 +103,7 @@ export function BillsTab({ boot, period, entityId, active }: { boot: Bootstrap; 
   // ปุ่มต่อบิล (ใช้ร่วมทั้งตาราง desktop และการ์ด mobile)
   // มือถือ: touch target ≥ 44px + เว้น "ยกเลิก" ออกจาก "แก้ไข" (กดพลาดแล้วบิลถูก void)
   const actBtn = "min-h-[44px] rounded border px-3 sm:min-h-0 sm:py-1";
-  const billActions = (r: Bills[number]) => (
+  const billActions = (r: Bills["rows"][number]) => (
     <>
       <button onClick={() => openDetail(r.tx_id)} className={`${actBtn} border-line text-muted hover:bg-raised`}>ดู</button>
       {!readOnly && canEdit(r as BillRow) && <button onClick={() => setEditId(r.tx_id)} disabled={pending} className={`${actBtn} border-brand-line text-brand hover:bg-brand-soft disabled:opacity-50`}>แก้ไข</button>}
@@ -107,7 +116,7 @@ export function BillsTab({ boot, period, entityId, active }: { boot: Bootstrap; 
       {confirmNode}
       <Card title="ค้นบิล">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Field label="ค้นจากรายละเอียดบิล"><TextInput value={text} onChange={(e) => setText(e.target.value)} placeholder="พิมพ์เพื่อกรองทันที…" /></Field>
+          <Field label="ค้น (รายละเอียด · คู่ค้า · เลขใบกำกับ · เลขที่บิล)"><TextInput value={text} onChange={(e) => setText(e.target.value)} placeholder="พิมพ์เพื่อค้นทั้งช่วงเวลา…" /></Field>
           <Field label="คู่ค้า">
             <div className="flex items-center gap-1">
               <div className="min-w-0 flex-1"><Combobox options={contactOptions} value={contact} onChange={setContact} placeholder="พิมพ์ค้นชื่อคู่ค้า…" /></div>
@@ -116,16 +125,18 @@ export function BillsTab({ boot, period, entityId, active }: { boot: Bootstrap; 
           </Field>
           <Field label="ประเภท"><Select value={type} onChange={(e) => setType(e.target.value)}><option value="">ทั้งหมด</option><option>รายรับ</option><option>รายจ่าย</option><option>โอนระหว่างบัญชี</option><option>เช็คราคา</option><option>{ADVANCE_TYPE}</option><option>{ADVANCE_REFUND_TYPE}</option></Select></Field>
           <div className="flex flex-col justify-end gap-1 text-sm">
-            <label className="flex items-center gap-1"><input type="checkbox" checked={useMonth} onChange={(e) => setUseMonth(e.target.checked)} /> เฉพาะเดือน {d.month(period)}</label>
             <label className="flex items-center gap-1"><input type="checkbox" checked={includeVoid} onChange={(e) => setIncludeVoid(e.target.checked)} /> รวมที่ยกเลิก</label>
           </div>
         </div>
+        <div className="mt-3">
+          <PeriodPicker value={period.value} onChange={period.setValue} today={period.today} dateLabel="วันที่รายการ" />
+        </div>
       </Card>
 
-      <Card title={`ผลลัพธ์ (${shown.length})`}>
+      <Card title={period.error ? "ผลลัพธ์" : total > rows.length ? `ผลลัพธ์ (${total.toLocaleString("en-US")} · แสดง ${rows.length})` : `ผลลัพธ์ (${total})`}>
         <LoadError err={err} onRetry={reload} what="บิล" />
-        {rows.length >= 500 && <p className="mb-2 text-xs text-warn">แสดง 500 รายการแรก — ถ้าไม่เจอที่ต้องการ ให้แคบด้วยเดือน/คู่ค้า/ประเภท</p>}
-        {loading ? <SkeletonTable rows={6} cols={6} what="บิล" /> : shown.length === 0 ? (
+        {capNote && <p className="mb-2 text-xs text-warn">{capNote}</p>}
+        {period.error ? <p className="text-sm text-faint">— แก้ช่วงเวลาก่อน —</p> : loading ? <SkeletonTable rows={6} cols={6} what="บิล" /> : shown.length === 0 ? (
           // ★ อ่านไม่ได้ = แถบแดงด้านบนอธิบายไปแล้ว · ตรงนี้พูดได้แค่ตอนที่ "ไม่มีข้อมูลจริง ๆ"
           <p className="text-sm text-faint">{err ? "— โหลดไม่สำเร็จ —" : "— ไม่มีรายการ —"}</p>
         ) : (
@@ -148,7 +159,7 @@ export function BillsTab({ boot, period, entityId, active }: { boot: Bootstrap; 
                 )}
                 {totals.byType.length === 0 && <span className="text-faint">ไม่มีรายการที่นับยอดได้</span>}
               </div>
-              {totalsNote && <p className={`mt-1 text-xs ${rows.length >= 500 ? "text-warn" : "text-faint"}`}>{totalsNote}</p>}
+              {totalsNote && <p className="mt-1 text-xs text-faint">{totalsNote}</p>}
             </div>
 
             {/* Desktop: ตาราง */}

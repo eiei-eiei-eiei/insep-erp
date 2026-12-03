@@ -5,6 +5,7 @@ import {
   taxReport,
   whtReport,
   dashboardData,
+  dashboardDataRange,
   previousVat,
   type Tx,
   type TaxSummaryRow,
@@ -16,11 +17,13 @@ import {
   type StatementRange,
 } from "@/lib/accounting/ledger";
 import { ADVANCE_TYPE, ADVANCE_REFUND_TYPE, type AdvanceRow } from "@/lib/accounting/advance";
-import { TX_COLS, fetchAllTransactions, loadContactMap, statementFor, taxReportBundleFor, missingInvoicesFor } from "@/lib/accounting/reportLoaders";
+import { TX_COLS, txBase, type TxBuilder, fetchAllTransactions, loadContactMap, statementFor, taxReportBundleFor, missingInvoicesFor } from "@/lib/accounting/reportLoaders";
+import { fetchAllRows } from "@/lib/shared/paginate";
+import { BILL_LIST_CAP, billTextOrFilter, checkIsoRange } from "@/lib/accounting/billSearch";
 import { itemHistoryFor } from "@/lib/accounting/itemHistory";
 import { mustRead } from "@/lib/shared/dbError";
 import { netLine } from "@/lib/accounting/priceHistory";
-import { PRICE_CHECK_TYPE } from "@/lib/accounting/billTotals";
+import { PRICE_CHECK_TYPE, billTotals, type BillTotalInput } from "@/lib/accounting/billTotals";
 import { getTenantPlan } from "@/lib/shared/tenant-plan";
 import { hasModule } from "@/lib/shared/workspaces";
 import { taxDueBoard } from "@/lib/accounting/taxPay";
@@ -94,6 +97,18 @@ export async function getDashboard(period: string, entityId: string) {
   // ★ D180 — ใบที่ยกเลิกแล้วไม่นับ ⇒ บิลกลับเข้าคิวให้ออกใหม่
   const issued = issuedTxIdsOf(mustRead(wht, "ประวัติใบ 50 ทวิ") as { tx_ids: string[] | null; status: string | null }[]);
   return dashboardData(period, entityId, txAll as unknown as Tx[], issued);
+}
+
+/** D201 — แดชบอร์ดตามช่วงวันที่ (ตัวเลือกช่วงเวลาตัวกลาง) · ตัวเลือกข้อมูลชุดเดียวกับ getDashboard */
+export async function getDashboardRange(range: { from: string | null; to: string | null }, entityId: string) {
+  checkIsoRange(range.from, range.to);
+  const supabase = await db();
+  const [txAll, wht] = await Promise.all([
+    fetchAllTransactions(supabase),
+    supabase.from("wht_certificates").select("tx_ids, status"),
+  ]);
+  const issued = issuedTxIdsOf(mustRead(wht, "ประวัติใบ 50 ทวิ") as { tx_ids: string[] | null; status: string | null }[]);
+  return dashboardDataRange(range, entityId, txAll as unknown as Tx[], issued);
 }
 
 /** A2/A5 — AP/AR ค้าง + (union) ยอดค้างจากออเดอร์ขาย (read-only, แก้ T2) */
@@ -299,46 +314,58 @@ export async function getStatement(accountName: string, range: StatementRange) {
   return statementFor(await db(), accountName, range);
 }
 
-/** ค้นบิล (ค้นบิลแท็บ) — filter entity/เดือน/type/คู่ค้า/ข้อความ */
+/**
+ * ค้นบิล (ค้นบิลแท็บ) — filter entity/ช่วงวันที่/type/คู่ค้า/ข้อความ
+ * ★ D201 — ทุกตัวกรอง (รวมข้อความ) ทำฝั่ง server ทั้งช่วง · ตารางได้ 500 แถวล่าสุด
+ *   แต่ `total` + `totals` (ยอดรวม D139) นับ **ทุกแถว** ที่ตรงเงื่อนไข (เดิมนับแค่ 500 แถวที่โหลด)
+ * · from/to = วันที่ ISO (รวมทั้งสองข้าง) · null = ไม่จำกัด · กรองด้วย transaction_date (เหมือนเดิม)
+ */
 export async function searchBills(params: {
   entityId?: string;
-  month?: string;
+  from?: string | null;
+  to?: string | null;
   type?: string;
   contact?: string;
   text?: string;
   includeVoid?: boolean;
 }) {
+  checkIsoRange(params.from, params.to);
   const supabase = await db();
+  const textOr = billTextOrFilter(params.text);
+  // ★ ตัวกรองชุดเดียว ใช้กับทั้งตารางและยอดรวม — สองชุด = วันหนึ่งยอดกับตารางนับคนละอย่าง (บทเรียน D81)
+  function where<Q extends TxBuilder>(q: Q): Q {
+    if (params.entityId && params.entityId !== "ALL") q = q.eq("entity_id", params.entityId) as Q;
+    if (params.type) q = q.eq("type", params.type) as Q;
+    if (params.contact) q = q.eq("contact_name", params.contact) as Q;
+    if (!params.includeVoid) q = q.neq("status", "ยกเลิก") as Q;
+    if (params.from) q = q.gte("transaction_date", params.from) as Q;
+    if (params.to) q = q.lte("transaction_date", params.to) as Q;
+    if (textOr) q = q.or(textOr) as Q;
+    return q;
+  }
   // 🪤 เรียงด้วย transaction_date อย่างเดียวไม่พอ — บิลที่ลงวันเดียวกันจะออกมาแบบสุ่มลำดับ
   //    ทำให้บิลที่เพิ่งบันทึกไปโผล่กลางกองแทนที่จะอยู่บนสุด แล้วผู้ใช้สรุปว่า "ไม่ได้บันทึก"
   //    (เจอจริงตอนเทส POS: บิลขายไปแทรกอยู่แถวที่ 9 กลางบิลเงินเดือน 8 ใบของวันเดียวกัน)
-  let q = supabase
-    .from("transactions")
-    .select(TX_COLS)
+  const listQ = where(txBase(supabase))
     .order("transaction_date", { ascending: false })
     .order("created_at", { ascending: false })
-    .limit(500);
-  if (params.entityId && params.entityId !== "ALL") q = q.eq("entity_id", params.entityId);
-  if (params.type) q = q.eq("type", params.type);
-  if (params.contact) q = q.eq("contact_name", params.contact);
-  if (!params.includeVoid) q = q.neq("status", "ยกเลิก");
-  if (params.month) {
-    q = q.gte("transaction_date", `${params.month}-01`).lt("transaction_date", nextMonthStart(params.month));
-  }
+    .limit(BILL_LIST_CAP);
+  const [list, all] = await Promise.all([
+    listQ,
+    // ยอดรวม: ดึงแค่ 4 คอลัมน์ แบบแบ่งหน้าจนครบ (fetchAllRows ตรวจยอดกับ count · ไม่ครบ = throw)
+    fetchAllRows<BillTotalInput>(
+      async (from, to) => {
+        const q = where(supabase.from("transactions").select("type, net_amount, status, ap_ar_status", from === 0 ? { count: "exact" } : undefined) as unknown as TxBuilder);
+        const { data, error, count } = await q.order("tx_id", { ascending: true }).range(from, to);
+        return { data: (data ?? []) as unknown as BillTotalInput[], error, count };
+      },
+      { label: "ยอดรวมบิล" },
+    ),
+  ]);
   // 🚨 D89 (ต้นเรื่อง) — ของเดิมทิ้ง error → query พังแล้วผู้ใช้เห็น "— ไม่มีรายการ —"
   //    ซึ่งอ่านได้ว่า "ไม่มีบิล" ไม่ใช่ "โหลดไม่สำเร็จ" (ผู้ใช้เคยสรุปว่าบิลที่เพิ่งขายหายจริง)
-  let rows = mustRead(await q, "บิล") as unknown as Tx[];
-  if (params.text) {
-    const t = params.text.toLowerCase();
-    rows = rows.filter(
-      (r) =>
-        (r.description ?? "").toLowerCase().includes(t) ||
-        (r.contact_name ?? "").toLowerCase().includes(t) ||
-        (r.tax_invoice_no ?? "").toLowerCase().includes(t) ||
-        r.tx_id.toLowerCase().includes(t),
-    );
-  }
-  return rows;
+  const rows = mustRead(list, "บิล") as unknown as Tx[];
+  return { rows, total: all.length, totals: billTotals(all) };
 }
 
 /** C2-5 — บิลล่าสุดของคู่ค้า (เติม description/หมวดหมู่/รายการอัตโนมัติ) เทียบ legacy getRecentTransactionsByContact */
@@ -436,12 +463,11 @@ export async function searchPriceHistory(params: {
   includePriceCheck?: boolean;
   job?: string;
   category?: string;
-  /** yyyy-MM รวมทั้งสองข้าง · null/ไม่ส่ง = ไม่จำกัด */
+  /** D201 — วันที่ ISO yyyy-MM-dd รวมทั้งสองข้าง (เดิม yyyy-MM) · null/ไม่ส่ง = ไม่จำกัด */
   from?: string | null;
   to?: string | null;
 }) {
-  const ym = /^\d{4}-\d{2}$/;
-  if ((params.from && !ym.test(params.from)) || (params.to && !ym.test(params.to))) throw new Error("รูปแบบเดือนไม่ถูกต้อง");
+  checkIsoRange(params.from, params.to);
   const supabase = await db();
   const page = (from: number, to: number) => {
     let q = supabase
@@ -456,8 +482,8 @@ export async function searchPriceHistory(params: {
     if (!params.includePriceCheck) q = q.neq("transactions.type", "เช็คราคา");
     if (params.job) q = q.eq("item_job", params.job);
     if (params.category) q = q.eq("item_category", params.category);
-    if (params.from) q = q.gte("transactions.transaction_date", `${params.from}-01`);
-    if (params.to) q = q.lt("transactions.transaction_date", nextMonthStart(params.to));
+    if (params.from) q = q.gte("transactions.transaction_date", params.from);
+    if (params.to) q = q.lte("transactions.transaction_date", params.to);
     return q.order("item_id", { ascending: false }).range(from, to);
   };
 
@@ -667,13 +693,6 @@ export async function getReportRuns(month: string, entityId: string): Promise<Re
 /** ชุดข้อมูล ภพ.30 / ภงด. สำหรับ PDF (เรียกจาก /reports) */
 export async function getTaxReportBundle(period: string, entityId: string) {
   return taxReportBundleFor(await db(), period, entityId);
-}
-
-function nextMonthStart(month: string): string {
-  const [y, m] = month.split("-").map((x) => parseInt(x, 10));
-  const ny = m === 12 ? y + 1 : y;
-  const nm = m === 12 ? 1 : m + 1;
-  return `${ny}-${String(nm).padStart(2, "0")}-01`;
 }
 
 /**

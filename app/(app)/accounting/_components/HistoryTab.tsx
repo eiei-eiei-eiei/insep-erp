@@ -8,11 +8,11 @@ import { showToast } from "@/lib/shared/toast";
 import { useDataVersion } from "@/lib/shared/dataChanged";
 import { copyText, downloadXlsx } from "@/lib/shared/tableExport";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
-import type { StatementRange } from "@/lib/accounting/ledger";
-import { STATEMENT_PRESETS, presetRange, rangeTitle, rangeError, type StatementPreset } from "@/lib/accounting/statementView";
 import { billTotalLabel, billTotalsNote, PRICE_CHECK_TYPE } from "@/lib/accounting/billTotals";
 import { priceHistoryTotals, singleItemSummary, priceHistoryCapNote, priceHistoryTable, toTsv } from "@/lib/accounting/priceHistory";
 import { SkeletonTable } from "@/lib/shared/page";
+import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
+import { bangkokDateISO } from "@/lib/shared/datetime";
 
 type Hist = Awaited<ReturnType<typeof searchPriceHistoryAction>>;
 type ItemHist = Awaited<ReturnType<typeof getItemHistoryAction>>;
@@ -22,18 +22,17 @@ function withAll(values: string[]) {
   return [{ value: "", label: "ทั้งหมด" }, ...[...new Set(values.filter(Boolean))].map((v) => ({ value: v, label: v }))];
 }
 
-export function HistoryTab({ boot, period, entityId, active }: { boot: Bootstrap; period: string; entityId: string; active: boolean }) {
+export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entityId: string; active: boolean }) {
   const d = useDateFmt();
   const [itemName, setItemName] = useState("");
   const [contact, setContact] = useState("");
   const [job, setJob] = useState("");
   const [category, setCategory] = useState("");
   const [includePriceCheck, setIncludePriceCheck] = useState(true);
-  // D140 — ช่วงเวลา (ปุ่มชุดเดียวกับ statement) · ค่าเริ่มต้น "ทั้งหมด" = พฤติกรรมเดิม
-  const [preset, setPreset] = useState<StatementPreset>("all");
-  const [custom, setCustom] = useState<StatementRange>({ from: period, to: period });
-  const range: StatementRange = preset === "custom" ? custom : presetRange(preset, period);
-  const rangeErr = rangeError(range);
+  // D201 — ตัวเลือกช่วงเวลาตัวกลาง · ค่าเริ่มต้นเดือนนี้ (D140 เคยตั้งต้น "ทั้งหมด" — ผู้ใช้สั่งให้ทุกหน้าเริ่มเดือนนี้)
+  const period = usePeriod(bangkokDateISO());
+  const range = period.range;
+  const rangeErr = period.error;
 
   // 🚨 D89 — ผ่าน useRead: อ่านไม่ได้ = แถบแดง ไม่ใช่ค้าง "กำลังโหลด…" หรือตารางว่างที่อ่านว่า "ไม่มีประวัติ"
   // D181 — บันทึกบิล/เช็คราคาแล้วโหลดใหม่ (กันกรณีสลับแท็บมาก่อนบันทึกเสร็จ แล้วค้างข้อมูลเก่า)
@@ -110,7 +109,6 @@ export function HistoryTab({ boot, period, entityId, active }: { boot: Bootstrap
       {clearBtn(!!value, () => set(""), what)}
     </div>
   );
-  const chip = (on: boolean) => `rounded-full border px-3 py-1 ${on ? "border-brand-line bg-brand-soft text-brand" : "border-line text-muted hover:bg-raised"}`;
 
   return (
     <div className="space-y-4">
@@ -121,26 +119,13 @@ export function HistoryTab({ boot, period, entityId, active }: { boot: Bootstrap
           <Field label="งาน">{pick(job, setJob, jobOptions, "งาน")}</Field>
           <Field label="หมวด">{pick(category, setCategory, categoryOptions, "หมวด")}</Field>
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-          <span className="text-faint">ช่วงเวลา:</span>
-          {STATEMENT_PRESETS.map((p) => (
-            <button key={p.key} type="button" onClick={() => setPreset(p.key)} aria-pressed={preset === p.key} className={chip(preset === p.key)}>{p.label}</button>
-          ))}
-          <button type="button" onClick={() => { setCustom(range.from || range.to ? range : { from: period, to: period }); setPreset("custom"); }} aria-pressed={preset === "custom"} className={chip(preset === "custom")}>กำหนดเอง</button>
-          {preset === "custom" && (
-            <span className="flex flex-wrap items-center gap-1">
-              จาก <div className="w-40"><TextInput type="month" value={custom.from ?? ""} onChange={(e) => setCustom((c) => ({ ...c, from: e.target.value || null }))} className="py-1" /></div>
-              ถึง <div className="w-40"><TextInput type="month" value={custom.to ?? ""} onChange={(e) => setCustom((c) => ({ ...c, to: e.target.value || null }))} className="py-1" /></div>
-            </span>
-          )}
-          <label className="ml-auto flex items-center gap-2"><input type="checkbox" checked={includePriceCheck} onChange={(e) => setIncludePriceCheck(e.target.checked)} /> รวมใบเช็คราคา</label>
+        <div className="mt-3 flex flex-wrap items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <PeriodPicker value={period.value} onChange={period.setValue} today={period.today} dateLabel="วันที่รายการ" />
+          </div>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={includePriceCheck} onChange={(e) => setIncludePriceCheck(e.target.checked)} /> รวมใบเช็คราคา</label>
         </div>
-        <p className="mt-1 text-xs text-faint">
-          กรองตามกิจการที่เลือกด้านบน ({entityId === "ALL" ? "ทุกกิจการ" : entityId}) · ช่วงเวลา: {rangeTitle(range, d.month)}
-          {preset !== "custom" && preset !== "all" ? ` (นับถอยจากเดือน ${d.month(period)} ที่เลือกไว้ด้านบน)` : ""}
-          {preset === "custom" ? " · เว้นช่องไหนว่าง = ไม่จำกัดด้านนั้น" : ""}
-        </p>
-        {rangeErr && <p className="mt-1 text-sm text-warn">{rangeErr}</p>}
+        <p className="mt-1 text-xs text-faint">กรองตามกิจการที่เลือกด้านบน ({entityId === "ALL" ? "ทุกกิจการ" : entityId})</p>
       </Card>
 
       {/* ช่วงเวลาผิด = ไม่มีผลลัพธ์ · เดิมหัวการ์ดยังโชว์จำนวนของช่วงก่อนหน้าค้างไว้ (เทสเบราว์เซอร์ 2026-12-01) */}

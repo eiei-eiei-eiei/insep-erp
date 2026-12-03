@@ -27,6 +27,9 @@ import { EditPaymentDialog } from "./EditPaymentDialog";
 import { CancelOrderDialog } from "./CancelOrderDialog";
 import { CreditNoteDialog } from "./CreditNoteDialog";
 import { Button, SkeletonCard, BTN_TONE } from "@/lib/shared/page";
+import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
+import { inDateRange } from "@/lib/shared/periodRange";
+import { bangkokDateISO } from "@/lib/shared/datetime";
 
 const itemsCache = new Map<string, OrderItem[]>();
 async function loadItems(quNo: string): Promise<OrderItem[]> {
@@ -48,6 +51,9 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"open" | "closed">("open");
   const [search, setSearch] = useState("");
+  // D201 — แท็บ "ปิด / ยกเลิก" ดูตามช่วงเวลา (ตัวเลือกกลาง · ค่าเริ่มต้นเดือนนี้) ตามวันที่สร้างใบเสนอราคา
+  //   ★ "ยังไม่ปิด" ไม่กรองเวลา — เป็นงานที่ยังค้าง ต้องเห็นครบทุกใบเสมอ
+  const closedPeriod = usePeriod(bangkokDateISO());
   const [dialog, setDialog] = useState<{ order: OrderRow; action: OrderAction; installment?: Installment } | null>(null);
   const [editPay, setEditPay] = useState<OrderRow | null>(null);
   const [cancelling, setCancelling] = useState<OrderRow | null>(null);
@@ -84,6 +90,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
 
   const filtered = orders
     .filter((o) => (tab === "closed" ? o.status === "ปิดการขาย" || o.status === "ยกเลิก" : o.status !== "ปิดการขาย" && o.status !== "ยกเลิก"))
+    .filter((o) => tab !== "closed" || (!closedPeriod.error && (!closedPeriod.range.from && !closedPeriod.range.to ? true : inDateRange(o.createdOn, closedPeriod.range))))
     .filter((o) => {
       if (!search) return true;
       const q = search.toLowerCase();
@@ -356,6 +363,11 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
         </button>
         <span className="ml-auto text-xs text-faint">พบ {filtered.length} รายการ</span>
       </div>
+      {tab === "closed" && (
+        <div className="mb-3">
+          <PeriodPicker value={closedPeriod.value} onChange={closedPeriod.setValue} today={closedPeriod.today} dateLabel="วันที่สร้างใบเสนอราคา" />
+        </div>
+      )}
 
       {loading ? (
         <SkeletonCard rows={5} cols={6} what="ออเดอร์" />

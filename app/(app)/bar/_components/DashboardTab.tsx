@@ -8,11 +8,12 @@ import {
   type SaleRow, type SaleItemRow, type Summary,
 } from "@/lib/bar/dashboard";
 import {
-  dailyRows, presetRange, matchPreset, previousRange, changePct, sortTopMenus, postConfirmText,
-  RANGE_LABEL, TOP_SORT_LABEL, type RangeKey, type TopSort, type DayRow,
+  dailyRows, previousRange, changePct, sortTopMenus, postConfirmText,
+  TOP_SORT_LABEL, type TopSort, type DayRow,
 } from "@/lib/bar/dashDays";
 import { businessDate } from "@/lib/bar/businessDate";
-import { Card, TextInput, Field, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { Card, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { dashboardAction, postDayAction, unpostDayAction } from "../actions";
 import { labSummary, labDashboardText, labCategories, type LabUse } from "@/lib/bar/lab";
 import { unpostedText, unpostedTotal } from "@/lib/bar/posting";
@@ -63,7 +64,11 @@ export function DashboardTab({
   // ★ "วันนี้" = วันขายปัจจุบันตามรอบที่ตั้งไว้ ไม่ใช่วันปฏิทิน (ตีหนึ่งยังเป็นคืนเดิม)
   const today = businessDate(new Date(), boot.settings.window);
   // ค่าเริ่มต้น "เดือนนี้" (ผู้ใช้ขอ 2026-11-25 · เดิม 30 วัน) — วันที่ 1 ของเดือนตามวันขาย ถึงวันนี้
-  const [range, setRange] = useState(() => presetRange("thisMonth", today));
+  // ★ D201 — ตัวเลือกช่วงเวลาตัวกลาง + ปุ่ม "วันนี้" ของบาร์ (ข้อ 3ข) · ตัดปลายที่วันนี้ ⇒ ▲▼ เทียบความยาวเท่ากัน (D115)
+  const period = usePeriod(today, { clampToToday: true });
+  const range = period.range;
+  // ▲▼ เทียบช่วงก่อนได้เฉพาะช่วงที่มีทั้งต้นและปลาย ("ทั้งหมด" ไม่มีช่วงก่อน)
+  const hasPrev = Boolean(range.from && range.to);
   const [sales, setSales] = useState<SaleRow[]>([]);
   const [prevSales, setPrevSales] = useState<SaleRow[]>([]);
   const [items, setItems] = useState<SaleItemRow[]>([]);
@@ -78,14 +83,14 @@ export function DashboardTab({
    */
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [topSort, setTopSort] = useState<TopSort>("qty");
-  const rangeKey = `${range.from}|${range.to}`;
+  const rangeKey = `${range.from ?? ""}|${range.to ?? ""}`;
   const ready = loadedKey === rangeKey;
 
   async function load(r = range) {
     setBusy(true);
     setMsg(null);
     try {
-      const res = await dashboardAction(entityId, { from: r.from, to: r.to, prev: previousRange(r.from, r.to) });
+      const res = await dashboardAction(entityId, { from: r.from, to: r.to, prev: r.from && r.to ? previousRange(r.from, r.to) : undefined });
       if (!res.ok) {
         setMsg({ ok: false, text: res.error ?? "โหลดข้อมูลไม่สำเร็จ" });
         return;
@@ -130,13 +135,13 @@ export function DashboardTab({
               })),
             ),
             [],
-            r.from,
-            r.to,
+            r.from ?? "0000-01-01",
+            r.to ?? "9999-12-31",
           ),
           fmt,
         ),
       );
-      setLoadedKey(`${r.from}|${r.to}`);
+      setLoadedKey(`${r.from ?? ""}|${r.to ?? ""}`);
     } finally {
       setBusy(false);
     }
@@ -144,12 +149,12 @@ export function DashboardTab({
 
   // D163 — ขาย/รับเงินจากแท็บอื่นแล้วกลับมา ต้องเห็นยอดใหม่โดยไม่ต้องรีเฟรชทั้งหน้า
   useReloadWhenShown(active, boot, () => {
-    if (range.from && range.to && range.from <= range.to) void load(range);
+    if (!period.error) void load(range);
   });
 
   // โหลดเองทุกครั้งที่ช่วงเปลี่ยน (เลิกใช้ปุ่ม "ดูยอด")
   useEffect(() => {
-    if (range.from && range.to && range.from <= range.to) void load(range);
+    if (!period.error) void load(range);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rangeKey]);
 
@@ -212,9 +217,10 @@ export function DashboardTab({
     if (ok) void run(() => unpostDayAction(entityId, date), `ถอนการลงบัญชีวันที่ ${df.date(date)} แล้ว`);
   }
 
-  const ranged = inRange(sales, range.from, range.to);
+  const ranged = inRange(sales, range.from ?? "0000-01-01", range.to ?? "9999-12-31");
   const s = summarize(ranged);
   const p = summarize(prevSales);
+  const delta = (cur: number, prev: number) => (hasPrev ? changePct(cur, prev) : null);
   const channels = byChannel(ranged);
   const tops = sortTopMenus(topMenus(ranged, items, Number.POSITIVE_INFINITY), topSort);
   const postMap = new Map(posts.map((x) => [x.post_date, x]));
@@ -224,7 +230,6 @@ export function DashboardTab({
     today,
     90,
   );
-  const preset = matchPreset(range.from, range.to, today);
   const canPost = Boolean(boot.settings.revenueAccount);
 
   if (!boot.entityId) return null;
@@ -258,30 +263,8 @@ export function DashboardTab({
       )}
 
       <Card title="ช่วงเวลา">
-        <div className="mb-2 flex flex-wrap gap-1.5">
-          {(Object.keys(RANGE_LABEL) as RangeKey[]).map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setRange(presetRange(k, today))}
-              className={`rounded-md px-3 py-1.5 text-sm ${
-                preset === k ? "bg-brand text-on-brand" : "border border-line bg-card text-muted hover:text-ink"
-              }`}
-            >
-              {RANGE_LABEL[k]}
-            </button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label="ตั้งแต่ (วันขาย)">
-            <TextInput type="date" value={range.from} onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))} />
-          </Field>
-          <Field label="ถึง">
-            <TextInput type="date" value={range.to} onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))} />
-          </Field>
-          {busy && <span className="pb-2 text-xs text-faint">กำลังโหลด…</span>}
-        </div>
-        {range.from > range.to && <p className="mt-2 text-xs text-warn">วันเริ่มอยู่หลังวันสิ้นสุด — แก้ช่วงก่อน</p>}
+        <PeriodPicker value={period.value} onChange={period.setValue} today={period.today} withDay clampToToday dateLabel="วันขาย" />
+        {busy && <span className="mt-1 block text-xs text-faint">กำลังโหลด…</span>}
         {/* 🚨 บิลที่ยังเปิดอยู่ไม่นับเป็นยอดขาย — ต้องบอก ไม่ใช่เงียบ */}
         {openBills > 0 && (
           <p className="mt-2 text-xs text-warn">
@@ -293,20 +276,20 @@ export function DashboardTab({
       {ready ? (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <KpiTile label="ยอดขาย" value={fmt(s.revenue)} delta={changePct(s.revenue, p.revenue)} />
+            <KpiTile label="ยอดขาย" value={fmt(s.revenue)} delta={delta(s.revenue, p.revenue)} />
             <KpiTile
               label="กำไรขั้นต้น"
               value={fmt(s.profit)}
               tone={s.profit >= 0 ? "ok" : "crit"}
-              delta={changePct(s.profit, p.profit)}
+              delta={delta(s.profit, p.profit)}
             />
             {/* 🪤 ยังไม่มียอดขาย → null ไม่ใช่ 0% (บทเรียน D94) */}
             <KpiTile label="อัตรากำไร" value={s.marginPct === null ? "—" : `${s.marginPct}%`} delta={null} />
-            <KpiTile label="จำนวนบิล" value={String(s.bills)} delta={changePct(s.bills, p.bills)} />
+            <KpiTile label="จำนวนบิล" value={String(s.bills)} delta={delta(s.bills, p.bills)} />
           </div>
           <p className="-mt-2 text-xs text-faint">
-            ต้นทุน {fmt(s.cost)} · เฉลี่ยต่อบิล {s.avgPerBill === null ? "—" : fmt(s.avgPerBill)} ·
-            ▲▼ เทียบกับ {prevNote(range.from, range.to, p, df.date)}
+            ต้นทุน {fmt(s.cost)} · เฉลี่ยต่อบิล {s.avgPerBill === null ? "—" : fmt(s.avgPerBill)}
+            {range.from && range.to ? <> · ▲▼ เทียบกับ {prevNote(range.from, range.to, p, df.date)}</> : " · ไม่มี ▲▼ เพราะไม่มีช่วงก่อนหน้าให้เทียบ"}
           </p>
           {/* D129 — ทุนห้องทดลอง แยกบรรทัด (ไม่ได้หักจากกำไรขั้นต้นข้างบน · ประโยคตัดสินใน lib) */}
           {labText && <p className="-mt-2 text-xs text-muted">{labText}</p>}
@@ -501,7 +484,7 @@ export function DashboardTab({
           )}
         </>
       ) : (
-        range.from > range.to ? <Empty>— แก้ช่วงเวลาก่อน —</Empty> : <SkeletonTable rows={5} cols={6} what="ยอด" />
+        period.error ? <Empty>— แก้ช่วงเวลาก่อน —</Empty> : <SkeletonTable rows={5} cols={6} what="ยอด" />
       )}
     </div>
   );

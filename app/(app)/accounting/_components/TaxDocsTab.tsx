@@ -36,6 +36,7 @@ import { whtCertFiledPeriods } from "@/lib/accounting/whtCancel";
 import { whtQueueHead, WHT_QUEUE_NO_CONTACT, WHT_QUEUE_NO_CONTACT_HINT } from "@/lib/accounting/whtQueueLine";
 import { CancelWhtDialog } from "./CancelWhtDialog";
 import { Button, SkeletonTable } from "@/lib/shared/page";
+import { MonthStepper } from "@/lib/shared/periodPicker";
 
 /** ★ กำหนดยื่นเติมตอน render (ขึ้นกับเดือนที่เลือก) — ดู `dueDateOf` ใน lib/accounting/taxPay */
 const TAX_CHECKLIST = [
@@ -69,9 +70,11 @@ function openBlankTab(): Window | null {
  *   (เลือก "ทุกกิจการ" = entityId 'ALL' → ยังโชว์ ภพ.30 เพราะรวมกิจการที่จด VAT ด้วย)
  */
 export function TaxDocsTab({
-  period, entityId, active, isVat = true, accounts, expenseCats, contacts, canConfig, canWrite,
+  period, onPeriodChange, entityId, active, isVat = true, accounts, expenseCats, contacts, canConfig, canWrite,
 }: {
   period: string;
+  /** D201 — ตัวเลือกเดือนย้ายจากหัวหน้าบัญชีมาอยู่ในแท็บนี้ (เอกสารยื่นเป็นรายเดือนตามกฎหมาย) */
+  onPeriodChange: (ym: string) => void;
   entityId: string;
   active: boolean;
   isVat?: boolean;
@@ -218,6 +221,7 @@ export function TaxDocsTab({
   return (
     <div className="space-y-4">
       {confirmNode}
+      <MonthStepper value={period} onChange={onPeriodChange} today={todayISO()} />
       {/* 🚨 D89 — เอกสารชุดนี้ยื่นสรรพากร · โหลดไม่ครบแล้วพิมพ์ออกไป = ยอดที่ยื่นผิด */}
       <LoadError err={loadErr} what="ข้อมูลเอกสารสรรพากร" />
 

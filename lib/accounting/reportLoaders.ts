@@ -62,9 +62,10 @@ export async function loadContactMap(supabase: SupabaseClient): Promise<ContactM
 
 /** A8 — statement บัญชี · D139 เลือกช่วงเดือน / ทั้งหมด (from/to = null) */
 export async function statementFor(supabase: SupabaseClient, accountName: string, range: StatementRange) {
-  const ym = /^\d{4}-\d{2}$/;
-  if ((range.from && !ym.test(range.from)) || (range.to && !ym.test(range.to))) throw new Error("รูปแบบเดือนไม่ถูกต้อง");
-  if (range.from && range.to && range.from > range.to) throw new Error("เดือนเริ่มต้องไม่หลังเดือนสุดท้าย");
+  // D201 — รับทั้ง yyyy-MM (connector · เดิม) และ yyyy-MM-dd (ตัวเลือกช่วงเวลาตัวกลางในแอป)
+  const ym = /^\d{4}-\d{2}(-\d{2})?$/;
+  if ((range.from && !ym.test(range.from)) || (range.to && !ym.test(range.to))) throw new Error("รูปแบบเดือน/วันที่ไม่ถูกต้อง");
+  if (range.from && range.to && range.from > range.to) throw new Error("วันเริ่มต้องไม่หลังวันสุดท้าย");
   const [txAll, accRes] = await Promise.all([
     fetchAllTransactions(supabase, (q) => q.eq("account_name", accountName)),
     supabase.from("bank_accounts").select("opening_balance").eq("account_name", accountName).maybeSingle(),

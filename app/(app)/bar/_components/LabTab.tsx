@@ -19,7 +19,7 @@ import { refsOf } from "@/lib/bar/houseSlot";
 import type { BarBoot } from "../data";
 import { cleanRecipe, blankRecipeRow, type RecipeDraftRow } from "@/lib/bar/recipe";
 import { businessDate } from "@/lib/bar/businessDate";
-import { presetRange, RANGE_LABEL, matchPreset, type RangeKey } from "@/lib/bar/dashDays";
+import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import {
   roundsOf, recipeSpent, roundToDraft, roundLinesText, roundBlock, filterRecipes, deleteBlock, deleteConfirmText,
   planUse, previewUseCost, labSummary, labCategories,
@@ -830,11 +830,13 @@ function SummaryView({
   onDelete: (u: LabUse) => void;
 }) {
   const today = businessDate(new Date(), boot.settings.window);
-  const [range, setRange] = useState(() => presetRange("thisMonth", today));
-  const preset = matchPreset(range.from, range.to, today);
-  const s = labSummary(data.uses, labCategories(data.categories), data.recipes, range.from, range.to);
+  // D201 — ตัวเลือกช่วงเวลาตัวกลาง (บาร์มีปุ่ม "วันนี้" · ค่าเริ่มต้นเดือนนี้)
+  const period = usePeriod(today, { clampToToday: true });
+  const from = period.range.from ?? "0000-01-01";
+  const to = period.range.to ?? "9999-12-31";
+  const s = labSummary(data.uses, labCategories(data.categories), data.recipes, from, to);
   const list = data.uses
-    .filter((u) => u.businessDate >= range.from && u.businessDate <= range.to)
+    .filter((u) => u.businessDate >= from && u.businessDate <= to)
     .sort((a, b) => (a.usedAt < b.usedAt ? 1 : -1));
   const catName = new Map(labCategories(data.categories).map((c) => [c.categoryId, c.name]));
   const recName = new Map(data.recipes.map((r) => [r.recipeId, r.name]));
@@ -843,37 +845,7 @@ function SummaryView({
   return (
     <>
       <Card>
-        <div className="flex flex-wrap items-center gap-1">
-          {(Object.keys(RANGE_LABEL) as RangeKey[]).map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setRange(presetRange(k, today))}
-              className={`min-h-[44px] rounded-full border px-3 py-1 text-xs sm:min-h-0 ${
-                preset === k ? "border-brand-line bg-brand-soft text-brand" : "border-line bg-card text-muted hover:bg-raised"
-              }`}
-            >
-              {RANGE_LABEL[k]}
-            </button>
-          ))}
-          <div className="w-40">
-            <TextInput
-              type="date"
-              value={range.from}
-              onChange={(e) => setRange((r) => ({ ...r, from: e.target.value }))}
-              aria-label="ตั้งแต่"
-            />
-          </div>
-          <span className="text-muted">–</span>
-          <div className="w-40">
-            <TextInput
-              type="date"
-              value={range.to}
-              onChange={(e) => setRange((r) => ({ ...r, to: e.target.value }))}
-              aria-label="ถึง"
-            />
-          </div>
-        </div>
+        <PeriodPicker value={period.value} onChange={period.setValue} today={period.today} withDay clampToToday dateLabel="วันขาย" />
         <p className="mt-3 text-lg text-ink">
           ทุนที่ใช้ไป <b>{fmt(s.total)}</b> บาท <span className="text-sm text-muted">({s.count} รายการ)</span>
         </p>

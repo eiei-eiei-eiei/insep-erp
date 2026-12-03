@@ -6,7 +6,8 @@ import type { CartLine } from "@/lib/bar/types";
 import { barTotals } from "@/lib/bar/totals";
 import { buildReceipt } from "@/lib/bar/receipt";
 import { customerLabel } from "@/lib/bar/customerName";
-import { Card, TextInput, Field, Badge, Empty, fmt, useSaver, useConfirm, todayISO } from "@/lib/shared/ui";
+import { Card, TextInput, Field, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction } from "../actions";
 import { businessDate } from "@/lib/bar/businessDate";
 import { EditSaleModal } from "./EditSaleModal";
@@ -45,12 +46,6 @@ type LineRow = {
   voided_at: string | null;
 };
 
-const daysAgo = (n: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() - n);
-  return d.toISOString().slice(0, 10);
-};
-
 /**
  * ประวัติบิล (D96)
  *
@@ -73,9 +68,11 @@ export function HistoryTab({
   const { setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
   const [busy, setBusy] = useState(false);
-  const [from, setFrom] = useState(daysAgo(7));
-  const [to, setTo] = useState(todayISO());
+  // D201 — ตัวเลือกช่วงเวลาตัวกลาง (บาร์มีปุ่ม "วันนี้") · ค่าเริ่มต้นเดือนนี้ (เดิม 7 วันล่าสุด)
+  const period = usePeriod(businessDate(new Date(), boot.settings.window), { clampToToday: true });
+  const { from, to } = period.range;
   const [q, setQ] = useState("");
+  const [total, setTotal] = useState(0);
   const [sales, setSales] = useState<SaleRow[]>([]);
   const [lines, setLines] = useState<LineRow[]>([]);
   const [open, setOpen] = useState<string | null>(null);
@@ -85,6 +82,7 @@ export function HistoryTab({
   const [editing, setEditing] = useState<SaleRow | null>(null);
 
   async function search() {
+    if (period.error) return;
     setBusy(true);
     setMsg(null);
     try {
@@ -93,8 +91,9 @@ export function HistoryTab({
         setMsg({ ok: false, text: r.error ?? "ค้นไม่สำเร็จ" });
         return;
       }
-      const d = r.data as { sales: SaleRow[]; lines: LineRow[]; postedDates?: string[] };
+      const d = r.data as { sales: SaleRow[]; lines: LineRow[]; postedDates?: string[]; total?: number };
       setSales(d.sales);
+      setTotal(d.total ?? d.sales.length);
       setLines(d.lines);
       setPosted(new Set(d.postedDates ?? []));
       setLoaded(true);
@@ -106,11 +105,11 @@ export function HistoryTab({
   // D163 — บิลที่ปิดจากแท็บขายต้องโผล่เมื่อกลับมาหน้านี้ (เดิมค้นครั้งเดียวตอนเปิด)
   useReloadWhenShown(active, boot, () => void search());
 
+  // D201 — เปลี่ยนช่วงเวลาแล้วค้นเอง (เหมือนทุกหน้า) · ข้อความค้นยังกด "ค้น"/Enter
   useEffect(() => {
     void search();
-    // โหลดครั้งแรกครั้งเดียว — หลังจากนั้นผู้ใช้กดค้นเอง
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [from, to]);
 
   async function run(fn: () => Promise<{ ok: boolean; error?: string; data?: unknown }>, okText: string) {
     setBusy(true);
@@ -208,19 +207,14 @@ export function HistoryTab({
           </>
         }
       >
-        <div className="flex flex-wrap items-end gap-2">
-          <Field label="ตั้งแต่ (วันขาย)">
-            <TextInput type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-          </Field>
-          <Field label="ถึง">
-            <TextInput type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-          </Field>
-          <Field label="ค้น (เลขบิล · ชื่อโต๊ะ · ช่องทาง)">
+        <PeriodPicker value={period.value} onChange={period.setValue} today={period.today} withDay clampToToday dateLabel="วันขาย" />
+        <div className="mt-3 flex flex-wrap items-end gap-2">
+          <Field label="ค้น (เลขบิล · ชื่อโต๊ะ · ช่องทาง · เลขใบเสร็จ)">
             <TextInput value={q} onChange={(e) => setQ(e.target.value)} />
           </Field>
           <Button
             type="button"
-            disabled={busy}
+            disabled={busy || !!period.error}
             onClick={search}
             tone="primary"
           >
@@ -234,7 +228,8 @@ export function HistoryTab({
         </p>
       </Card>
 
-      <Card title={`บิล ${sales.length} ใบ`}>
+      <Card title={total > sales.length ? `บิล ${total.toLocaleString("en-US")} ใบ · แสดง ${sales.length} ใบล่าสุด` : `บิล ${sales.length} ใบ`}>
+        {total > sales.length && <p className="mb-2 text-xs text-warn">แสดง {sales.length} ใบล่าสุดจากทั้งหมด {total.toLocaleString("en-US")} ใบ — ถ้าหาบิลไม่เจอ ให้พิมพ์ค้นหรือแคบช่วงเวลา</p>}
         {loaded && sales.length === 0 && <Empty>— ไม่พบบิลในช่วงนี้ —</Empty>}
         <div className="overflow-x-auto">
           <table className="tbl">

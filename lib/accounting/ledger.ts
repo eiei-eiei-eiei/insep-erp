@@ -92,7 +92,9 @@ export function accountBalances(
     if (tx.status !== "ปกติ") continue;
     if (tx.ap_ar_status) continue;
     const mo = monthOf(cashDateOf(tx)); // D123 — วันที่เงินเข้า/ออกจริง
-    if (!mo || mo > upToPeriod) continue; // ถึงสิ้นเดือน upToPeriod เท่านั้น
+    if (!mo) continue;
+    // ถึงสิ้นเดือน upToPeriod เท่านั้น · ★ D201 รับวันที่ yyyy-MM-dd (ถึงวันนั้น) และ "" (ไม่จำกัด = ทุกรายการ) ด้วย
+    if (upToPeriod.length === 7 ? mo > upToPeriod : upToPeriod && String(cashDateOf(tx)).slice(0, 10) > upToPeriod) continue;
 
     const accName = String(tx.account_name ?? "").trim();
     const net = num(tx.net_amount);
@@ -172,7 +174,7 @@ export function accountStatement(
   return { accountType, period, openingBalance: r.openingBalance, rows: r.rows, closingBalance: r.closingBalance };
 }
 
-/** ช่วงเดือนของ statement · from/to = yyyy-MM (รวมทั้งสองข้าง) · null = ไม่มีขอบด้านนั้น */
+/** ช่วงของ statement · from/to = yyyy-MM หรือ yyyy-MM-dd (D201) รวมทั้งสองข้าง · null = ไม่มีขอบด้านนั้น */
 export type StatementRange = { from: string | null; to: string | null };
 
 /** สรุปท้ายเดือน (แถวคั่นเมื่อดูหลายเดือน) */
@@ -204,7 +206,10 @@ export function accountStatementRange(
   closingBalance: number;
   months: StatementMonth[];
 } {
-  const start = range.from ? `${range.from}-01` : null;
+  // ★ D201 — from/to รับได้ทั้ง yyyy-MM (เดิม · golden A8/A27) และวันที่ yyyy-MM-dd (ตัวเลือกช่วงเวลาตัวกลาง)
+  //   เดือน = ทั้งเดือน เหมือนเดิมทุกตัวอักษร · วันที่ = ตัดตรงวันนั้น (รวมทั้งสองข้าง)
+  const start = range.from ? (range.from.length === 7 ? `${range.from}-01` : range.from) : null;
+  const beforeEnd = (iso: string) => !range.to || (range.to.length === 7 ? monthOf(iso) <= range.to : iso <= range.to);
   let openingBalance = num(openingBalanceMeta);
   const periodRows: (StatementRow & { _effect: number })[] = [];
 
@@ -218,7 +223,7 @@ export function accountStatementRange(
 
     if (start && iso < start) {
       openingBalance += effect;
-    } else if (!range.to || monthOf(iso) <= range.to) {
+    } else if (beforeEnd(iso)) {
       periodRows.push({
         txId: tx.tx_id,
         date: iso,

@@ -19,6 +19,7 @@
 
 import { vatFromGross, allocateBase } from "../shared/vat";
 import { SALES_CREDIT_TYPE } from "./creditNote";
+import { inDateRange, lastDayOfMonth, type DateRange } from "../shared/periodRange";
 
 // ── helpers ────────────────────────────────────────────────────────────────
 /** parse ตัวเลข (รองรับ string มีคอมม่า) — เหมือน num() เดิม */
@@ -804,6 +805,20 @@ export function dashboardData(
   txs: Tx[],
   issuedTxIds: Set<string>,
 ): DashboardData {
+  // ★ D201 — เดือนเดียว = กรณีพิเศษของช่วงวันที่ (สูตรมีที่เดียว · golden A11 เดิมคุม ไม่แก้ไฟล์เทส)
+  return dashboardDataRange({ from: `${period}-01`, to: lastDayOfMonth(period) }, entityId, txs, issuedTxIds);
+}
+
+/**
+ * D201 — แดชบอร์ดตามช่วงวันที่ (ตัวเลือกช่วงเวลาตัวกลาง) · null = ไม่จำกัดด้านนั้น
+ * ตรรกะเดียวกับ dashboardData ทุกบรรทัด ต่างแค่ "อยู่ในเดือน" → "อยู่ในช่วง"
+ */
+export function dashboardDataRange(
+  range: DateRange,
+  entityId: string,
+  txs: Tx[],
+  issuedTxIds: Set<string>,
+): DashboardData {
   let income = 0;
   let expense = 0;
   let netIncome = 0;
@@ -820,8 +835,8 @@ export function dashboardData(
     //   ไม่ใช่เดือนของใบกำกับ: ใบกำกับลงปลายเดือนก่อน แต่จ่าย+หักเดือนนี้ → ต้องออก 50ทวิ เดือนนี้
     //   ตรงกับ ภงด.3/53 (whtReport) ที่ใช้ cashDateOf อยู่แล้ว · ยอดแดชบอร์ดคงเดิม (filterDate)
     const pendDate = cashDateOf(tx) || filterDate;
-    const inDash = monthOf(filterDate) === period;
-    const inPend = monthOf(pendDate) === period;
+    const inDash = inDateRange(filterDate, range);
+    const inPend = inDateRange(pendDate, range);
     if (!inDash && !inPend) continue;
 
     const amount = num(tx.amount_after_discount);

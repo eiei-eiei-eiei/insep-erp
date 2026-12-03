@@ -1,7 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
-  dailyRows, presetRange, matchPreset, previousRange, changePct, sortTopMenus, addDays,
-  RANGE_LABEL, type RangeKey,
+  dailyRows, previousRange, changePct, sortTopMenus, addDays,
 } from "./dashDays";
 import type { SaleRow, TopMenu } from "./dashboard";
 
@@ -47,27 +46,7 @@ describe("B20 — ตารางรายวัน (D115)", () => {
 });
 
 describe("B20 — ช่วงเวลา", () => {
-  const today = "2026-10-18";
-  it("ช่วงสำเร็จรูป", () => {
-    expect(presetRange("today", today)).toEqual({ from: today, to: today });
-    expect(presetRange("yesterday", today)).toEqual({ from: "2026-10-17", to: "2026-10-17" });
-    expect(presetRange("7d", today)).toEqual({ from: "2026-10-12", to: today });
-    expect(presetRange("30d", today)).toEqual({ from: "2026-09-19", to: today });
-    expect(presetRange("thisMonth", today)).toEqual({ from: "2026-10-01", to: today });
-    expect(presetRange("lastMonth", today)).toEqual({ from: "2026-09-01", to: "2026-09-30" });
-  });
-  it("🪤 เดือนก่อนข้ามปี + ก.พ.", () => {
-    expect(presetRange("lastMonth", "2026-01-05")).toEqual({ from: "2025-12-01", to: "2025-12-31" });
-    expect(presetRange("lastMonth", "2028-03-31")).toEqual({ from: "2028-02-01", to: "2028-02-29" });
-  });
-  it("จับคู่ช่วงกลับเป็นปุ่ม · ช่วงที่พิมพ์เอง = null", () => {
-    for (const k of Object.keys(RANGE_LABEL) as RangeKey[]) {
-      const r = presetRange(k, today);
-      // วันนี้กับเดือนนี้วันที่ 1 อาจชนกัน — ตรวจแค่ว่าได้ preset ที่ให้ช่วงเดียวกัน
-      expect(presetRange(matchPreset(r.from, r.to, today)!, today)).toEqual(r);
-    }
-    expect(matchPreset("2026-10-02", "2026-10-05", today)).toBeNull();
-  });
+  // ★ D201 — เทสปุ่มช่วงสำเร็จรูปย้ายไป lib/shared/periodRange.test.ts (ตัวเลือกกลาง)
   it("ช่วงก่อนหน้า ยาวเท่ากัน ติดกันพอดี", () => {
     expect(previousRange("2026-10-12", "2026-10-18")).toEqual({ from: "2026-10-05", to: "2026-10-11" });
     expect(previousRange("2026-10-18", "2026-10-18")).toEqual({ from: "2026-10-17", to: "2026-10-17" });

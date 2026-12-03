@@ -6,7 +6,7 @@ import { previousVat, type InstallmentRow, type TaxReport, type TaxSummaryRow } 
 import { mapDbError, mustRead } from "@/lib/shared/dbError";
 import { canPay, taxPayBillDescription, surchargeTxDescription, type TaxKind } from "@/lib/accounting/taxPay";
 import {
-  getDashboard,
+  getDashboardRange,
   getApAr,
   getBalances,
   getStatement,
@@ -35,8 +35,8 @@ async function db() {
 }
 
 // ── read wrappers (client เรียกสด) ──────────────────────────────────────────
-export async function getDashboardAction(period: string, entityId: string) {
-  return getDashboard(period, entityId);
+export async function getDashboardRangeAction(range: { from: string | null; to: string | null }, entityId: string) {
+  return getDashboardRange(range, entityId);
 }
 export async function getApArAction(entityId: string) {
   return getApAr(entityId);

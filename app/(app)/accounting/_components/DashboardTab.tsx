@@ -1,26 +1,37 @@
 "use client";
 
-import { getDashboardAction } from "../actions";
+import { getDashboardRangeAction } from "../actions";
 import { Card, Stat, fmt, useRead, LoadError } from "./ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { SkeletonCard, SkeletonStats } from "@/lib/shared/page";
+import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
+import { bangkokDateISO } from "@/lib/shared/datetime";
 
-type Dash = Awaited<ReturnType<typeof getDashboardAction>>;
+type Dash = Awaited<ReturnType<typeof getDashboardRangeAction>>;
 
-export function DashboardTab({ period, entityId, active }: { period: string; entityId: string; active: boolean }) {
+export function DashboardTab({ entityId, active }: { entityId: string; active: boolean }) {
   // โหลดเมื่อแท็บถูกเปิด (active) + refetch ทุกครั้งที่กลับมา — โชว์ข้อมูลเดิมค้างไว้ระหว่างโหลด (ไม่กระพริบ)
   // 🚨 D89 — useRead รับ throw จากชั้นอ่าน · ไม่งั้นแดชบอร์ดค้างที่ "กำลังโหลด…" ตลอดกาล
   const d = useDateFmt();
+  // D201 — ตัวเลือกช่วงเวลาตัวกลาง (ค่าเริ่มต้นเดือนนี้ · เดิมดูได้ทีละเดือนจากหัวหน้าบัญชี)
+  const period = usePeriod(bangkokDateISO());
   const { data, loading, err, reload } = useRead<Dash>(
-    () => getDashboardAction(period, entityId),
-    [period, entityId],
-    { skip: !active },
+    () => getDashboardRangeAction(period.range, entityId),
+    [period.range.from, period.range.to, entityId],
+    { skip: !active || !!period.error },
+  );
+  const picker = (
+    <Card title="ช่วงเวลา">
+      <PeriodPicker value={period.value} onChange={period.setValue} today={period.today} dateLabel="วันที่ใบกำกับ (ไม่มี = วันที่รายการ)" />
+    </Card>
   );
 
-  if (err && !data) return <LoadError err onRetry={reload} what="แดชบอร์ด" />;
+  if (period.error) return <div className="space-y-4">{picker}</div>;
+  if (err && !data) return <div className="space-y-4">{picker}<LoadError err onRetry={reload} what="แดชบอร์ด" /></div>;
   // D184 — โครงร่างรูปเดียวกับหน้าจริง (การ์ดตัวเลข 4+2 + ตาราง 50ทวิ) แทน "กำลังโหลด…" ตัวหนังสือ
   if (loading || !data) return (
     <div className="space-y-4">
+      {picker}
       <SkeletonStats count={4} mdCols={4} what="แดชบอร์ด" />
       <SkeletonStats count={2} mdCols={2} />
       <SkeletonCard rows={3} cols={5} />
@@ -30,17 +41,18 @@ export function DashboardTab({ period, entityId, active }: { period: string; ent
 
   return (
     <div className="space-y-4">
+      {picker}
       {/* ข้อมูลเดิมยังอยู่ แต่ต้องบอกว่ารอบล่าสุดโหลดไม่สำเร็จ — ตัวเลขอาจไม่ใช่ของตอนนี้ */}
       <LoadError err={err} onRetry={reload} what="แดชบอร์ด" />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="รายรับสุทธิ (เดือนนี้)" value={fmt(netIncome)} tone="green" />
-        <Stat label="รายจ่ายสุทธิ (เดือนนี้)" value={fmt(netExpense)} tone="red" />
+        <Stat label="รายรับสุทธิ" value={fmt(netIncome)} tone="green" />
+        <Stat label="รายจ่ายสุทธิ" value={fmt(netExpense)} tone="red" />
         <Stat label="ภาษีขาย (VAT out)" value={fmt(vatOut)} />
         <Stat label="ภาษีซื้อ (VAT in)" value={fmt(vatIn)} />
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-2">
         <Stat label="กำไรสุทธิ (รับ − จ่าย)" value={fmt(netIncome - netExpense)} tone={netIncome - netExpense >= 0 ? "green" : "red"} />
-        <Stat label="VAT สุทธิเดือนนี้ (ขาย − ซื้อ)" value={fmt(vatOut - vatIn)} />
+        <Stat label="VAT สุทธิ (ขาย − ซื้อ)" value={fmt(vatOut - vatIn)} />
       </div>
 
       <Card title={`รายจ่ายที่ยังไม่ออก 50ทวิ (${data.whtPending.length} รายการ)`}>
@@ -66,7 +78,7 @@ export function DashboardTab({ period, entityId, active }: { period: string; ent
           </div>
         )}
       </Card>
-      <p className="text-xs text-faint">* Dashboard กรองเดือนด้วยวันที่ใบกำกับ (fallback วันที่รายการ) — จงใจต่างจาก ภพ.30 ตามระบบเดิม</p>
+      <p className="text-xs text-faint">* Dashboard กรองช่วงด้วยวันที่ใบกำกับ (fallback วันที่รายการ) — จงใจต่างจาก ภพ.30 ตามระบบเดิม</p>
     </div>
   );
 }

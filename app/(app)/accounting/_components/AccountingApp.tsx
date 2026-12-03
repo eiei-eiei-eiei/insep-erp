@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { Bootstrap } from "./types";
-import { Select, TextInput, nowMonth } from "./ui";
+import { Select, nowMonth } from "./ui";
 import { EntryTab } from "./EntryTab";
 import { DashboardTab } from "./DashboardTab";
 import { AccountsTab } from "./AccountsTab";
@@ -15,7 +15,7 @@ import { InstallmentsTab } from "./InstallmentsTab";
 import { TaxDocsTab } from "./TaxDocsTab";
 import { SettingsTab } from "./SettingsTab";
 import { IconLedger } from "@/lib/shared/icons";
-import { Button, ModuleTabs, PageHeader } from "@/lib/shared/page";
+import { ModuleTabs, PageHeader } from "@/lib/shared/page";
 import { tabsFor, labelFromSlug, slugFromLabel } from "@/lib/shared/tabs";
 import { useTabUrl } from "../../_components/useTabUrl";
 import { can, toRole, ROLE_LABEL } from "@/lib/shared/roles";
@@ -24,12 +24,6 @@ import { ALL_ENTITIES, accountingDefaultEntity, accountingEntryEntity, accountin
 
 type Tab = string;
 
-/** เลื่อนเดือน YYYY-MM ไป ±delta เดือน (ข้ามปีถูกต้อง) */
-function shiftMonth(m: string, delta: number): string {
-  const [y, mo] = m.split("-").map(Number);
-  const d = new Date(y, mo - 1 + delta, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-}
 
 export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; screenEntity?: ScreenEntity | null }) {
   const sp = useSearchParams();
@@ -50,6 +44,8 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
   // D193 (ทาง Y เฟส 6 · Q3) — ตั้งต้นตามแถบบน (เดิม = กิจการแรกเสมอ) · ยังเลือกกิจการอื่น/"ทุกกิจการ" ได้ (ดู)
   const topEntity = screenEntity?.entityId ?? null;
   const [entityId, setEntityId] = useState(() => accountingDefaultEntity(boot.entities, topEntity));
+  // D201 — เดือนของแท็บเอกสารสรรพากรเท่านั้น (แท็บอื่นมีตัวเลือกช่วงเวลาของตัวเอง · ผู้ใช้เลือกข้อ 2ข)
+  //   เก็บไว้ที่นี่เพื่อให้สลับแท็บไปมาแล้วเดือนที่เลือกไม่หาย
   const [month, setMonth] = useState(nowMonth());
   const readOnly = !can(toRole(boot.role), "acct.write");
   // "ทุกกิจการ" = ดูอย่างเดียว · ฟอร์มบันทึกตั้งต้นที่กิจการบนแถบบน (เดิม = กิจการแรก) แล้วบังคับเลือกให้ชัด
@@ -78,11 +74,6 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
               {boot.entities.map((en) => (<option key={en.entity_id} value={en.entity_id}>{en.entity_id} — {en.name}</option>))}
             </Select></div>
           )}
-          <div className="flex items-center gap-1">
-            <Button onClick={() => setMonth(shiftMonth(month, -1))} aria-label="เดือนก่อน" className="px-3">‹</Button>
-            <div className="w-40"><TextInput type="month" value={month} onChange={(e) => setMonth(e.target.value)} /></div>
-            <Button onClick={() => setMonth(shiftMonth(month, 1))} aria-label="เดือนถัดไป" className="px-3">›</Button>
-          </div>
       </PageHeader>
 
       {/* 🪤 ห้ามเขียนชื่อบทบาทที่ทำได้ไว้ในข้อความ — D85 เพิ่มบทบาทที่บันทึกได้อีก 3 ตัว
@@ -99,14 +90,14 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
       <ModuleTabs tabs={TABS} active={tab} onPick={setTab} label="แท็บของบัญชี" />
 
       {visited.has("บันทึก") && <div className={show("บันทึก")}><EntryTab boot={boot} entityId={entryEntity} ambiguous={entityId === ALL_ENTITIES} screenEntityId={topEntity} /></div>}
-      {visited.has("แดชบอร์ด") && <div className={show("แดชบอร์ด")}><DashboardTab period={month} entityId={entityId} active={tab === "แดชบอร์ด"} /></div>}
-      {visited.has("บัญชี & เงินสด") && <div className={show("บัญชี & เงินสด")}><AccountsTab boot={boot} period={month} entityId={entityId} active={tab === "บัญชี & เงินสด"} /></div>}
+      {visited.has("แดชบอร์ด") && <div className={show("แดชบอร์ด")}><DashboardTab entityId={entityId} active={tab === "แดชบอร์ด"} /></div>}
+      {visited.has("บัญชี & เงินสด") && <div className={show("บัญชี & เงินสด")}><AccountsTab boot={boot} entityId={entityId} active={tab === "บัญชี & เงินสด"} /></div>}
       {visited.has("ลูกหนี้-เจ้าหนี้") && <div className={show("ลูกหนี้-เจ้าหนี้")}><ApArTab boot={boot} entityId={entityId} active={tab === "ลูกหนี้-เจ้าหนี้"} /></div>}
-      {visited.has("ค้นบิล") && <div className={show("ค้นบิล")}><BillsTab boot={boot} period={month} entityId={entityId} active={tab === "ค้นบิล"} /></div>}
+      {visited.has("ค้นบิล") && <div className={show("ค้นบิล")}><BillsTab boot={boot} entityId={entityId} active={tab === "ค้นบิล"} /></div>}
       {visited.has("แบ่งงวด") && <div className={show("แบ่งงวด")}><InstallmentsTab /></div>}
-      {visited.has("ประวัติราคา") && <div className={show("ประวัติราคา")}><HistoryTab boot={boot} period={month} entityId={entityId} active={tab === "ประวัติราคา"} /></div>}
+      {visited.has("ประวัติราคา") && <div className={show("ประวัติราคา")}><HistoryTab boot={boot} entityId={entityId} active={tab === "ประวัติราคา"} /></div>}
       {visited.has("เช็คราคา") && <div className={show("เช็คราคา")}><PriceCheckTab boot={boot} entityId={entryEntity} /></div>}
-      {visited.has("เอกสารสรรพากร") && <div className={show("เอกสารสรรพากร")}><TaxDocsTab period={month} entityId={entityId} active={tab === "เอกสารสรรพากร"} isVat={(boot.entities.find((e) => e.entity_id === entityId)?.is_vat ?? true) !== false} accounts={boot.accounts} expenseCats={boot.expenseCats} contacts={boot.contacts} canConfig={can(role, "acct.config")} canWrite={!readOnly} /></div>}
+      {visited.has("เอกสารสรรพากร") && <div className={show("เอกสารสรรพากร")}><TaxDocsTab period={month} onPeriodChange={setMonth} entityId={entityId} active={tab === "เอกสารสรรพากร"} isVat={(boot.entities.find((e) => e.entity_id === entityId)?.is_vat ?? true) !== false} accounts={boot.accounts} expenseCats={boot.expenseCats} contacts={boot.contacts} canConfig={can(role, "acct.config")} canWrite={!readOnly} /></div>}
       {visited.has("ตั้งค่า") && <div className={show("ตั้งค่า")}><SettingsTab boot={boot} /></div>}
     </div>
   );

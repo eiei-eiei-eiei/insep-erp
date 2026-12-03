@@ -76,16 +76,8 @@ export function dailyRows(
 }
 
 // ── ช่วงเวลา ─────────────────────────────────────────────────────────────────
-export type RangeKey = "today" | "yesterday" | "7d" | "30d" | "thisMonth" | "lastMonth";
-
-export const RANGE_LABEL: Record<RangeKey, string> = {
-  today: "วันนี้",
-  yesterday: "เมื่อวาน",
-  "7d": "7 วัน",
-  "30d": "30 วัน",
-  thisMonth: "เดือนนี้",
-  lastMonth: "เดือนก่อน",
-};
+// ★ D201 — ปุ่มช่วงสำเร็จรูปของบาร์ (วันนี้/เมื่อวาน/7 วัน/30 วัน/เดือนนี้/เดือนก่อน) ย้ายไปตัวเลือกกลาง
+//   lib/shared/periodRange.ts (วันนี้ · เดือนนี้ · ปีนี้ · ทั้งหมด · เลือกเอง + ‹ ›) · ที่นี่เหลือแค่ "ช่วงก่อนหน้า" ไว้เทียบ ▲▼
 
 const parse = (iso: string) => new Date(iso + "T00:00:00Z");
 const iso = (d: Date) => d.toISOString().slice(0, 10);
@@ -93,35 +85,6 @@ export function addDays(isoDate: string, n: number): string {
   const d = parse(isoDate);
   d.setUTCDate(d.getUTCDate() + n);
   return iso(d);
-}
-
-/**
- * ช่วงสำเร็จรูป — คิดจาก **วันขายปัจจุบัน** ไม่ใช่วันปฏิทิน
- * (ตีหนึ่งของคืนวันเสาร์ "วันนี้" ยังเป็นวันเสาร์ ถ้าตั้งรอบข้ามเที่ยงคืนไว้)
- * · 7 วัน / 30 วัน = รวมวันนี้ (วันนี้ − 6 … วันนี้)
- */
-export function presetRange(key: RangeKey, today: string): { from: string; to: string } {
-  switch (key) {
-    case "today": return { from: today, to: today };
-    case "yesterday": { const y = addDays(today, -1); return { from: y, to: y }; }
-    case "7d": return { from: addDays(today, -6), to: today };
-    case "30d": return { from: addDays(today, -29), to: today };
-    case "thisMonth": return { from: today.slice(0, 8) + "01", to: today };
-    case "lastMonth": {
-      const first = today.slice(0, 8) + "01";
-      const lastPrev = addDays(first, -1);
-      return { from: lastPrev.slice(0, 8) + "01", to: lastPrev };
-    }
-  }
-}
-
-/** ช่วงที่ตรงกับ preset ไหน (ไม่ตรง = null → ปุ่มไม่ไฮไลต์) */
-export function matchPreset(from: string, to: string, today: string): RangeKey | null {
-  for (const k of Object.keys(RANGE_LABEL) as RangeKey[]) {
-    const r = presetRange(k, today);
-    if (r.from === from && r.to === to) return k;
-  }
-  return null;
 }
 
 /**
