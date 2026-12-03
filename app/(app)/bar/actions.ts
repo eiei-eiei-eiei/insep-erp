@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { mapDbError } from "@/lib/shared/dbError";
+import { DATE_FORMAT_KIND, DEFAULT_SCREEN_FORMAT, localizeSqlDates, toDateFormat } from "@/lib/shared/dateFormat";
 import { barTotals } from "@/lib/bar/totals";
 import { businessDate } from "@/lib/bar/businessDate";
 import { allowedCloseDates } from "@/lib/bar/billDay";
@@ -44,12 +45,26 @@ import { readSettings, saveEntitySetting, saveEntitySettingList, settingValue, t
 
 type Res = { ok: boolean; error?: string; data?: unknown };
 
+/**
+ * D198 — ข้อความ error ของ RPC บาร์มีวันที่จาก SQL (`to_char(…, 'DD/MM/YYYY')` ค.ศ. เช่น "ยอดวันที่ 26/11/2026 ลงบัญชีไปแล้ว")
+ * → แปลงเป็นรูปแบบหน้าจอของ tenant (D161) ที่นี่ แทนการแก้ SQL ~6 ฟังก์ชัน (ไม่ต้องมี migration)
+ * ★ อ่านรูปแบบเฉพาะตอนล้มและข้อความมีวันที่ (ทางสำเร็จไม่เสียรอบอ่าน)
+ * ★ อ่านไม่ได้ = คืนข้อความเดิม — ข้อความ error ต้องถึงผู้ใช้เสมอ (วันที่รูปแบบเดิมดีกว่าไม่บอกเหตุ)
+ */
+async function withScreenDates(supabase: Awaited<ReturnType<typeof createClient>>, text: string): Promise<string> {
+  if (!/\d{2}\/\d{2}\/\d{4}/.test(text)) return text;
+  const { data, error } = await supabase
+    .from("app_settings").select("value").eq("kind", DATE_FORMAT_KIND).is("entity_id", null).maybeSingle();
+  if (error) return text;
+  return localizeSqlDates(text, toDateFormat(data?.value, DEFAULT_SCREEN_FORMAT));
+}
+
 const okOf = (data: unknown): Res => ({ ok: true, data });
 
 async function rpc(fn: string, args: Record<string, unknown>): Promise<Res> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc(fn, args);
-  if (error) return { ok: false, error: mapDbError(error) };
+  if (error) return { ok: false, error: await withScreenDates(supabase, mapDbError(error)) };
   revalidatePath("/bar");
   return okOf(data);
 }

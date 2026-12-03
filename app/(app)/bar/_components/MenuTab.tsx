@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import type { BarBoot } from "../data";
 import type { BarMenu } from "@/lib/bar/types";
 import { CUSTOM_CATEGORY_ID } from "@/lib/bar/types";
@@ -356,6 +356,23 @@ function CategoryEditor({
     setOrder(null);
     setNames({});
   };
+  // D198 — Enter = กดปุ่มข้าง ๆ (ช่องชื่อหมวด → บันทึก · ช่องหมวดใหม่ → เพิ่มหมวด) · เงื่อนไขเดียวกับปุ่ม (ปุ่มเทา = Enter ไม่ทำอะไร)
+  const canSave = !busy && dirty && problem === "";
+  const canAdd = !busy && !dirty && newName.trim() !== "";
+  async function saveAll() {
+    if (!canSave) return;
+    if (await onRun(() => saveCategoriesAction(entityId, { order: ids, names }), "บันทึกหมวดแล้ว")) reset();
+  }
+  async function addNew() {
+    if (!canAdd) return;
+    if (await onRun(() => saveCategoryAction(entityId, { name: newName }), "เพิ่มหมวดแล้ว")) setNewName("");
+  }
+  const onEnter = (fn: () => void) => (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      fn();
+    }
+  };
 
   const btn =
     "grid h-7 w-7 place-items-center rounded text-muted hover:bg-card hover:text-ink disabled:opacity-30";
@@ -394,7 +411,12 @@ function CategoryEditor({
               ▼
             </button>
             <div className="w-48">
-              <TextInput value={nameOf(id)} onChange={(e) => setNames((p) => ({ ...p, [id]: e.target.value }))} />
+              <TextInput
+                value={nameOf(id)}
+                onChange={(e) => setNames((p) => ({ ...p, [id]: e.target.value }))}
+                onKeyDown={onEnter(saveAll)}
+                aria-label={`ชื่อหมวด ${c.name}`}
+              />
             </div>
             <span className="text-muted">{n} เมนู</span>
             {c.isSystem ? (
@@ -425,14 +447,7 @@ function CategoryEditor({
       })}
 
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button
-          type="button"
-          disabled={busy || !dirty || problem !== ""}
-          onClick={async () => {
-            if (await onRun(() => saveCategoriesAction(entityId, { order: ids, names }), "บันทึกหมวดแล้ว")) reset();
-          }}
-          tone="primary"
-        >
+        <Button type="button" disabled={!canSave} onClick={saveAll} tone="primary">
           บันทึก
         </Button>
         {dirty && (
@@ -451,17 +466,12 @@ function CategoryEditor({
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="ชื่อหมวดใหม่"
+            aria-label="ชื่อหมวดใหม่"
             disabled={dirty}
+            onKeyDown={onEnter(addNew)}
           />
         </div>
-        <Button
-          type="button"
-          disabled={busy || dirty || !newName.trim()}
-          onClick={async () => {
-            if (await onRun(() => saveCategoryAction(entityId, { name: newName }), "เพิ่มหมวดแล้ว")) setNewName("");
-          }}
-          tone="primary"
-        >
+        <Button type="button" disabled={!canAdd} onClick={addNew} tone="primary">
           เพิ่มหมวด
         </Button>
         {dirty && <span className="text-xs text-warn">เพิ่ม/ลบหมวดได้หลังบันทึกหรือเลิกแก้ที่ค้างอยู่</span>}

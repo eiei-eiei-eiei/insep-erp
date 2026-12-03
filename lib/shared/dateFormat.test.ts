@@ -9,6 +9,7 @@ import {
   formatDateTime,
   formatDayShort,
   formatMonth,
+  localizeSqlDates,
   parseDateParts,
   toDateFormat,
   weekdayShort,
@@ -178,5 +179,26 @@ describe("ค่าตั้งจาก app_settings", () => {
   it("ค่าที่ไม่รู้จัก (เช่นโค้ดเก่าเจอค่าจากโค้ดใหม่) = ค่าเริ่มต้น ไม่ทำให้จอพัง", () => {
     expect(toDateFormat("yyyy/mm/dd", "d_mon_yy")).toBe("d_mon_yy");
     expect(toDateFormat(undefined, "dd_mm_yyyy_be")).toBe("dd_mm_yyyy_be");
+  });
+});
+
+describe("localizeSqlDates — วันที่ใน error จาก SQL ตามรูปแบบหน้าจอ (D198)", () => {
+  const msg = "ยอดวันที่ 26/11/2026 ลงบัญชีไปแล้ว — ปิดบิลเข้าวันนั้นไม่ได้";
+  it("dd/mm/yyyy ค.ศ. → รูปแบบที่เลือก (ตัวเดียวกับ formatDate)", () => {
+    for (const f of DATE_FORMATS) {
+      expect(localizeSqlDates(msg, f)).toBe(msg.replace("26/11/2026", formatDate("2026-11-26", f)));
+    }
+    expect(localizeSqlDates(msg, "d_mon_yy")).toContain(formatDate("2026-11-26", "d_mon_yy"));
+  });
+  it("หลายวันที่ในข้อความเดียวแปลงครบ", () => {
+    expect(localizeSqlDates("ย้ายจาก 01/02/2026 ไป 03/02/2026", "dd_mm_yyyy_be")).toBe(
+      `ย้ายจาก ${formatDate("2026-02-01", "dd_mm_yyyy_be")} ไป ${formatDate("2026-02-03", "dd_mm_yyyy_be")}`,
+    );
+  });
+  it("🪤 ปี พ.ศ. ที่แอปจัดรูปแล้ว · วันที่ไม่มีจริง · เลขอื่น — ไม่แตะ", () => {
+    expect(localizeSqlDates("วันที่ 26/11/2569", "d_mon_yy")).toBe("วันที่ 26/11/2569");
+    expect(localizeSqlDates("วันที่ 31/02/2026", "d_mon_yy")).toBe("วันที่ 31/02/2026");
+    expect(localizeSqlDates("งวด 11/2026 · บิล TR-20261126-0001", "d_mon_yy")).toBe("งวด 11/2026 · บิล TR-20261126-0001");
+    expect(localizeSqlDates("ไม่มีวันที่", "d_mon_yy")).toBe("ไม่มีวันที่");
   });
 });

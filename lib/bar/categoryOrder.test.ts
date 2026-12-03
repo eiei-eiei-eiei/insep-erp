@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import { moveCategory, nextCategorySort, sortUpdates, sameCategorySet, categoryNameUpdates, categoryEditsError } from "./categoryOrder";
 
 describe("moveCategory — ▲▼", () => {
@@ -67,5 +68,28 @@ describe("D109 — บันทึกหมวดทีเดียว (ลำ�
     expect(categoryEditsError(["A", "B"], { A: "  " }, ["A", "B"])).toMatch(/ว่างไม่ได้/);
     expect(categoryEditsError(["A"], {}, ["A", "B"])).toMatch(/รีเฟรช/);
     expect(categoryEditsError(["A", "B"], { Z: "x" }, ["A", "B"])).toMatch(/รีเฟรช/);
+  });
+});
+
+describe("D198 — Enter ในช่องหมวด + วันที่ใน error ของ RPC บาร์ (อ่านซอร์ส)", () => {
+  const code = (p: string) =>
+    readFileSync(p, "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+  it("จัดการหมวด: Enter ในช่องชื่อ = บันทึก · ช่องหมวดใหม่ = เพิ่ม (ตัวเดียวกับปุ่ม)", () => {
+    const src = code("app/(app)/bar/_components/MenuTab.tsx");
+    expect(src).toContain("onKeyDown={onEnter(saveAll)}");
+    expect(src).toContain("onKeyDown={onEnter(addNew)}");
+    expect(src).toMatch(/disabled=\{!canSave\} onClick=\{saveAll\}/);
+    expect(src).toMatch(/disabled=\{!canAdd\} onClick=\{addNew\}/);
+    expect(src).toContain("isComposing");
+  });
+  it("ห้องทดลอง: Enter ในช่องหมวดใหม่ = addCat ตัวเดียวกับปุ่ม", () => {
+    const src = code("app/(app)/bar/_components/LabTab.tsx");
+    expect(src).toContain("void addCat()");
+    expect(src).toContain("onClick={addCat}");
+  });
+  it("rpc() ของบาร์แปลงวันที่ใน error ตามรูปแบบหน้าจอ", () => {
+    const src = code("app/(app)/bar/actions.ts");
+    expect(src).toContain("error: await withScreenDates(supabase, mapDbError(error))");
+    expect(src).toContain("localizeSqlDates(");
   });
 });

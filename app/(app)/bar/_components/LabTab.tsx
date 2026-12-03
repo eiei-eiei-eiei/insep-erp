@@ -602,6 +602,20 @@ function UseView({
   const catName = new Map(cats.map((c) => [c.categoryId, c.name]));
   const now = Date.now();
 
+  /** เพิ่มหมวดใหม่ — ปุ่ม "เพิ่ม" และ Enter ในช่องชื่อใช้ตัวเดียวกัน (ปุ่มเทา = ไม่ทำอะไร) */
+  async function addCat() {
+    const name = (newCat ?? "").trim();
+    if (busy || !name) return;
+    const r = await labAddCategoryAction(entityId, name);
+    if (r.ok) {
+      await run(async () => ({ ok: true }), `เพิ่มหมวด ${name} แล้ว`);
+      setCategoryId((r.data as { category_id: string }).category_id);
+      setNewCat(null);
+    } else {
+      await run(async () => r, "");
+    }
+  }
+
   const options = (kind: UseDraft["kind"]) =>
     kind === "menu"
       ? boot.menus.filter((m) => m.active !== false).map((m) => ({ value: m.menuId, label: m.name }))
@@ -636,21 +650,23 @@ function UseView({
               </div>
             ) : (
               <div className="flex gap-1">
-                <TextInput value={newCat} onChange={(e) => setNewCat(e.target.value)} placeholder="ชิมให้ลูกค้า" aria-label="ชื่อหมวดใหม่" />
+                <TextInput
+                  value={newCat}
+                  onChange={(e) => setNewCat(e.target.value)}
+                  placeholder="ชิมให้ลูกค้า"
+                  aria-label="ชื่อหมวดใหม่"
+                  // D198 — Enter = กด "เพิ่ม" (เงื่อนไขเดียวกับปุ่ม)
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      e.preventDefault();
+                      void addCat();
+                    }
+                  }}
+                />
                 <Button
                   type="button"
                   disabled={busy || !newCat.trim()}
-                  onClick={async () => {
-                    const name = newCat.trim();
-                    const r = await labAddCategoryAction(entityId, name);
-                    if (r.ok) {
-                      await run(async () => ({ ok: true }), `เพิ่มหมวด ${name} แล้ว`);
-                      setCategoryId((r.data as { category_id: string }).category_id);
-                      setNewCat(null);
-                    } else {
-                      await run(async () => r, "");
-                    }
-                  }}
+                  onClick={addCat}
                   tone="primary" size="sm" className="shrink-0"
                 >
                   เพิ่ม

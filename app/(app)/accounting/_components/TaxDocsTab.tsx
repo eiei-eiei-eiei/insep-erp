@@ -33,6 +33,7 @@ import type { AccountRow, Contact } from "./types";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { Badge, Field, Help, IconBtn, RowBtn, Select, TextInput, fmt, todayISO, useSaver, LoadError } from "./ui";
 import { whtCertFiledPeriods } from "@/lib/accounting/whtCancel";
+import { whtQueueHead, WHT_QUEUE_NO_CONTACT, WHT_QUEUE_NO_CONTACT_HINT } from "@/lib/accounting/whtQueueLine";
 import { CancelWhtDialog } from "./CancelWhtDialog";
 import { Button, SkeletonTable } from "@/lib/shared/page";
 
@@ -385,10 +386,17 @@ function IssueRow({ p, entityId, onIssued, onBuild, setMsg }: {
     );
   }
 
+  // D198 — ไม่มีคู่ค้า/หมวด = ไม่ขึ้น `· ·` + เตือนว่าใบ 50ทวิ จะไม่มีชื่อผู้ถูกหัก
+  const head = whtQueueHead(p, fmt(p.amount), fmt(p.whtAmount));
+
   return (
     <div className="mb-2 rounded-lg border border-line-soft p-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-        <span>{d.date(p.pendDateISO)} · <b>{p.contactName}</b> · {p.category} · ยอดที่จ่าย {fmt(p.amount)} · ภาษี {fmt(p.whtAmount)}</span>
+        <span>
+          {d.date(p.pendDateISO)} ·{" "}
+          {head.noContact ? <b className="text-warn">⚠ {WHT_QUEUE_NO_CONTACT}</b> : <b>{head.contact}</b>} · {head.rest}
+          {head.noContact && <span className="block text-xs text-warn">{WHT_QUEUE_NO_CONTACT_HINT} ({p.transactionId})</span>}
+        </span>
         <Button onClick={toggleForm} tone="primary" size="sm">{open ? "ซ่อน" : "ออกหนังสือ"}</Button>
       </div>
       {open && (

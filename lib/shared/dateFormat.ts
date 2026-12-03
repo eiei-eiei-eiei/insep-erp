@@ -191,6 +191,20 @@ export function formatDateTime(v: string | Date | null | undefined, fmt: DateFor
   return `${SPEC[fmt].date(p)} ${p2(p.hh)}:${p2(p.mi)}`;
 }
 
+/**
+ * D198 — วันที่ในข้อความ error จาก SQL (`to_char(…, 'DD/MM/YYYY')` ค.ศ.) → รูปแบบหน้าจอของกิจการ
+ * ★ แปลงเฉพาะ `dd/mm/yyyy` ที่ปี 1900–2199 + วันที่มีจริง — ปี พ.ศ. (25xx) ที่แอปจัดรูปไว้แล้วไม่แตะ
+ *   (ไม่งั้นแปลงซ้ำเป็นปี 3112) · เลขอื่น/วันที่ที่ไม่มีจริงคืนตามเดิม (ไม่เดา)
+ * 🪤 ใช้กับข้อความแสดงผลเท่านั้น — ห้ามใช้กับค่าที่บันทึกลง DB
+ */
+export function localizeSqlDates(text: string, fmt: DateFormat): string {
+  return text.replace(/\b(\d{2})\/(\d{2})\/(\d{4})\b/g, (all, d: string, m: string, y: string) => {
+    const p = { y: Number(y), m: Number(m), d: Number(d) };
+    if (p.y < 1900 || p.y > 2199 || !valid(p)) return all;
+    return SPEC[fmt].date(p);
+  });
+}
+
 /** วันในสัปดาห์แบบย่อ ("ศ.") — ไม่ขึ้นกับรูปแบบที่เลือก */
 export function weekdayShort(v: string | null | undefined): string {
   const p = parseDateParts(v);
