@@ -1,6 +1,7 @@
 /**
  * audit-grants — ตรวจว่า security definer ทุกตัว **ปิดประตูจริง** ในทุก DB ที่เราถืออยู่ (D99)
  *              + ตารางทุกตัวมี grant ถูกกลุ่ม (D118 · ตารางแพลตฟอร์มต้องปิด)
+ *              + RLS policy ห่อการเรียกฟังก์ชันด้วย (select …) ครบ (D199)
  *
  *   npm run db:audit-grants
  *
@@ -20,6 +21,7 @@ import { readEnv, die } from "./lib/provision";
 import { parseTargets } from "./lib/db-targets";
 import { auditDefiners, staleAllowlist, type DefinerRow } from "../lib/shared/definerPolicy";
 import { auditTableGrants, type GrantRow } from "../lib/shared/tableGrants";
+import { auditPolicies, type PolicyRow } from "../lib/shared/rlsWrap";
 
 async function main() {
   const file = "supabase/targets.json";
@@ -71,6 +73,16 @@ async function main() {
       const trows = (tg.data ?? []) as GrantRow[];
       console.log(`   ตาราง ${trows.filter((r) => r.kind === "table").length} · sequence ${trows.filter((r) => r.kind === "sequence").length} · วิว ${trows.filter((r) => r.kind === "view").length}`);
       problems.push(...auditTableGrants(trows));
+    }
+
+    // D199 · RLS ห่อ (select …) — policy ใน public ต้องไม่เรียก my_tenant()/has_cap('…') ฯลฯ ตรง ๆ (ช้าตามจำนวนแถว)
+    const rp = await db.rpc("fn_audit_rls_policies");
+    if (rp.error) {
+      problems.push(`เรียก fn_audit_rls_policies ไม่ได้: ${rp.error.message} (ยังไม่ได้ลง migration 0126?)`);
+    } else {
+      const prows = (rp.data ?? []) as PolicyRow[];
+      console.log(`   policy ${prows.filter((r) => r.schemaname === "public").length} ตัวใน public (ตรวจการห่อ select)`);
+      problems.push(...auditPolicies(prows));
     }
 
     if (problems.length === 0) {

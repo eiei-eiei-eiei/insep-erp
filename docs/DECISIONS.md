@@ -12239,3 +12239,33 @@ grant-platform-admin · harness เทส) · ผลข้างเคียง�
 **รวมมาใน commit เดียวกัน (ผู้ใช้สั่ง)**: งานไล่บิล D188 ที่อีก session ทำค้างไว้ — `scripts/find-d188-suspects.ts` + `scripts/lib/d188-suspects.ts` (+ เทส 6) + hunk ใน DECISIONS/NEXT_STEPS · ตรวจแล้ว: select อย่างเดียว · พิมพ์แค่ ref ของ DB ไม่พิมพ์ key · CSV เขียนเฉพาะที่สั่ง (เตือนว่าอย่าเก็บใน git) · จับคู่ `tenant_id + tx_id` ทุกคิวรี · ไม่รวม `scripts/gen/0116-0121 *-orig|new` (ไฟล์ dump ฟังก์ชันไว้ diff ตอนทำ migration — ไม่ใช่ของ D188 และเฟสก่อนไม่เคย commit)
 
 **เทส**: unit **3296** (+10: localizeSqlDates 3 · whtQueueHead 4 · บาร์อ่านซอร์ส 3) · tsc · lint · build ผ่าน · เทสเบราว์เซอร์ siamdist: Enter เพิ่มหมวด/บันทึกชื่อหมวด (EID01) + Enter ช่องว่างไม่เกิดอะไร · คิว 50ทวิ บิลไม่มีคู่ค้า (EID02 · บิลทดสอบ 1,000 หัก 3%) ขึ้นคำเตือน ไม่มี `· ·` · ⏳ วันที่ใน error บาร์ยังไม่เห็นบนจอ (ไม่มีบิลปิดในวันที่ลงบัญชี — เทสอัตโนมัติคุม) · เก็บกวาดแล้ว (หมวดบาร์ + หมวดรายจ่ายชั่วคราวลบผ่านหน้าจอ · บิลทดสอบลบ + คืนตัวนับ TR · นับตารางที่แตะ = ก่อนเทส ยกเว้น `edit_log` +5)
+
+### D199 — ห่อการเรียกฟังก์ชันใน RLS policy เดิมด้วย `(select …)` — ประสิทธิภาพเท่านั้น สิทธิ์ไม่เปลี่ยน (migration 0126, 2026-12-04)
+
+**ที่มา**: ระหว่างทาง Y (D187-D195) พบว่า policy เดิมเรียก `my_tenant()` / `has_cap('…')` ฯลฯ ตรง ๆ ⇒ Postgres เรียกฟังก์ชัน**ทุกแถว** (ช้าตามจำนวนแถว ไม่มีอะไรแดงจนข้อมูลลูกค้าโต) · ผู้ใช้พักไว้ 2 รอบ แล้วสั่งเปิดงาน 2026-12-04 (NEXT_STEPS 0.-32/0.-34) · ผู้ใช้ดูผลสำรวจแล้วอนุมัติขอบเขตก่อนเขียน migration
+
+**ผลสำรวจ (อ่าน `pg_policies` ทั้ง 2 DB ด้วย `supabase db query` — เหมือนกันทุกตัวอักษร 126 policy)**
+- ห่อแล้วตั้งแต่ทาง Y: `my_tenant()` 135 · `my_current_entity()` 135
+- ต้องห่อ (public): **121 policy · 71 ตาราง · 259 จุด** = `has_cap('…')` 179 · `my_entities()` 42 · `my_tenant()` 37 · `auth.uid()` 1 (`profiles_sel`) — ระบบนี้ไม่มีฟังก์ชัน `can(...)` (ใช้ `has_cap`)
+  (ตอนสรุปให้ผู้ใช้ดูครั้งแรกแจกแจงเป็น has_cap 182 · my_tenant 40 · auth.uid 2 ซึ่งรวมของ storage เข้าไปด้วย · ยอดรวม 259 ถูกต้อง)
+- ทุกฟังก์ชันที่ห่อเป็น STABLE + ไม่ขึ้นกับแถว ⇒ คิดครั้งเดียวต่อคิวรี (InitPlan) ได้ผลเท่าเดิมทุกกรณี
+
+**ตั้งใจไม่ห่อ**
+- `has_cap(app_setting_cap(kind))` ×2 (`app_settings_w`) · `has_cap(integration_log_cap(action))` ×1 — อาร์กิวเมนต์ขึ้นกับคอลัมน์ของแถว ถ้าห่อ = คิดค่าของแถวแรกแล้วใช้กับทุกแถว = **สิทธิ์ผิด** ⇒ `bareCalls()` นับ has_cap เฉพาะอาร์กิวเมนต์ค่าคงที่
+- policy 4 ตัวบน `storage.objects` (pdf-templates · receipts) — เจ้าของตารางคือ `supabase_storage_admin` · role `postgres` ของ migration **ไม่ใช่เจ้าของ** (`pg_has_role` = false ทั้ง 2 DB) ⇒ `alter policy` จะล้มทั้งไฟล์ · ตารางนี้ข้อมูลน้อย
+
+**วิธีทำ (ไม่พิมพ์มือ · D79/D85)**
+- `scripts/rls-dump-policies.mjs <dir>` — อ่าน pg_policies ทุก DB ใน `targets.json` (อ่านอย่างเดียว · เรียก CLI ไม่ผ่าน shell แบบ db-push-all)
+- `scripts/gen-0126.ts <dir>` — ทุก DB ต้องเหมือนกันทุกตัวอักษร · แปลงด้วย `wrapExpr()` (`lib/shared/rlsWrap.ts`) · ทุก clause ผ่านด่าน `unwrapExpr(ใหม่) === unwrapExpr(เดิม)` + `bareCalls(ใหม่)` ว่าง · ใช้ `alter policy … using/with check` เท่านั้น ⇒ for/to/permissive คงเดิมโดยโครงสร้าง
+- `scripts/gen-0126.ts --verify <ก่อน> <หลัง>` — หลังลง: พิสูจน์ต่อ policy จาก DB จริงว่าต่างแค่การห่อ · ผล: ทั้ง 2 DB policy 126 → 126 · เปลี่ยน 121 · ปัญหา 0
+- word-diff ก่อน/หลัง: 259 คู่ ทุกคู่ = ของเดิม + `(select ` … `)` (+ `::text[]` ใน ANY 18 จุด — ดูกับดัก)
+- ท้าย migration มีด่าน `do $chk$` นับการเรียกทั้งหมด − ที่อยู่ใน `( SELECT …` ต้องเหลือ 0 ไม่งั้น raise (ลงผ่านทั้ง 2 DB)
+
+**🪤 กับดักที่ล้มจริงตอน `--apply` ครั้งแรก**: `entity_id = ANY ((select my_entities()))` Postgres อ่านเป็น `ANY (subquery)` (เทียบทีละแถวของ subquery) ไม่ใช่ `ANY (array)` ⇒ `operator does not exist: text = text[]` ที่ `entities_sel` (migration ล้มทั้งไฟล์ · rollback ครบ · ตรวจ dump ซ้ำแล้วไม่เปลี่ยน · ประวัติ migration ไม่ถูกบันทึก)
+- แก้: ใน `ANY/ALL/SOME (…)` ห่อเป็น `(select my_entities())::text[]` — cast ชนิดเดิมไม่เปลี่ยนค่า แต่บังคับรูป array · `explain verbose` ยืนยันว่ายังเป็น InitPlan · ฟังก์ชัน array ที่ไม่รู้ชนิด = `wrapExpr` หยุด (ไม่เดา · ลิสต์ `ARRAY_RESULT`)
+- ก่อนลงรอบสอง: `explain` ก้อนเดียว parse ทุก clause ใหม่ (170 clause) บนทั้ง 2 DB ผ่านหมด — **อ่านอย่างเดียว ไม่ต้องลองลงจริงเพื่อหาว่า parse ได้ไหม** (`supabase db query` รันหลายคำสั่งในก้อนเดียวไม่ได้ จึงใช้ union all)
+
+**กันถอยกลับ**
+- `lib/shared/rlsWrap.test.ts` — ไฟล์ migration ตั้งแต่ 0126 ที่ create/alter policy (รวมในสตริง `format()`) ต้องห่อทุกการเรียก · 0126 ห้าม drop/create policy
+- `fn_audit_rls_policies()` (invoker · revoke `from public, anon, authenticated` · grant service_role) → `tests/tenant/rls-wrap.test.ts` + `npm run db:audit-grants` ฟ้องเมื่อ policy ใน public ใน DB จริงมีการเรียกไม่ห่อ (ครอบ policy ที่สร้างในอนาคตอัตโนมัติ)
+- ★ กติกาใหม่: policy ใหม่เขียน `(select my_tenant())` / `(select has_cap('x'))` / `(select my_current_entity())` เสมอ · ใน `= ANY (…)` ของฟังก์ชัน array ต้อง `::<ชนิด>`
