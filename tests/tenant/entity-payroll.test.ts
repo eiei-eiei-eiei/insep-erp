@@ -70,7 +70,7 @@ async function seedEntity(e: string) {
   must("ตัวแปร", await db.from("pay_variables").insert({ ...b, code: "hourly_rate", name: `ทดสอบ อัตรา ${e}`, source: "base_wage" }));
   must("ขา", await db.from("pay_post_legs").insert([
     { ...b, code: "net", name: "สุทธิ", amount_source: "net", split_by_employee: true, category: "เงินเดือน", sort: 1 },
-    { ...b, code: "sso", name: "ประกันสังคม", amount_source: "sso_total", category: "ประกันสังคม", sort: 2 },
+    { ...b, code: "sso", name: "ประกันสังคม", amount_source: "sso_total", split_by_employee: false, category: "ประกันสังคม", sort: 2 },
   ]));
   must("พนักงาน", await db.from("employees").insert({ ...b, emp_id: EMP(e), name: `ทดสอบ พนักงาน ${e}`, base_wage: 15000 }));
   must("งวด", await db.from("payroll_periods").insert([
@@ -79,9 +79,11 @@ async function seedEntity(e: string) {
   ]));
   must("บรรทัด", await db.from("payroll_items").insert([
     { ...b, period_id: PER, emp_id: EMP(e), emp_name: `ทดสอบ พนักงาน ${e}`, net: e === EA ? 14000 : 9000, sso: 750, sso_employer: 750 },
-    { ...b, period_id: OLD, emp_id: EMP(e), emp_name: `ทดสอบ พนักงาน ${e}`, net: 1000 },
+    { ...b, period_id: OLD, emp_id: EMP(e), emp_name: `ทดสอบ พนักงาน ${e}`, net: 1000, sso: 0, sso_employer: 0 },
   ]));
-  // งวด OLD = "ลงบัญชีขา net ก่อน 0121" — คีย์เดิม (ไม่มีกิจการ) + payload.entityId ของกิจการนั้น
+  // งวด OLD ลงขา net ไว้แล้ว:
+  //   A = "ลงก่อน 0121" → คีย์เดิม (ไม่มีกิจการ) + payload.entityId = A
+  //   B = ลงหลัง 0121 → คีย์ใหม่พ่วงกิจการ (ก่อน 0121 สองกิจการถือคีย์เดิมพร้อมกันไม่ได้ — unique ต่อ tenant · นั่นคือปัญหาที่ 0121 แก้)
   const txId = `T-PAYOLD-${e}`;
   must("บิลเดิม", await db.from("transactions").insert({
     ...b, tx_id: txId, transaction_date: "2026-08-31", type: "รายจ่าย", account_name: ACC(e), category: "เงินเดือน",
@@ -92,8 +94,8 @@ async function seedEntity(e: string) {
     status: "partial", post_state: { net: { txIds: [txId], date: "2026-08-31" } },
   }).eq("tenant_id", T.tenantId).eq("entity_id", e).eq("period_id", OLD));
   must("บันทึกกันซ้ำเดิม", await db.from("integration_log").insert({
-    tenant_id: T.tenantId, action: "POST_PAYROLL", idempotency_key: `${OLD}-net`, status: "ok",
-    message: "ทดสอบ ลงก่อน 0121", payload: { entityId: e },
+    tenant_id: T.tenantId, action: "POST_PAYROLL", idempotency_key: e === EA ? `${OLD}-net` : `${e}:${OLD}-net`, status: "ok",
+    message: "ทดสอบ ลงบัญชีงวดเดิม", payload: { entityId: e },
   }));
 }
 
@@ -286,21 +288,21 @@ describe("⑤ ครบวง Q7: งวด PR-2026-09 ชื่อเดีย�
 });
 
 describe("⑥ ถอนงวดที่ลงก่อน 0121 (คีย์เดิมไม่มีกิจการ)", () => {
-  it("B ถอนงวดเดิม → บันทึกคีย์เดิมของ B เป็น duplicate · ของ A (คีย์เดียวกัน) ยัง ok", async () => {
+  it("🚨 B ถอนงวดชื่อเดียวกัน → บันทึกคีย์ใหม่ของ B เป็น duplicate · บันทึกคีย์เดิมของ A (ชื่องวดตรงกัน) ไม่ถูกแตะ", async () => {
     const r = await cB.rpc("fn_unpost_payroll", { p_entity: EB, p_period_id: OLD, p_kind: "net" });
     expect(r.error, r.error?.message).toBeNull();
     expect((r.data as { voided: number }).voided).toBe(1);
-    const rows = await logOf(`${OLD}-net`);
-    const byEnt = Object.fromEntries(rows.map((x) => [x.payload.entityId, x.status]));
-    expect(byEnt).toEqual({ [EA]: "ok", [EB]: "duplicate" });
+    expect((await logOf(`${EB}:${OLD}-net`)).map((x) => x.status)).toEqual(["duplicate"]);
+    // คีย์เดิมตรงกับ "PR-2026-08-net" ทุกตัวอักษร แต่ payload เป็นของ A ⇒ ต้องไม่โดน
+    expect((await logOf(`${OLD}-net`)).map((x) => [x.payload.entityId, x.status])).toEqual([[EA, "ok"]]);
     expect((await periodOf(EB, OLD)).status).toBe("draft");
     expect((await periodOf(EA, OLD)).status).toBe("partial");
   });
 
-  it("A ถอนงวดเดิมของตัวเองได้ (positive control) → บิลเดิมของ A ยกเลิก", async () => {
+  it("A ถอนงวดที่ลงก่อน 0121 ได้ (หาคีย์เดิมเจอ) → บันทึกคีย์เดิมเป็น duplicate · บิลเดิมของ A ยกเลิก", async () => {
     const r = await cA.rpc("fn_unpost_payroll", { p_entity: EA, p_period_id: OLD, p_kind: "net" });
     expect(r.error, r.error?.message).toBeNull();
-    expect((await logOf(`${OLD}-net`)).every((x) => x.status === "duplicate")).toBe(true);
+    expect((await logOf(`${OLD}-net`)).map((x) => x.status)).toEqual(["duplicate"]);
     const { data } = await admin().from("transactions").select("status").eq("tenant_id", T.tenantId).eq("tx_id", `T-PAYOLD-${EA}`).single();
     expect(data!.status).toBe("ยกเลิก");
   });
