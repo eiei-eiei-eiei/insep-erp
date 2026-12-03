@@ -146,6 +146,7 @@ describe("navSubItems — รายการในดร็อปดาวน์
       "/settings/branding",
       "/settings/notify",
       "/settings/users",
+      "/settings/import", // D194 ทาง Y เฟส 7
       "/settings/history",
       "/settings/data",
     ]);

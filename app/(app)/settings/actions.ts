@@ -7,6 +7,7 @@ import { toFilingMethod } from "@/lib/accounting/taxFiling";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
 import { saveEntitySetting } from "@/lib/shared/entitySettings";
 import { LINE_GROUP_KIND, LINE_KINDS, LINE_TOKEN_KIND } from "@/lib/shared/lineTarget";
+import { IMPORT_KINDS, type ImportKind, type ImportResult } from "@/lib/shared/entityImport";
 import type { DocNumberCfg, DocNumberPreview, DocType } from "@/lib/shared/docNumbering";
 import { DATE_FORMATS, DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND } from "@/lib/shared/dateFormat";
 
@@ -295,4 +296,36 @@ export async function resetDocNumberAction(input: { docType: DocType; entityId: 
   if (error) return fail(mapDbError(error));
   revalidatePath("/settings/numbering");
   return { ok: true };
+}
+
+// ── นำเข้าจากอีกกิจการ (ทาง Y เฟส 7 · D194 · migration 0123) ─────────────────────
+/**
+ * พรีวิว (`apply = false`) หรือนำเข้าจริง 1 หมวด จากกิจการ `from` เข้า **กิจการของจอ** (`entityId`)
+ *
+ * ★ ตรรกะทั้งหมดอยู่ใน `fn_import_from_entity` (definer · ทรานแซกชันเดียว): main เท่านั้น ·
+ *   ปลายทางต้องเป็นกิจการที่เลือกอยู่ (แท็บค้าง = บล็อก "รีเฟรช") · ต้นทางในสิทธิ์ · ชื่อซ้ำ = ข้าม ·
+ *   พรีวิวรันโค้ดเดียวกับของจริงแล้วถอย ⇒ ที่เห็นในพรีวิว = ที่จะเกิดจริง (ถ้าไม่มีใครแก้ข้อมูลระหว่างนั้น)
+ * ★ ไม่ตรวจซ้ำฝั่ง TS — กฎ 2 ชุดวันหนึ่งไม่ตรงกัน (แพตเทิร์นเดียวกับเลขเอกสาร D100)
+ */
+export async function importFromEntityAction(input: {
+  entityId: string;
+  kind: ImportKind;
+  from: string;
+  apply: boolean;
+}): Promise<SaveResult> {
+  if (!(input.kind in IMPORT_KINDS)) return fail(`ไม่รู้จักหมวดนำเข้า ${input.kind}`);
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("fn_import_from_entity", {
+    p_to: input.entityId,
+    p_kind: input.kind,
+    p_from: input.from,
+    p_apply: input.apply,
+  });
+  if (error) return fail(mapDbError(error));
+  if (input.apply) {
+    revalidatePath("/bar");
+    revalidatePath("/payroll");
+    revalidatePath("/settings/import");
+  }
+  return { ok: true, data: data as ImportResult };
 }

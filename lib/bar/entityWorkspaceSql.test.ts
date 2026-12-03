@@ -85,6 +85,9 @@ const EXEMPT: Record<string, string> = {
   fn_bar_receive_batch: "invoker ส่งต่อทีละแถวให้ fn_bar_receive (มี bar_guard) — ไม่เขียนตารางเอง",
   fn_bar_adjust_batch: "invoker ส่งต่อทีละแถวให้ fn_bar_adjust (มี bar_guard) — ไม่เขียนตารางเอง",
   fn_bar_data_entities: "definer อ่านอย่างเดียว · คืนแค่รหัสกิจการในสิทธิ์ (my_tenant + my_entities + has_cap bar.read)",
+  // D194 (0123) — นำเข้าจากอีกกิจการ: ด่านอยู่ที่แกน fn_import_from_entity (entity_guard(p_to, 'admin') + ต้นทางในสิทธิ์)
+  fn_import_from_entity: "แกนนำเข้า (definer) — entity_guard(p_to, 'admin') ด้วยชื่อพารามิเตอร์ p_to (ปลายทาง) ไม่ใช่ p_entity · ต้นทาง tenant เดียวกัน + my_entities (entityImportSql.test)",
+  fn_import_bar: "ฟังก์ชันหมวดของแกนนำเข้า · ปิดจาก authenticated · ผู้เรียกคือ fn_import_from_entity ที่ผ่านด่านแล้วเท่านั้น",
   fn_doc_nos: "invoker อ่านเลขที่ใช้แล้ว · ผู้เรียกคือตัวออกเลขที่ผ่าน fn_doc_issue_guard (bar_* → bar_guard) แล้ว",
   fn_mig_truncate: "service role เท่านั้น (ห้ามเรียกบนระบบที่มีคนใช้ · D82)",
 };

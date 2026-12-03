@@ -65,6 +65,9 @@ const touchesPay = (b: string) => PAY_TABLES.some((t) => new RegExp(`\\b(from|in
 const EXEMPT: Record<string, string> = {
   fn_mig_truncate: "service role เท่านั้น (ห้ามเรียกบนระบบที่มีคนใช้ · D82)",
   fn_payroll_data_entities: "definer อ่านอย่างเดียว · คืนแค่รหัสกิจการในสิทธิ์ (my_tenant + my_entities + has_cap pay.read)",
+  // D194 (0123) — นำเข้าจากอีกกิจการ: ด่านอยู่ที่แกน fn_import_from_entity (entity_guard(p_to, 'admin') + ต้นทางในสิทธิ์)
+  fn_import_from_entity: "แกนนำเข้า (definer) — entity_guard(p_to, 'admin') ด้วยชื่อพารามิเตอร์ p_to (ปลายทาง) ไม่ใช่ p_entity · ต้นทาง tenant เดียวกัน + my_entities (entityImportSql.test)",
+  fn_import_payroll_rules: "ฟังก์ชันหมวดของแกนนำเข้า · ปิดจาก authenticated · ผู้เรียกคือ fn_import_from_entity ที่ผ่านด่านแล้วเท่านั้น",
   fn_bank_account_usage: "นับการอ้างชื่อบัญชีเงินทั้ง tenant (บัญชีเงินใช้ร่วมได้หลายกิจการ) · acct.config · อ่านอย่างเดียว",
   fn_rename_bank_account: "เปลี่ยนชื่อบัญชีเงินต้องตามแก้ขาลงบัญชีทุกกิจการ (ไม่งั้นขาของอีกกิจการชี้ชื่อเก่า) · acct.config · ผู้ใช้ถูกจำกัดทำไม่ได้",
   fn_delete_bank_account: "ลบบัญชีเงินต้องเช็คขาลงบัญชีทุกกิจการก่อน · acct.config · ผู้ใช้ถูกจำกัดทำไม่ได้",

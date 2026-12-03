@@ -125,6 +125,8 @@ export const SETTINGS_TABS: { slug: string; label: string; href: string }[] = [
   { slug: "branding", label: "แบรนด์", href: "/settings/branding" },
   { slug: "notify", label: "แจ้งเตือน", href: "/settings/notify" },
   { slug: "users", label: "ผู้ใช้", href: "/settings/users" },
+  // D194 — ทาง Y เฟส 7: คัดลอกของตั้งต้น (บาร์ทั้งชุด · กติกาเงินเดือน) จากอีกกิจการเข้ากิจการบนแถบบน
+  { slug: "import", label: "นำเข้าจากอีกกิจการ", href: "/settings/import" },
   { slug: "history", label: "ประวัติการแก้ไข", href: "/settings/history" },
   { slug: "data", label: "สำรองข้อมูล", href: "/settings/data" },
 ];
