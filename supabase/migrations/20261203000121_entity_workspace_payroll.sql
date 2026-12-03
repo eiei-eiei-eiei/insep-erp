@@ -12,6 +12,8 @@
 --      ไม่ทิ้งเป็นค่ากลาง (ไม่งั้นวันที่อีกกิจการเริ่มทำเงินเดือน จะได้บัญชีจ่ายเงินเดือนของบริษัทเดิมไปใช้)
 --      ยุบ payroll_entity (Q9 — kind คงไว้ใน CHECK · แถวเก่าไม่มีใครอ่าน แบบ bar_entity D191)
 --   B. คีย์ (สเปกส่วนที่ 5):
+--      · B0 tenant ระบบที่ไม่มีกิจการ (platform/default) — ลบสูตรวันทำงานตั้งต้นที่ provision ใส่ไว้ (ไม่มีผลกับตัวเลข ·
+--        เจอตอนลงครั้งแรก: ด่าน 0.5 หยุดทั้งไฟล์ ไม่มีอะไรลงครึ่งทาง)
 --      · งวด PK → (tenant, entity, period_id) (Q7 — 2 บริษัทมีงวด PR-2026-05 ของตัวเองได้)
 --      · payroll_items ได้ entity_id (backfill จากงวด) + PK/FK 3-4 คอลัมน์ชี้งวดและพนักงาน (ลูกอยู่กิจการเดียวกับแม่)
 --      · กติกา pay_inputs / pay_components / pay_variables / pay_post_legs ได้ entity_id + PK (tenant, entity, code) (Q6)
@@ -109,12 +111,16 @@ begin
   end loop;
 
   -- 0.5 tenant ที่มีกติกา/ค่าตั้งเงินเดือนต้องหากิจการเจอ (ไม่มีกิจการเลย = เติม entity_id ไม่ได้)
+  --     ★ ยกเว้น "สูตรวันทำงานตั้งต้น" ที่ provision ใส่ให้ทุก tenant (D152) — ข้อ B0 ลบทิ้ง (ดูเหตุผลที่นั่น)
+  --       เจอจริงตอนลงครั้งแรก: tenant ระบบ platform/default ไม่มีกิจการ แต่มีแถวตั้งต้น 2 แถว
   for r in
     select m.tenant_id from _mig0121_pay m
      where m.entity_id is null
        and (exists (select 1 from pay_inputs x where x.tenant_id = m.tenant_id)
          or exists (select 1 from pay_components x where x.tenant_id = m.tenant_id)
-         or exists (select 1 from pay_variables x where x.tenant_id = m.tenant_id)
+         or exists (select 1 from pay_variables x where x.tenant_id = m.tenant_id
+                     and not (x.work_days_for is not null and x.source = 'work_days_std'
+                              and coalesce(x.steps, '[]'::jsonb) = '[]'::jsonb))
          or exists (select 1 from pay_post_legs x where x.tenant_id = m.tenant_id)
          or exists (select 1 from app_settings x where x.tenant_id = m.tenant_id
                      and x.kind in ('payroll_pay_account', 'payroll_sso_account', 'payroll_wht_account',
@@ -158,6 +164,18 @@ alter table app_settings add constraint app_settings_entity_scope_check check (
 -- ════════════════════════════════════════════════════════════════════════════
 -- B. คีย์ (สเปกส่วนที่ 5 · Q6 · Q7)
 -- ════════════════════════════════════════════════════════════════════════════
+
+-- B0. tenant ที่ไม่มีกิจการเลย (tenant ระบบ เช่น platform/default) — ลบ "สูตรวันทำงานตั้งต้น" ที่ provision ใส่ไว้ (D152)
+--     ★ ไม่มีผลกับตัวเลข: ไม่มีแถว = วันทำงาน = วันมาตรฐาน ซึ่งเท่ากับแถวตั้งต้นพอดี (lib/payroll/workDays · formulaWorkDays)
+--     ★ tenant ที่ไม่มีกิจการทำเงินเดือนไม่ได้อยู่แล้ว (ทุกตารางเงินเดือนผูกกิจการ) · แถวแบบอื่นของ tenant แบบนี้ = ด่าน 0.5 หยุด
+--     ★★ ปิด user trigger (audit เขียน edit_log ที่ tenant_id = my_tenant() = null ตอน migration → ล้ม · 0026)
+alter table pay_variables disable trigger user;
+delete from pay_variables x
+ using _mig0121_pay m
+ where m.tenant_id = x.tenant_id and m.entity_id is null
+   and x.work_days_for is not null and x.source = 'work_days_std'
+   and coalesce(x.steps, '[]'::jsonb) = '[]'::jsonb;
+alter table pay_variables enable trigger user;
 
 -- B1. payroll_items ได้ entity_id — backfill จากงวด (ทุกงวดอยู่กิจการเดียว ด่าน 0.2)
 alter table payroll_items add column if not exists entity_id text;

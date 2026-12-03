@@ -209,6 +209,20 @@ describe("D192 · DDL ของ 0121", () => {
     expect(sql.trimEnd()).toMatch(/drop table if exists _mig0121_pay;\s+notify pgrst, 'reload schema';$/);
   });
 
+  it("B0: ลบเฉพาะสูตรวันทำงานตั้งต้นของ tenant ที่ไม่มีกิจการ (เงื่อนไขแคบเท่ากับข้อยกเว้นของด่าน 0.5) · ก่อนเติม entity_id", () => {
+    const i = sql.indexOf("delete from pay_variables x");
+    expect(i).toBeGreaterThan(0);
+    const del = sql.slice(i, sql.indexOf(";", i));
+    expect(del).toMatch(/m\.entity_id is null/);
+    expect(del).toMatch(/x\.work_days_for is not null and x\.source = 'work_days_std'/);
+    expect(del).toMatch(/coalesce\(x\.steps, '\[\]'::jsonb\) = '\[\]'::jsonb/);
+    // ด่าน 0.5 ยกเว้นแถวแบบเดียวกันเป๊ะ (ไม่ใช่กว้างกว่า)
+    expect(sql).toMatch(/and not \(x\.work_days_for is not null and x\.source = 'work_days_std'\s+and coalesce\(x\.steps, '\[\]'::jsonb\) = '\[\]'::jsonb\)\)/);
+    expect(i).toBeLessThan(sql.indexOf("tables text[] := array['pay_inputs'"));
+    // ปิด audit trigger รอบการลบ (0026)
+    expect(sql.slice(i - 80, i)).toMatch(/alter table pay_variables disable trigger user;/);
+  });
+
   it("ปิด user trigger ระหว่าง backfill แล้วเปิดคืน (audit trigger · 0026) — บรรทัดงวด + กติกา", () => {
     expect(sql).toMatch(/alter table payroll_items disable trigger user;[\s\S]*?alter table payroll_items enable trigger user;/);
     expect(SRC.get(F0121)!).toMatch(/'alter table %I disable trigger user'[\s\S]*?'alter table %I enable trigger user'/);

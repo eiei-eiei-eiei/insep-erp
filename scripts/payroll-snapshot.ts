@@ -94,8 +94,11 @@ const omit = (r: Row, drop: string[] = []) => {
 
 async function snapshot(db: SupabaseClient) {
   const real = await realTenants(db);
+  // ★ ข้าม tenant ที่ไม่มีกิจการเลย (tenant ระบบ platform/default) — 0121 ข้อ B0 ลบสูตรวันทำงานตั้งต้นของพวกนี้
+  //   (ไม่มีผลกับตัวเลข · tenant ไม่มีกิจการทำเงินเดือนไม่ได้) · แถวแบบอื่นของ tenant แบบนี้ = --precheck หยุด
+  const withEnt = new Set((await readAll(db, "entities", "tenant_id, entity_id", ["tenant_id", "entity_id"])).map((e) => String(e.tenant_id)));
   const out: Record<string, unknown> = {};
-  for (const t of [...real].sort()) {
+  for (const t of [...real].filter((x) => withEnt.has(x)).sort()) {
     const per: Record<string, unknown> = {};
     // 1) ทุกตารางเงินเดือน ทุกคอลัมน์ (ยกเว้นคอลัมน์ที่ 0121 เติม)
     let any = 0;
@@ -212,6 +215,24 @@ async function precheck(db: SupabaseClient) {
     const e = txEnt.get(`${x.t}|${x.id}`);
     return e !== undefined && e !== x.e;
   }).length;
+
+  // 0.5 tenant ที่ไม่มีกิจการเลย ต้องไม่มีกติกา/ค่าตั้งเงินเดือน — ยกเว้นสูตรวันทำงานตั้งต้น (0121 ข้อ B0 ลบทิ้ง)
+  const hasEnt = new Set(ents.map((e) => String(e.tenant_id)));
+  const isDefaultRule = (r: Row) =>
+    r.work_days_for != null && r.source === "work_days_std" && JSON.stringify(r.steps ?? []) === "[]";
+  let noEntRows = 0;
+  let defaultRules = 0;
+  for (const tb of RULES) {
+    const rows = (await readAll(db, tb, tb === "pay_variables" ? "tenant_id, code, work_days_for, source, steps" : "tenant_id, code", ["tenant_id", "code"]))
+      .filter((r) => real.has(String(r.tenant_id)) && !hasEnt.has(String(r.tenant_id)));
+    for (const r of rows) {
+      if (tb === "pay_variables" && isDefaultRule(r)) defaultRules++;
+      else noEntRows++;
+    }
+  }
+  noEntRows += st.filter((r) => PAY_KINDS.includes(String(r.kind)) && !hasEnt.has(String(r.tenant_id))).length;
+  hard["กติกา/ค่าตั้งเงินเดือนของ tenant ที่ไม่มีกิจการ (นอกจากสูตรวันทำงานตั้งต้น)"] = noEntRows;
+  info["สูตรวันทำงานตั้งต้นของ tenant ที่ไม่มีกิจการ ที่ 0121 จะลบ (ไม่มีผลกับตัวเลข)"] = defaultRules;
 
   // ข้อมูลประกอบ
   const tenants = new Set([...periods, ...emps].map((r) => String(r.tenant_id)));
