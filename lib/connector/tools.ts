@@ -1,6 +1,5 @@
 import "server-only";
 import { z } from "zod";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
@@ -19,6 +18,7 @@ import { BILL_CARD_HTML } from "./card/billCard.generated";
 import type { ConnectorMe } from "./session";
 import { accessSummary, type ConnectorAccess } from "./access";
 import { registerSalesTools, SALES_INSTRUCTIONS } from "./salesTools";
+import { entityDbFor, type Ctx } from "./entityDb";
 
 /**
  * เครื่องมือของ Claude connector (D141) — บันทึกได้แค่ รายจ่าย/รายรับ (+ ตั้งค้าง)
@@ -37,6 +37,8 @@ export const BILL_CARD_URI = "ui://insep-erp/bill-card";
 export const SERVER_INSTRUCTIONS = `This connector records purchase/sales bills into a Thai ERP (accounting module).
 Workflow for every bill image the user sends:
 1. Call who_am_i once per conversation. Tell the user which customer (tenant) and business (entity) you are writing into.
+   With several businesses, the default for a bill is who_am_i.current_entity (the business last selected in the app),
+   unless the bill or the user clearly names another one (its buyer name / tax ID matches another entity) — then use that entity_id.
 2. Read the bill carefully. Thai bills often print Buddhist-era years (2569 = 2026): always send dates in Gregorian YYYY-MM-DD.
 3. Call find_contact with the seller's 13-digit tax ID (or name). If the seller is not registered, read its name, tax ID,
    branch ("สำนักงานใหญ่" or the branch number) and address from the bill and pass them as new_contact to preview_bill.
@@ -91,7 +93,8 @@ export function serverInstructions(a: ConnectorAccess): string {
   return parts.join("\n\n");
 }
 
-export type Ctx = { db: SupabaseClient; me: ConnectorMe };
+/** D193 — ย้ายไป ./entityDb (ใช้ร่วมกับ salesTools · เพิ่ม entityDb สำหรับสั่งกิจการอื่นในแชท) */
+export type { Ctx } from "./entityDb";
 
 const text = (s: string, isError = false) => ({ content: [{ type: "text" as const, text: s }], ...(isError ? { isError: true } : {}) });
 const json = (o: unknown) => text(JSON.stringify(o, null, 2));
@@ -388,7 +391,13 @@ export function buildServer(ctx: Ctx): McpServer {
         user: me.username,
         role: me.role,
         entities: me.entities.map((e) => ({ entity_id: e.entity_id, name: e.name, vat_registered: e.is_vat })),
-        note: me.entities.length === 1 ? "มีกิจการเดียว — ใช้ entity_id นี้ทุกบิล" : "มีหลายกิจการ — ถามผู้ใช้ถ้าไม่แน่ใจว่าบิลนี้เป็นของกิจการไหน",
+        // D193 (ทาง Y Q14) — กิจการล่าสุดที่ผู้ใช้เลือกบนแถบบนของแอป = ค่าเริ่มต้นของทุกเครื่องมือ
+        current_entity: me.currentEntity,
+        current_entity_name: me.entities.find((e) => e.entity_id === me.currentEntity)?.name ?? null,
+        note:
+          me.entities.length === 1
+            ? "มีกิจการเดียว — ใช้ entity_id นี้ทุกบิล"
+            : "มีหลายกิจการ — ค่าเริ่มต้น = current_entity (กิจการล่าสุดที่เลือกในแอป) · บิล/คำสั่งที่ระบุกิจการอื่นให้ใช้ entity_id นั้น · ไม่แน่ใจให้ถามผู้ใช้",
         // D172 — ทำอะไรได้บ้างในการเชื่อมต่อนี้ (บทบาท × โมดูลที่ลูกค้าซื้อ)
         can_do: accessSummary(me.access),
       }),
@@ -586,7 +595,17 @@ function registerAccountingTools(server: McpServer, ctx: Ctx): void {
         if (!again.payload) return withSc({ ok: false, errors: again.errors, warnings: again.warnings, added_contact: id });
         payload = again.payload;
       }
-      const { data, error } = await db.rpc("fn_save_transaction", { p: payload.p, p_items: payload.items });
+      // D193 (ทาง Y Q14) — บิลหมวดรับวัตถุดิบ: fn_receive_material (0116) รับเฉพาะบิลของ "กิจการที่เลือกอยู่"
+      //   connector ไม่มี cookie ⇒ เดิมได้กิจการล่าสุดในแอป → บิลกิจการอื่นลงบัญชีได้แต่สต็อกไม่รับ (เหลือง)
+      //   ⇒ บิลที่ส่งวัตถุดิบใช้ client ที่แนบ header กิจการของบิล (entityDbFor ตรวจสิทธิ์ + ตรวจว่า DB ได้กิจการนั้นจริง)
+      //   บิลอื่นใช้ db เดิม (บัญชีเป็น RLS my_entities — ลงได้ทุกกิจการในสิทธิ์อยู่แล้ว)
+      let saveDb = db;
+      if (payload.p.forward_material) {
+        const ed = await entityDbFor(ctx, d.entity_id);
+        if (typeof ed === "string") return withSc({ ok: false, errors: [ed], added_contact: addedContact });
+        saveDb = ed.db;
+      }
+      const { data, error } = await saveDb.rpc("fn_save_transaction", { p: payload.p, p_items: payload.items });
       if (error) return withSc({ ok: false, errors: ["บันทึกไม่สำเร็จ: " + mapDbError(error)], added_contact: addedContact });
       const res = data as { ok: boolean; tx_id: string; warning?: string | null };
       const ent = me.entities.find((x) => x.entity_id === d.entity_id);

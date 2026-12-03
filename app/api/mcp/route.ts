@@ -39,7 +39,7 @@ async function handle(req: Request): Promise<Response> {
     });
   }
 
-  const server = buildServer({ db: auth.db, me: auth.me });
+  const server = buildServer({ db: auth.db, me: auth.me, entityDb: auth.entityDb });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
   // ★ ไม่ close ตรงนี้: โหมด JSON คืน Response ที่ body พร้อมแล้ว แต่ปิดก่อนเบราว์เซอร์/Claude อ่านจบ

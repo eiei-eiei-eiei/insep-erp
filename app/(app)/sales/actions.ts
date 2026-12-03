@@ -116,7 +116,7 @@ export async function saveQuotationAction(entityId: string, input: QuotationPayl
   if (!res.ok) return fail(res.error);
   // D146 — แผนงวดบันทึกหลังได้เลข QU · ล้ม = ใบเสนอราคาอยู่แล้วแต่ไม่มีแผน → บอกเหลือง ไม่ใช่เขียว (D79)
   const warning = input.plan?.length ? await savePlanAfter(entityId, res.quNo, input.plan) : "";
-  await sendLine(supabase, `🛒 ออเดอร์ใหม่\n[${res.quNo}] ${input.customer.name}\n${res.itemCount} รายการ | ยอด ฿${res.grandTotal.toLocaleString("th-TH", { minimumFractionDigits: 0 })}`);
+  await sendLine(supabase, entityId, `🛒 ออเดอร์ใหม่\n[${res.quNo}] ${input.customer.name}\n${res.itemCount} รายการ | ยอด ฿${res.grandTotal.toLocaleString("th-TH", { minimumFractionDigits: 0 })}`);
   revalidatePath("/sales");
   return { ok: true, data: { ok: true, qu_no: res.quNo, order_no: res.orderNo, qu_expire: res.quExpire, warning } };
 }
@@ -149,7 +149,7 @@ export async function updateQuotationAction(entityId: string, quNo: string, inpu
     res.rev = rvRes.rev ?? 0;
   }
   delete res.fp_before;
-  await sendLine(supabase, `✏️ แก้ไขออเดอร์\n[${quNo}] ${input.customer.name}\n${items.length} รายการ | ยอด ฿${totals.grandTotal.toLocaleString("th-TH", { minimumFractionDigits: 0 })}`);
+  await sendLine(supabase, entityId, `✏️ แก้ไขออเดอร์\n[${quNo}] ${input.customer.name}\n${items.length} รายการ | ยอด ฿${totals.grandTotal.toLocaleString("th-TH", { minimumFractionDigits: 0 })}`);
   revalidatePath("/sales");
   return { ok: true, data: res };
 }
@@ -160,7 +160,7 @@ export async function processOrderActionAction(entityId: string, quNo: string, a
   if (!res.ok) return fail(res.error);
 
   // LINE หลัง commit (silent fail)
-  if (res.lineMsg) await sendLine(supabase, res.lineMsg);
+  if (res.lineMsg) await sendLine(supabase, entityId, res.lineMsg);
 
   revalidatePath("/sales");
   revalidatePath("/accounting");
@@ -334,7 +334,7 @@ export async function confirmFulfillmentAction(entityId: string, quNo: string, u
     msg += "\n—";
     for (const s of summary) msg += `\n• ${s.name}: คงเหลือ ${Number(s.remaining).toLocaleString("th-TH", { minimumFractionDigits: 0 })}`;
   }
-  await sendLine(supabase, msg);
+  await sendLine(supabase, entityId, msg);
 
   revalidatePath("/sales");
   return { ok: true, data: res };
@@ -364,7 +364,7 @@ export async function posSaleAction(entityId: string, input: PosSalePayload): Pr
   if (!res.ok) return fail(res.error);
   revalidatePath("/sales");
   revalidatePath("/accounting");
-  await sendLine(supabase, res.lineMsg);
+  await sendLine(supabase, entityId, res.lineMsg);
   return { ok: true, data: res.data };
 }
 

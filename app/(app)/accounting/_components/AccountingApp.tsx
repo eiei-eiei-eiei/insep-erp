@@ -19,6 +19,8 @@ import { Button, ModuleTabs, PageHeader } from "@/lib/shared/page";
 import { tabsFor, labelFromSlug, slugFromLabel } from "@/lib/shared/tabs";
 import { useTabUrl } from "../../_components/useTabUrl";
 import { can, toRole, ROLE_LABEL } from "@/lib/shared/roles";
+import type { ScreenEntity } from "@/lib/shared/screenEntity";
+import { ALL_ENTITIES, accountingDefaultEntity, accountingEntryEntity, accountingScopeNote } from "@/lib/accounting/entityDefault";
 
 type Tab = string;
 
@@ -29,7 +31,7 @@ function shiftMonth(m: string, delta: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-export function AccountingApp({ boot }: { boot: Bootstrap }) {
+export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; screenEntity?: ScreenEntity | null }) {
   const sp = useSearchParams();
   const role = toRole(boot.role);
   /**
@@ -45,11 +47,14 @@ export function AccountingApp({ boot }: { boot: Bootstrap }) {
   // 🚨 กันยัดแท็บที่ไม่มีสิทธิ์ผ่าน URL — labelFromSlug คืนชื่อแท็บที่ "มีอยู่จริง"
   //    ไม่ใช่ "ที่คนนี้เปิดได้" จึงต้องกรองซ้ำตรงนี้ (แพตเทิร์นเดียวกับ SalesApp)
   useTabUrl("accounting", tab, (l) => { if (TABS.includes(l)) setTab(l); }, (l) => slugFromLabel("accounting", l));
-  const [entityId, setEntityId] = useState(boot.entities[0]?.entity_id ?? "");
+  // D193 (ทาง Y เฟส 6 · Q3) — ตั้งต้นตามแถบบน (เดิม = กิจการแรกเสมอ) · ยังเลือกกิจการอื่น/"ทุกกิจการ" ได้ (ดู)
+  const topEntity = screenEntity?.entityId ?? null;
+  const [entityId, setEntityId] = useState(() => accountingDefaultEntity(boot.entities, topEntity));
   const [month, setMonth] = useState(nowMonth());
   const readOnly = !can(toRole(boot.role), "acct.write");
-  const firstEntity = boot.entities[0]?.entity_id ?? "";
-  const entryEntity = entityId === "ALL" ? firstEntity : entityId;
+  // "ทุกกิจการ" = ดูอย่างเดียว · ฟอร์มบันทึกตั้งต้นที่กิจการบนแถบบน (เดิม = กิจการแรก) แล้วบังคับเลือกให้ชัด
+  const entryEntity = accountingEntryEntity(entityId, boot.entities, topEntity);
+  const scopeNote = accountingScopeNote(entityId, screenEntity);
 
   // 4.4 — ลูกค้าที่มีกิจการเดียวไม่ต้องเห็นตัวเลือกกิจการ (ไม่มีอะไรให้เลือก)
   // 🚨 ตัดสินจาก "จำนวนกิจการที่มีจริง" ไม่ใช่ tenants.max_entities —
@@ -69,7 +74,7 @@ export function AccountingApp({ boot }: { boot: Bootstrap }) {
       <PageHeader icon={<IconLedger size={24} />} title="บัญชี">
           {multiEntity && (
             <div className="w-48"><Select value={entityId} onChange={(e) => setEntityId(e.target.value)}>
-              <option value="ALL">ทุกกิจการ</option>
+              <option value={ALL_ENTITIES}>ทุกกิจการ</option>
               {boot.entities.map((en) => (<option key={en.entity_id} value={en.entity_id}>{en.entity_id} — {en.name}</option>))}
             </Select></div>
           )}
@@ -87,11 +92,13 @@ export function AccountingApp({ boot }: { boot: Bootstrap }) {
           บทบาท <b>{ROLE_LABEL[role]}</b> — ดูได้อย่างเดียว บันทึก/แก้ไขไม่ได้
         </div>
       )}
+      {/* D193 — ตัวเลือกของหน้าบัญชี ≠ แถบบน: บอกบนจอว่าส่วนไหนยังตามแถบบน (ไม่ใช่ title= · D83) */}
+      {multiEntity && scopeNote && <p className="mb-3 text-xs text-faint">{scopeNote}</p>}
       {boot.entities.length === 0 && <div className="mb-4 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">ยังไม่มีข้อมูลกิจการ (entities) — เพิ่มก่อนใช้งาน</div>}
 
       <ModuleTabs tabs={TABS} active={tab} onPick={setTab} label="แท็บของบัญชี" />
 
-      {visited.has("บันทึก") && <div className={show("บันทึก")}><EntryTab boot={boot} entityId={entryEntity} ambiguous={entityId === "ALL"} /></div>}
+      {visited.has("บันทึก") && <div className={show("บันทึก")}><EntryTab boot={boot} entityId={entryEntity} ambiguous={entityId === ALL_ENTITIES} screenEntityId={topEntity} /></div>}
       {visited.has("แดชบอร์ด") && <div className={show("แดชบอร์ด")}><DashboardTab period={month} entityId={entityId} active={tab === "แดชบอร์ด"} /></div>}
       {visited.has("บัญชี & เงินสด") && <div className={show("บัญชี & เงินสด")}><AccountsTab boot={boot} period={month} entityId={entityId} active={tab === "บัญชี & เงินสด"} /></div>}
       {visited.has("ลูกหนี้-เจ้าหนี้") && <div className={show("ลูกหนี้-เจ้าหนี้")}><ApArTab boot={boot} entityId={entityId} active={tab === "ลูกหนี้-เจ้าหนี้"} /></div>}

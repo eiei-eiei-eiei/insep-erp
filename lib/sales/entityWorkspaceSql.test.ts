@@ -338,9 +338,13 @@ describe("D190 · ฝั่งแอป", () => {
     expect(n, "positive control").toBeGreaterThanOrEqual(16);
   });
 
-  it("connector: กิจการ = my_current_entity() (กิจการล่าสุดในแอป) · pos_sell ปฏิเสธเมื่อสลับกิจการหลังเปิดการ์ด", () => {
+  // 🔁 D193 (เฟส 6 · Q14): ตัวหากิจการย้ายไป lib/connector/entityDb.ts (ใช้ร่วมบัญชี+ขาย · สั่งกิจการอื่นในแชทได้)
+  //    การ์ดขายผูกกิจการที่เปิด — pos_sell ใช้ client ที่แนบ header กิจการของการ์ด (ไม่ใช่กิจการล่าสุดในแอปตอนกดขาย)
+  it("connector: กิจการ = my_current_entity() (กิจการล่าสุดในแอป หรือที่สั่งในแชท) · pos_sell ขายเข้ากิจการของการ์ด", () => {
     const t = strip(fs.readFileSync("lib/connector/salesTools.ts", "utf8"));
-    expect(t).toMatch(/rpc\("my_current_entity"\)/);
+    const ed = strip(fs.readFileSync("lib/connector/entityDb.ts", "utf8"));
+    expect(ed).toMatch(/rpc\("my_current_entity"\)/);
+    expect(t).toMatch(/entityDbFor\(ctx, entityId\)/);
     expect(t).toMatch(/a\.entity_id && a\.entity_id !== card\.entity_id/);
     expect(t).toMatch(/posSaleCore\(\s*db,\s*card\.entity_id,/);
     const card = strip(fs.readFileSync("lib/connector/card/billCard.ts", "utf8"));

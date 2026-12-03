@@ -6,6 +6,7 @@ import { mapDbError } from "@/lib/shared/dbError";
 import { toFilingMethod } from "@/lib/accounting/taxFiling";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
 import { saveEntitySetting } from "@/lib/shared/entitySettings";
+import { LINE_GROUP_KIND, LINE_KINDS, LINE_TOKEN_KIND } from "@/lib/shared/lineTarget";
 import type { DocNumberCfg, DocNumberPreview, DocType } from "@/lib/shared/docNumbering";
 import { DATE_FORMATS, DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND } from "@/lib/shared/dateFormat";
 
@@ -180,30 +181,40 @@ export async function saveSalesRevenueAction(input: {
 }
 
 /**
- * แจ้งเตือน LINE ต่อกิจการ (0033) — ของเดิมอ่านจาก env ของ Vercel
+ * แจ้งเตือน LINE (0033) — ของเดิมอ่านจาก env ของ Vercel
  * → ลูกค้าทุกเจ้าใน deployment เดียวกันยิงเข้ากลุ่มเดียวกันหมด (เห็นออเดอร์กัน)
  *
+ * ★ D193 (ทาง Y เฟส 6 · Q10): 2 ระดับ — `entityId = null` = กลุ่มกลางของ tenant · มีค่า = กลุ่มแยกของกิจการนั้น
+ *   (ไม่ตั้ง ⇒ ใช้กลุ่มกลาง · เลือกทีละค่า: ตั้งแค่ Group ID ก็ใช้โทเคนกลางต่อได้ — lib/shared/lineTarget)
+ *   🚨 ทุกคำสั่งลบ/เขียนกรองระดับของตัวเองเสมอ — เดิมลบตาม kind อย่างเดียว ⇒ หลัง 0122 กดบันทึกกลุ่มกลาง
+ *      จะลบกลุ่มของกิจการที่เลือกอยู่ทิ้งไปด้วยเงียบ ๆ (RLS เห็นทั้งค่ากลางและของกิจการที่เลือก)
+ *   🚨 กิจการ: ด่าน guardScreenEntity ก่อน (RLS ปัดแถวของกิจการอื่นทิ้งเงียบ ๆ = ลบ 0 แถวแล้วขึ้น "บันทึกแล้ว")
  * ★ `token = null` แปลว่า "ไม่เปลี่ยนโทเคนเดิม" — หน้าจอไม่เคยได้ค่าเต็มกลับไป
  *   จึงส่งกลับมาไม่ได้ · ส่งสตริงว่างมาไม่ได้แปลว่าลบ (ใช้ปุ่มลบแยก)
  */
 export async function saveLineAction(input: {
+  entityId: string | null;
   token: string | null;
   groupId: string;
 }): Promise<SaveResult> {
   const supabase = await createClient();
   const groupId = input.groupId.trim();
   const token = input.token?.trim() ?? null;
+  const scope = await lineScope(supabase, input.entityId);
+  if (typeof scope === "string") return fail(scope);
 
-  await supabase.from("app_settings").delete().eq("kind", "line_group_id");
+  const del = await scope.only(supabase.from("app_settings").delete().eq("kind", LINE_GROUP_KIND));
+  if (del.error) return fail(mapDbError(del.error));
   if (groupId) {
-    const { error } = await supabase.from("app_settings").insert({ kind: "line_group_id", value: groupId });
+    const { error } = await supabase.from("app_settings").insert({ kind: LINE_GROUP_KIND, value: groupId, entity_id: scope.entityId });
     if (error) return fail(mapDbError(error));
   }
 
   if (token !== null) {
-    await supabase.from("app_settings").delete().eq("kind", "line_channel_token");
+    const delT = await scope.only(supabase.from("app_settings").delete().eq("kind", LINE_TOKEN_KIND));
+    if (delT.error) return fail(mapDbError(delT.error));
     if (token) {
-      const { error } = await supabase.from("app_settings").insert({ kind: "line_channel_token", value: token });
+      const { error } = await supabase.from("app_settings").insert({ kind: LINE_TOKEN_KIND, value: token, entity_id: scope.entityId });
       if (error) return fail(mapDbError(error));
     }
   }
@@ -212,16 +223,27 @@ export async function saveLineAction(input: {
   return { ok: true };
 }
 
-/** ปิดแจ้งเตือน LINE ของกิจการนี้ — ลบทั้งโทเคนและกลุ่ม */
-export async function clearLineAction(): Promise<SaveResult> {
+/** ปิดแจ้งเตือน LINE ของระดับนั้น — ลบทั้งโทเคนและกลุ่ม (กิจการ: กลับไปใช้กลุ่มกลาง · กลาง: ไม่แตะกลุ่มแยกของกิจการ) */
+export async function clearLineAction(entityId: string | null): Promise<SaveResult> {
   const supabase = await createClient();
-  const { error } = await supabase
-    .from("app_settings")
-    .delete()
-    .in("kind", ["line_channel_token", "line_group_id"]);
+  const scope = await lineScope(supabase, entityId);
+  if (typeof scope === "string") return fail(scope);
+  const { error } = await scope.only(supabase.from("app_settings").delete().in("kind", [...LINE_KINDS]));
   if (error) return fail(mapDbError(error));
   revalidatePath("/settings/notify");
   return { ok: true };
+}
+
+/** ระดับที่จะเขียน: กลาง (entity_id is null) หรือของกิจการ (ผ่านด่านกิจการของจอก่อน) */
+async function lineScope(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  entityId: string | null,
+): Promise<string | { entityId: string | null; only: <Q extends { is: (c: string, v: null) => Q; eq: (c: string, v: string) => Q }>(q: Q) => Q }> {
+  const id = (entityId ?? "").trim();
+  if (!id) return { entityId: null, only: (q) => q.is("entity_id", null) };
+  const g = await guardScreenEntity(supabase, id, "admin");
+  if (g) return g;
+  return { entityId: id, only: (q) => q.eq("entity_id", id) };
 }
 
 // ── เลขเอกสาร (D100 · 0076) ──────────────────────────────────────────────────

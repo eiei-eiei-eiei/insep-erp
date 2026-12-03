@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { sendLineToTenant } from "@/lib/line";
+import { sendLineToTenant, lineTargetsOfTenant } from "@/lib/line";
+import { lineTargetKey } from "@/lib/shared/lineTarget";
 import { taxRemindersFor, reminderMessage, type TaxReminder } from "@/lib/accounting/taxReminder";
 import { nextMonth, prevMonth } from "@/lib/accounting/taxPay";
 import { toFilingMethod } from "@/lib/accounting/taxFiling";
@@ -75,8 +76,8 @@ type Ent = {
   filing_method: string | null;
 };
 type Tn = { id: string; slug: string };
-/** รายการเตือน 1 รายการพร้อมชื่อกิจการที่มันสังกัด */
-type Item<R> = { entityName: string; r: R };
+/** รายการเตือน 1 รายการพร้อมกิจการที่มันสังกัด (D193 — entityId ใช้เลือกกลุ่ม LINE ของกิจการ) */
+type Item<R> = { entityId: string; entityName: string; r: R };
 type ReportRow = {
   tenant: string;
   job: "tax" | "excise" | "bar";
@@ -179,7 +180,7 @@ export async function GET(req: NextRequest) {
         submitted: (kind, p) => filedSet.has(`${e.entity_id}|${kind}|${p}`),
         method: toFilingMethod(e.filing_method),
       });
-      for (const r of rs) items.push({ entityName: e.name ?? e.entity_id, r });
+      for (const r of rs) items.push({ entityId: e.entity_id, entityName: e.name ?? e.entity_id, r });
     }
 
     await sendByStage({
@@ -220,7 +221,7 @@ export async function GET(req: NextRequest) {
         hasExciseId: true,
         closed: (p) => closedSet.has(`${e.entity_id}|${p}`),
       });
-      for (const r of rs) items.push({ entityName: e.name ?? e.entity_id, r });
+      for (const r of rs) items.push({ entityId: e.entity_id, entityName: e.name ?? e.entity_id, r });
     }
 
     await sendByStage({
@@ -265,36 +266,55 @@ export async function GET(req: NextRequest) {
     const fresh = o.items.filter((i) => !sentKeys.has(i.r.key));
     if (fresh.length === 0) return;
 
+    // ★ D193 (Q10) — กิจการที่ตั้งกลุ่ม LINE แยก ได้ข้อความของตัวเอง · กิจการที่ใช้กลุ่มกลางรวมข้อความเดียวเหมือนเดิม
+    //   อ่านค่าตั้งครั้งเดียวต่อ tenant · ไม่ได้ตั้ง/อ่านไม่ได้ = กอง "ไม่มีปลายทาง" (ส่งไม่ได้ → ไม่จด → พรุ่งนี้ลองใหม่ เหมือนเดิม)
+    const targetOf = await lineTargetsOfTenant(o.tenant.id);
+    const destKey = (entityId: string) => {
+      const t = targetOf?.(entityId) ?? null;
+      return t ? lineTargetKey(t) : "";
+    };
+
     for (const stage of DUE_STAGES) {
-      const group = fresh.filter((i) => i.r.stage === stage);
-      if (group.length === 0) continue;
+      const stageGroup = fresh.filter((i) => i.r.stage === stage);
+      if (stageGroup.length === 0) continue;
 
-      // รวมบรรทัดตามกิจการ โดยคงลำดับกิจการที่พบครั้งแรก
-      const byEntity = new Map<string, string[]>();
-      for (const i of group) byEntity.set(i.entityName, [...(byEntity.get(i.entityName) ?? []), i.r.line]);
-      const blocks = [...byEntity.entries()].map(([entityName, lines]) => ({ entityName, lines }));
-      const text = o.render(blocks, stage);
-      const keys = group.map((i) => i.r.key);
-      const lines = group.map((i) => i.r.line);
-
-      if (dry) {
-        report.push({ tenant: o.tenant.slug, job: o.job, sent: false, stage, keys, lines });
-        continue;
+      // แยกตามปลายทาง LINE (คงลำดับที่พบครั้งแรก) — 🚨 คีย์มีโทเคน ใช้จัดกลุ่มเท่านั้น ห้ามใส่ใน report/log
+      const byDest = new Map<string, Item<R>[]>();
+      for (const i of stageGroup) {
+        const k = destKey(i.entityId);
+        byDest.set(k, [...(byDest.get(k) ?? []), i]);
       }
 
-      const sent = await sendLineToTenant(o.tenant.id, text);
-      if (sent) {
-        await admin.from("integration_log").insert(
-          group.map((i) => ({
-            tenant_id: o.tenant.id,
-            action: o.action,
-            idempotency_key: i.r.key,
-            status: "ok",
-            message: i.r.line,
-          })),
-        );
+      for (const group of byDest.values()) {
+        // รวมบรรทัดตามกิจการ โดยคงลำดับกิจการที่พบครั้งแรก
+        const byEntity = new Map<string, string[]>();
+        for (const i of group) byEntity.set(i.entityName, [...(byEntity.get(i.entityName) ?? []), i.r.line]);
+        const blocks = [...byEntity.entries()].map(([entityName, lines]) => ({ entityName, lines }));
+        const text = o.render(blocks, stage);
+        const keys = group.map((i) => i.r.key);
+        const lines = group.map((i) => i.r.line);
+
+        if (dry) {
+          report.push({ tenant: o.tenant.slug, job: o.job, sent: false, stage, keys, lines });
+          continue;
+        }
+
+        // ★ ทุกรายการในกองนี้ไปปลายทางเดียวกัน ⇒ ส่งด้วยกิจการของรายการแรก · ไม่เติมหัวชื่อกิจการ
+        //   (ข้อความเตือนมีหัว [ชื่อกิจการ] ต่อบล็อกอยู่แล้วเมื่อ tenant มีหลายกิจการ)
+        const sent = await sendLineToTenant(o.tenant.id, group[0].entityId, text, { withHeader: false });
+        if (sent) {
+          await admin.from("integration_log").insert(
+            group.map((i) => ({
+              tenant_id: o.tenant.id,
+              action: o.action,
+              idempotency_key: i.r.key,
+              status: "ok",
+              message: i.r.line,
+            })),
+          );
+        }
+        report.push({ tenant: o.tenant.slug, job: o.job, sent, stage, keys, lines });
       }
-      report.push({ tenant: o.tenant.slug, job: o.job, sent, stage, keys, lines });
     }
   }
 
@@ -390,7 +410,8 @@ export async function GET(req: NextRequest) {
       }
 
       // 🪤 ส่งก่อน แล้วค่อยจด — จดก่อนแล้วส่งพลาด = เตือนหายตลอดกาล
-      const sent = await sendLineToTenant(t.id, text);
+      // ★ D193 — กลุ่ม LINE ของกิจการนี้ (ไม่ตั้ง ⇒ กลุ่มกลาง) · หัวข้อความบาร์มีชื่อกิจการอยู่แล้ว ⇒ ไม่เติมซ้ำ
+      const sent = await sendLineToTenant(t.id, entityId, text, { withHeader: false });
       if (sent) {
         await admin.from("integration_log").insert({
           tenant_id: t.id,

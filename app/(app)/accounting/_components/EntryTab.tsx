@@ -36,7 +36,7 @@ import { Card, Field, NumBox, NumInput, SaveButton, Select, TextInput, fmt, toda
 import { ContactFields, blankContactForm, contactPayload, type ContactForm } from "./ContactFields";
 import { Modal, ModalCancel, SuggestInput, Combobox } from "@/lib/shared/ui";
 import { IconTrash } from "@/lib/shared/icons";
-import { isForwardCat } from "@/lib/accounting/forwardCats";
+import { forwardEntityError, isForwardCat } from "@/lib/accounting/forwardCats";
 import { ADVANCE_TYPE, advanceTargets } from "@/lib/accounting/advance";
 
 type Item = BillItem;
@@ -61,7 +61,13 @@ type Draft = {
   advanceFor?: string;
 };
 
-export function EntryTab({ boot, entityId, ambiguous }: { boot: Bootstrap; entityId: string; ambiguous: boolean }) {
+export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
+  boot: Bootstrap;
+  entityId: string;
+  ambiguous: boolean;
+  /** D193 — กิจการบนแถบบน (รายชื่อวัตถุดิบเป็นของกิจการนี้ · รับวัตถุดิบได้เฉพาะบิลของกิจการนี้) */
+  screenEntityId?: string | null;
+}) {
   const { pending, run, setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
   const d = useDateFmt();
@@ -140,6 +146,8 @@ export function EntryTab({ boot, entityId, ambiguous }: { boot: Bootstrap; entit
 
   // D80: หมวดที่จุดชนวนรับวัตถุดิบ ตั้งเองได้ที่แท็บตั้งค่า (เดิมฮาร์ดโค้ด "ต้นทุนสุรา")
   const isCost = type === "รายจ่าย" && isForwardCat(category, boot.forwardCats);
+  // D193 — วัตถุดิบเข้าคลังของกิจการบนแถบบนเท่านั้น (fn_receive_material 0116) ⇒ บอก + กันกดตั้งแต่ฟอร์ม
+  const forwardErr = forwardEntityError(isCost, effEntity, screenEntityId);
   const cats = type === "รายรับ" ? boot.incomeCats : boot.expenseCats;
   // หมวดจุดชนวนที่ยังไม่อยู่ในผังบัญชี — เติมเป็นตัวเลือกให้ ไม่งั้นผู้ใช้ต้องพิมพ์เองเป๊ะ ๆ ทุกครั้ง
   const extraCats = type === "รายจ่าย" ? boot.forwardCats.filter((c) => !cats.includes(c)) : [];
@@ -278,6 +286,7 @@ export function EntryTab({ boot, entityId, ambiguous }: { boot: Bootstrap; entit
     if (!effEntity) return { text: "เลือกกิจการก่อน", field: "entity" };
     if (isAdvance && !effAdvanceFor) return { text: "เลือกว่าสำรองจ่ายให้กิจการไหน", field: "advance" };
     if (!category) return { text: "เลือกหมวดหมู่", field: "category" };
+    if (forwardErr) return { text: forwardErr, field: "category" };
     if (!isApAr && !isInst && !accountName && type !== "รายรับ") return { text: "เลือกบัญชี (หรือติ๊กตั้งค้าง)", field: "account" };
     if (items.every((it) => !hasContent(it, effVatMode))) return { text: "เพิ่มรายการอย่างน้อย 1 รายการ", field: "items" };
     return null;
@@ -446,7 +455,8 @@ export function EntryTab({ boot, entityId, ambiguous }: { boot: Bootstrap; entit
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button type="button" onClick={async () => { if (await ask({ title: "ล้างฟอร์มทั้งหมด?", detail: "(ข้อมูลที่กรอกค้างจะหาย)", confirmText: "ล้างฟอร์ม" })) clearForm(); }} className="inline-flex items-center gap-1 text-xs text-faint transition hover:text-crit"><IconTrash size={14} />ล้างฟอร์ม</button>
-          {isCost && <span className="text-xs text-warn">{category} — จะรับวัตถุดิบเข้าสต็อกผลิตอัตโนมัติ (ชื่อรายการต้องตรง master)</span>}
+          {isCost && !forwardErr && <span className="text-xs text-warn">{category} — จะรับวัตถุดิบเข้าสต็อกผลิตอัตโนมัติ (ชื่อรายการต้องตรง master)</span>}
+          {forwardErr && <span className="text-xs text-crit">{forwardErr}</span>}
         </div>
       </Card>
       </div>

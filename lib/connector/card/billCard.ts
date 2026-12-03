@@ -402,7 +402,10 @@ function render() {
   }
   const d = data;
   const x = d.draft;
+  // D193 (Q14) — หลายกิจการ: บอกตัวใหญ่ว่าบิลนี้ลงกิจการไหน (เปลี่ยนได้ที่แถว "ลงกิจการ" ข้างล่าง)
+  const ent = d.entities.length > 1 ? d.entities.find((e) => e.entity_id === x.entity_id) : undefined;
   const head = `<div class="hd1"><b>${esc(x.contact_name || "(ไม่ระบุคู่ค้า)")}</b><span class="mu">${esc(d.tenant_name)}</span></div>
+    ${ent ? `<div class="ent">ลงกิจการ ${esc(ent.entity_id)} · ${esc(ent.name)}</div>` : ""}
     <div class="mu">${esc(x.type)} · ${esc(fmtDate(x.transaction_date))}${x.tax_invoice_no ? ` · ใบกำกับ ${esc(x.tax_invoice_no)}` : ""}</div>`;
   root.innerHTML = `<div class="card${full ? " full" : ""}">${head}
     ${full ? itemsEditHtml(d) + amountEditHtml(d) : choicesHtml(d) + itemsInlineHtml(d)}
@@ -622,7 +625,9 @@ function renderPos() {
   const acts = pdone
     ? `<div class="done">${esc(pdone.message)}</div>${pdone.warning ? `<div class="warn">${esc(pdone.warning)}</div>` : ""}`
     : `<div class="acts"><button class="pri" data-act="p-sell"${busy || !a.enabled ? " disabled" : ""}>${busy ? "กำลังขาย…" : esc(a.label)}</button><button class="sec" data-act="p-chat">แก้ในแชท ↗</button></div>`;
+  // D193 (Q14) — การ์ดขายผูกกิจการที่เปิด (ขายเข้ากิจการนี้แม้สลับแถบบนในแอปทีหลัง) ⇒ บอกตัวใหญ่ทุกครั้ง
   root.innerHTML = `<div class="card"><div class="hd1"><b>ขายหน้าร้าน · ${esc(d.customer.name)}</b><span class="mu">${esc(d.tenant_slug)}</span></div>
+    <div class="ent">ขายในนามกิจการ ${esc(d.entity_id)} · ${esc(d.entity_name)}</div>
     <div class="mu">${esc(d.doc_title)} · ${esc(fmtDate(d.sale_date))} · ตัดสต็อกทันที</div>
     ${rows}${tot}${d.errors.map((x) => `<div class="bad">${esc(x)}</div>`).join("")}${d.warnings.map((x) => `<div class="warn">${esc(x)}</div>`).join("")}
     ${methods}${acts}${failText ? `<div class="bad">${esc(failText)}</div>` : ""}</div>`;

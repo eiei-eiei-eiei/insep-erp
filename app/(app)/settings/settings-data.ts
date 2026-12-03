@@ -9,6 +9,7 @@ import { readSettings, settingValue } from "@/lib/shared/entitySettings";
 import { readScreenEntity, type ScreenEntity } from "@/lib/shared/screenEntity";
 import { DOC_GROUPS, type DocEntityParam, type DocNumberingRow } from "@/lib/shared/docNumbering";
 import { DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND, dateFormatsFromSettings, type DateFormats } from "@/lib/shared/dateFormat";
+import { LINE_GROUP_KIND, LINE_KINDS, LINE_TOKEN_KIND, lineStatusText, type LineRow } from "@/lib/shared/lineTarget";
 
 /**
  * ตั้งค่า → เลขเอกสาร (D100)
@@ -161,17 +162,44 @@ export async function getDateFormatSettings(): Promise<DateFormats> {
  * ★ ไม่ส่งโทเคนเต็มกลับหน้าจอ — ส่งแค่ "ตั้งค่าแล้วหรือยัง" + 4 ตัวท้ายไว้ยืนยันด้วยตา
  *   (role ที่ไม่ใช่ main จะได้ค่าว่างจาก RLS เองอยู่แล้ว)
  */
-export async function getLineSettings(): Promise<{ hasToken: boolean; tokenTail: string; groupId: string }> {
+export type LineScopeView = {
+  hasToken: boolean;
+  tokenTail: string;
+  groupId: string;
+  /** ผลจริงตอนส่ง (lineStatusText) — "ส่งเข้ากลุ่มกลาง" / "ส่งเข้ากลุ่มของกิจการนี้ · ใช้โทเคนกลาง" … */
+  status: string;
+};
+
+/**
+ * D193 (ทาง Y เฟส 6 · Q10) — LINE มี 2 ระดับ: กลุ่มกลาง (entity_id null) + กลุ่มแยกของกิจการที่เลือกบนแถบบน
+ * ★ RLS app_settings_sel ให้เห็นค่ากลาง + ของกิจการที่เลือกอยู่เท่านั้น (0118) · โทเคนเฉพาะ admin
+ * 🚨 D89: อ่านไม่ได้ = throw (โชว์ "ยังไม่ได้ตั้ง" ทั้งที่ตั้งไว้ = ผู้ใช้กรอกทับ)
+ * @returns entity = null เมื่อ tenant มีกิจการเดียว (ไม่มีอะไรให้แยก — การ์ดเดียวเหมือนเดิม)
+ */
+export async function getLineSettings(): Promise<{
+  central: LineScopeView;
+  entity: (LineScopeView & { entityId: string; name: string; colorIndex: number }) | null;
+}> {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("app_settings")
-    .select("kind, value")
-    .in("kind", ["line_channel_token", "line_group_id"]);
-  const byKind = (k: string) => (data ?? []).filter((x) => x.kind === k).map((x) => x.value as string);
+  const [st, ents, current] = await Promise.all([
+    supabase.from("app_settings").select("kind, value, entity_id").in("kind", [...LINE_KINDS]),
+    supabase.from("entities").select("entity_id").order("entity_id"),
+    readScreenEntity(supabase),
+  ]);
+  const rows = mustRead(st, "ค่าตั้ง LINE") as LineRow[];
+  const entityCount = (mustRead(ents, "รายชื่อกิจการ") as unknown[]).length;
+  const view = (entityId: string | null): LineScopeView => {
+    const own = (k: string) => (rows.find((r) => r.kind === k && r.entity_id === entityId)?.value ?? "").trim();
+    return {
+      hasToken: own(LINE_TOKEN_KIND) !== "",
+      tokenTail: own(LINE_TOKEN_KIND).slice(-4),
+      groupId: own(LINE_GROUP_KIND),
+      status: lineStatusText(rows, entityId),
+    };
+  };
   return {
-    hasToken: byKind("line_channel_token").length > 0,
-    tokenTail: (byKind("line_channel_token")[0] ?? "").slice(-4),
-    groupId: byKind("line_group_id")[0] ?? "",
+    central: view(null),
+    entity: current && entityCount >= 2 ? { ...view(current.entityId), entityId: current.entityId, name: current.name, colorIndex: current.colorIndex } : null,
   };
 }
 

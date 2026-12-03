@@ -31,3 +31,19 @@ export function isForwardCat(category: string, cats: readonly string[]): boolean
   const c = category.trim();
   return c !== "" && cats.some((x) => x.trim() === c);
 }
+
+/**
+ * D193 (ทาง Y เฟส 6) — บิลหมวดรับวัตถุดิบ ต้องเป็นของ "กิจการที่เลือกบนแถบบน" เท่านั้น
+ *
+ * เหตุ: ทะเบียนวัตถุดิบแยกต่อกิจการ (Q1 · 0116) และ RLS ให้เห็นเฉพาะของกิจการบนแถบบน ⇒ ดร็อปดาวน์วัตถุดิบในฟอร์ม
+ *   เป็นของกิจการบนแถบบน · และ `fn_receive_material` (0116) บล็อกบิลที่ลงกิจการอื่น (วัตถุดิบเข้าคลังของกิจการเดียวกับบิล)
+ *   ⇒ ไม่บอกก่อน = กดบันทึกแล้วบิลลงบัญชีแต่สต็อกไม่รับ (เหลือง) · บอกบนจอ + กันกดตั้งแต่ฟอร์ม (D83)
+ * @returns ข้อความไทย หรือ null = บันทึกได้ · ไม่รู้กิจการบนแถบบน (null) = ไม่ขวาง (DB ตัดสินเองอยู่ดี — ไม่รู้ = ไม่เดา D78)
+ */
+export function forwardEntityError(isForward: boolean, billEntity: string, screenEntity: string | null): string | null {
+  if (!isForward || !billEntity || !screenEntity || billEntity === screenEntity) return null;
+  return (
+    `หมวดนี้รับวัตถุดิบเข้าสต็อกผลิต — ทำได้เฉพาะบิลของกิจการที่เลือกบนแถบบน (${screenEntity}) · ` +
+    `บิลนี้ลงกิจการ ${billEntity}: สลับแถบบนเป็น ${billEntity} ก่อน (รายชื่อวัตถุดิบเป็นของกิจการบนแถบบน)`
+  );
+}

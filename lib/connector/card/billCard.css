@@ -4,6 +4,7 @@ body{margin:0;font-family:var(--font-sans,system-ui,sans-serif);font-size:var(--
 .card.full{border:none;border-radius:0}
 .hd1{display:flex;justify-content:space-between;gap:8px;align-items:baseline;font-size:var(--font-text-md-size,16px)}
 .mu{color:var(--color-text-secondary,#555);font-size:var(--font-text-xs-size,12px)}
+.ent{margin:8px 0 4px;padding:6px 10px;border-radius:var(--border-radius-md,8px);background:var(--color-background-info,#d6e4f6);color:var(--color-text-info,#3266ad);font-size:var(--font-text-lg-size,18px);font-weight:var(--font-weight-semibold,600)}
 .row{margin-top:12px}
 .lab{display:block;color:var(--color-text-secondary,#555);font-size:var(--font-text-xs-size,12px);margin-bottom:6px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}

@@ -7,7 +7,7 @@
  * 🚨 ฝาแฝด SQL: `ENTITY_SETTING_KINDS` ↔ CHECK `app_settings_entity_scope_check` (นิยามล่าสุด · 0121)
  *    (lib/sales + lib/bar + lib/payroll entityWorkspaceSql.test.ts อ่าน SQL มาเทียบ) — kind ในลิสต์นี้ **ต้องมี** entity_id · นอกลิสต์ **ห้ามมี**
  *    ⇒ ลืมส่งกิจการ = DB ล้มดัง ไม่ตกเป็นค่ากลางเงียบ ๆ (= บัญชีรับเงินของกิจการหนึ่งไปโผล่อีกกิจการ)
- * 🔁 เฟส 6 (LINE) เติม kind ของตัวเองที่นี่ + migration ใหม่ที่แก้ CHECK
+ * 🔁 เฟส 6 (LINE · D193 · 0122) ไม่ได้เติมที่นี่ — LINE เป็น "ค่ากลาง + ต่อกิจการได้" ⇒ ลิสต์แยก ENTITY_OPTIONAL_SETTING_KINDS
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mapDbError } from "./dbError";
@@ -56,6 +56,14 @@ export const ENTITY_SETTING_KINDS = [
   ...PAYROLL_SETTING_KINDS,
 ] as const;
 export type EntitySettingKind = (typeof ENTITY_SETTING_KINDS)[number];
+
+/**
+ * D193 (0122 · ทาง Y เฟส 6 · Q10) — kind ที่เป็น **ได้ทั้ง 2 ระดับ**: ค่ากลาง (entity_id null) หรือของกิจการ
+ * (LINE: กลุ่มกลาง + กลุ่มแยกต่อโรงได้) · ตัวอ่านคือ lib/line (service role · lib/shared/lineTarget เลือกทีละ kind)
+ * 🚨 ฝาแฝด SQL: ท่อน `or kind in (…)` ของ CHECK `app_settings_entity_scope_check` (0122) — lib/shared/lineWorkspaceSql.test.ts เทียบ
+ * ★ ไม่อยู่ใน ENTITY_SETTING_KINDS (ลิสต์นั้น = "ต้องมี" entity_id) และห้ามซ้ำกัน
+ */
+export const ENTITY_OPTIONAL_SETTING_KINDS = ["line_channel_token", "line_group_id"] as const;
 
 export function isEntitySettingKind(kind: string): kind is EntitySettingKind {
   return (ENTITY_SETTING_KINDS as readonly string[]).includes(kind);
