@@ -86,7 +86,7 @@
 | 3 | แอปบัญชี (ทุกแท็บ + ภพ.30/ภงด./50ทวิ) | ✅ เสร็จ (รอผู้ใช้ push+test) · ชุดเทส: seed_accounting.sql + docs/TESTING.md |
 | 4 | แอปขาย (quotation/orders/warehouse + integrations) | ✅ เสร็จ (รอผู้ใช้ push+test) · ชุดเทส: seed_sales.sql + docs/TESTING.md |
 | 5 | Migration scripts + reconcile | ✅ **รันจริงสำเร็จ** (2026-07-24) |
-| 6 | UAT + shadow verification + cutover kit | ☐ |
+| 6 | ~~UAT + shadow verification + cutover kit~~ | ✗ ตัดออก (2026-12-04 · D200) — ใช้แอปใหม่อย่างเดียวแล้ว ไม่มีระบบเดิมให้เทียบ/ตัดย้าย |
 | — | **ปรับหน้าตาเพื่อขายเป็นสินค้า — เฟส 1** (D43) | ✅ (2026-08-01) · migration **0022** |
 | — | **เอกสารการค้าอ่านข้อมูลผู้ขายจาก DB** (D44) | ✅ (2026-08-02) · migration **0023** · ชุดเทส TESTING ส่วนที่ 24 |
 | — | **ใบแจ้งหนี้ค่ามัดจำ** (D45) | ✅ (2026-08-11) · migration **0024** · ชุดเทส TESTING ส่วนที่ 25 |

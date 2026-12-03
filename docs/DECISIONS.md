@@ -12269,3 +12269,11 @@ grant-platform-admin · harness เทส) · ผลข้างเคียง�
 - `lib/shared/rlsWrap.test.ts` — ไฟล์ migration ตั้งแต่ 0126 ที่ create/alter policy (รวมในสตริง `format()`) ต้องห่อทุกการเรียก · 0126 ห้าม drop/create policy
 - `fn_audit_rls_policies()` (invoker · revoke `from public, anon, authenticated` · grant service_role) → `tests/tenant/rls-wrap.test.ts` + `npm run db:audit-grants` ฟ้องเมื่อ policy ใน public ใน DB จริงมีการเรียกไม่ห่อ (ครอบ policy ที่สร้างในอนาคตอัตโนมัติ)
 - ★ กติกาใหม่: policy ใหม่เขียน `(select my_tenant())` / `(select has_cap('x'))` / `(select my_current_entity())` เสมอ · ใน `= ANY (…)` ของฟังก์ชัน array ต้อง `::<ชนิด>`
+
+### D200 — ตัด Phase 6 (UAT + shadow verification + cutover kit) และงานเทียบมือที่ค้างจาก Phase 5 (2026-12-04)
+
+**ผู้ใช้ตัดสิน (2026-12-04)**: "ใช้แอปใหม่อย่างเดียวแล้ว ไม่ได้กรอก GAS แล้ว ตัดงานนี้ออกเลย"
+- Phase 6 ใน `docs/MIGRATION_PLAN.md` (ข้อ 8.2–8.4 · 10.4 · 12) ออกแบบไว้สำหรับช่วงที่ยังคีย์ระบบ GAS เดิมอยู่ — เทียบรายงานคู่ขนาน · ตัดย้ายที่ขอบเดือน · แผนย้อนกลับ 72 ชม. · `UAT.md`
+- ความจริง: หลัง Phase 5 (ย้ายข้อมูล 2026-07-24) ผู้ใช้ใช้แอปใหม่อย่างเดียว ⇒ ไม่มีระบบเดิมให้เทียบหรือตัดย้าย ตัดทั้งก้อน รวม "เทียบมือยอดบัญชี/PDF ภพ.30+ภส. กับระบบเดิม" ที่ค้างจาก Phase 5
+- ⇒ ตาราง Phase ใน `CLAUDE.md` แถว 6 เป็น ✗ ตัดออก · NEXT_STEPS ข้อ 5 ขีดฆ่าแล้ว · `MIGRATION_PLAN.md` คงไว้เป็นประวัติ (ไม่แก้) — **อย่าหยิบงาน Phase 6 กลับมาเป็นงานค้าง**
+- ไม่กระทบกติกาเหล็ก: สูตรเงิน/ภาษี/สรรพสามิตยังมี golden test คุม · PDF ฟอร์มราชการยังต้องไม่เพี้ยน (ตรวจตามงานที่แตะฟอร์มนั้น ๆ)
