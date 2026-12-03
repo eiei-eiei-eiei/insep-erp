@@ -276,14 +276,58 @@ describe("⑤ ครบวง Q7: งวด PR-2026-09 ชื่อเดีย�
     const r = await cB.rpc("fn_unpost_payroll", { p_entity: EB, p_period_id: PER, p_kind: "net" });
     expect(r.error, r.error?.message).toBeNull();
     expect((r.data as { voided: number }).voided).toBe(1);
-    const st = async (e: string) => (await admin().from("transactions").select("status")
-      .eq("tenant_id", T.tenantId).eq("entity_id", e).eq("idempotency_key", `${e}:${PER}-net-${EMP(e)}`).single()).data!.status;
-    expect(await st(EB)).toBe("ยกเลิก");
-    expect(await st(EA)).toBe("ปกติ");
+    // ★ 0125 (D195): บิลที่ยกเลิกได้คีย์ใหม่ <คีย์เดิม>#void-<tx_id> — หาด้วยคีย์ขึ้นต้น
+    const row = async (e: string) => (await admin().from("transactions").select("tx_id, status, idempotency_key")
+      .eq("tenant_id", T.tenantId).eq("entity_id", e).like("idempotency_key", `${e}:${PER}-net-${EMP(e)}%`).single()).data!;
+    const b = await row(EB);
+    expect(b.status).toBe("ยกเลิก");
+    expect(b.idempotency_key).toBe(`${EB}:${PER}-net-${EMP(EB)}#void-${b.tx_id}`);
+    const a = await row(EA);
+    expect(a.status).toBe("ปกติ");
+    expect(a.idempotency_key).toBe(`${EA}:${PER}-net-${EMP(EA)}`);
     expect((await logOf(`${EB}:${PER}-net`)).map((x) => x.status)).toEqual(["duplicate"]);
     expect((await logOf(`${EA}:${PER}-net`)).map((x) => x.status)).toEqual(["ok"]);
     expect((await periodOf(EB, PER)).post_state).not.toHaveProperty("net");
     expect((await periodOf(EA, PER)).post_state).toHaveProperty("net");
+  });
+
+  it("D195 (0125): ถอนแล้วลงขาเดิมซ้ำได้ — 2 รอบ · บิลใหม่ถือคีย์เดิม · บิลที่ยกเลิกยังอยู่ครบ (เดิมชน tx_idem)", async () => {
+    for (let round = 1; round <= 2; round++) {
+      const p = await cB.rpc("fn_post_payroll", { p_entity: EB, p_period_id: PER, p_kind: "net", p_date: "2026-09-30", p_payload: netPayload(EB, 9000) });
+      expect(p.error, `รอบ ${round}: ${p.error?.message}`).toBeNull();
+      expect((p.data as { ok: boolean; duplicate: boolean }).duplicate, `รอบ ${round}`).toBe(false);
+      const live = await admin().from("transactions").select("status")
+        .eq("tenant_id", T.tenantId).eq("idempotency_key", `${EB}:${PER}-net-${EMP(EB)}`).single();
+      expect(live.data!.status).toBe("ปกติ");
+      const u = await cB.rpc("fn_unpost_payroll", { p_entity: EB, p_period_id: PER, p_kind: "net" });
+      expect(u.error, u.error?.message).toBeNull();
+    }
+    const all = await admin().from("transactions").select("status, idempotency_key")
+      .eq("tenant_id", T.tenantId).eq("entity_id", EB).like("idempotency_key", `${EB}:${PER}-net-%`);
+    // ครั้งแรก (เทสก่อนหน้า) + 2 รอบนี้ = ยกเลิก 3 ใบ คีย์ไม่ซ้ำกัน · ของ A ไม่ถูกแตะ
+    expect(all.data!.map((x) => x.status)).toEqual(["ยกเลิก", "ยกเลิก", "ยกเลิก"]);
+    expect(new Set(all.data!.map((x) => x.idempotency_key)).size).toBe(3);
+    expect(all.data!.every((x) => x.idempotency_key!.includes("#void-"))).toBe(true);
+  });
+
+  it("D195 (0125): บิลที่ยกเลิกก่อน 0125 (คีย์ยังค้าง) — ลงซ้ำแล้วระบบปล่อยคีย์ให้เอง · บิลอื่นของ tenant ไม่ถูกแตะ", async () => {
+    const db = admin();
+    const base = { tenant_id: T.tenantId, entity_id: EB, transaction_date: "2026-09-30", type: "รายจ่าย", account_name: ACC(EB),
+      category: "เงินเดือน", base_amount: 50, amount_after_discount: 50, net_amount: 50, payment_date: "2026-09-30", source: "payroll" };
+    // จำลองบิลที่ถอนด้วย 0121 (ยกเลิกแต่ถือคีย์) + บิลปกติที่คีย์คล้ายกัน (ต้องไม่โดน)
+    const i1 = await db.from("transactions").insert({ ...base, tx_id: "T-HEAL-OLD", status: "ยกเลิก", idempotency_key: `${EB}:${PER}-heal` });
+    expect(i1.error, i1.error?.message).toBeNull();
+    const i2 = await db.from("transactions").insert({ ...base, tx_id: "T-HEAL-OTHER", status: "ยกเลิก", idempotency_key: `${EB}:${PER}-healx` });
+    expect(i2.error, i2.error?.message).toBeNull();
+    const p = await cB.rpc("fn_post_payroll", { p_entity: EB, p_period_id: PER, p_kind: "heal", p_date: "2026-09-30",
+      p_payload: { accountName: ACC(EB), category: "เงินเดือน", contactName: "", description: "ทดสอบ ซ่อมคีย์", amount: 50 } });
+    expect(p.error, p.error?.message).toBeNull();
+    expect((p.data as { ok: boolean }).ok).toBe(true);
+    const keyOf = async (tx: string) => (await db.from("transactions").select("idempotency_key").eq("tenant_id", T.tenantId).eq("tx_id", tx).single()).data!.idempotency_key;
+    expect(await keyOf("T-HEAL-OLD")).toBe(`${EB}:${PER}-heal#void-T-HEAL-OLD`);
+    expect(await keyOf("T-HEAL-OTHER")).toBe(`${EB}:${PER}-healx`);
+    const live = await db.from("transactions").select("status").eq("tenant_id", T.tenantId).eq("idempotency_key", `${EB}:${PER}-heal`).single();
+    expect(live.data!.status).toBe("ปกติ");
   });
 });
 

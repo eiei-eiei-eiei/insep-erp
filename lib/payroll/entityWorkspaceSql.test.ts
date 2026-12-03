@@ -22,6 +22,7 @@ import { ENTITY_SETTING_KINDS, PAYROLL_SETTING_KINDS } from "../shared/entitySet
 const MIG = path.resolve(__dirname, "../../supabase/migrations");
 const FILES = fs.readdirSync(MIG).filter((f) => f.endsWith(".sql")).sort();
 const F0121 = FILES.find((f) => f.includes("_entity_workspace_payroll"))!;
+const F0125 = FILES.find((f) => f.includes("_payroll_repost_fix"))!;
 const stripSql = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
 const SRC = new Map(FILES.map((f) => [f, fs.readFileSync(path.join(MIG, f), "utf8").replace(/\r\n/g, "\n")]));
 
@@ -74,10 +75,11 @@ const EXEMPT: Record<string, string> = {
 };
 
 describe("D192 · fn_post_payroll / fn_unpost_payroll (นิยามล่าสุด)", () => {
-  it("positive control: 0121 มีอยู่จริง และเป็นนิยามล่าสุดของทั้งคู่", () => {
+  it("positive control: 0121 มีอยู่จริง · นิยามล่าสุดของทั้งคู่ = 0125 (D195 ยกจาก 0121 แก้จุดเดียว)", () => {
     expect(F0121).toBeTruthy();
-    expect(latest("fn_post_payroll").file).toBe(F0121);
-    expect(latest("fn_unpost_payroll").file).toBe(F0121);
+    expect(F0125).toBeTruthy();
+    expect(latest("fn_post_payroll").file).toBe(F0125);
+    expect(latest("fn_unpost_payroll").file).toBe(F0125);
   });
 
   it("รับ p_entity เป็นพารามิเตอร์แรก + entity_guard(p_entity, 'pay.write') · เลิกด่าน my_entities ของ D120", () => {
@@ -120,6 +122,27 @@ describe("D192 · fn_post_payroll / fn_unpost_payroll (นิยามล่า�
     const b = latest("fn_unpost_payroll").body;
     expect(b).toMatch(/idempotency_key = p_entity \|\| ':' \|\| p_period_id \|\| '-' \|\| p_kind/);
     expect(b).toMatch(/idempotency_key = p_period_id \|\| '-' \|\| p_kind\s+and coalesce\(nullif\(payload->>'entityId', ''\), p_entity\) = p_entity/);
+  });
+
+  it("D195 (0125): ถอนแล้วปล่อยคีย์กันซ้ำของบิลที่ยกเลิก (<คีย์>#void-<tx_id>) — ลงขาเดิมซ้ำไม่ชน tx_idem", () => {
+    const u = latest("fn_unpost_payroll").body;
+    expect(u).toMatch(/update transactions set status = 'ยกเลิก',\s+idempotency_key = case/);
+    expect(u).toMatch(/else idempotency_key \|\| '#void-' \|\| tx_id end/);
+    // ยังกรอง tenant + เฉพาะบิลของขานี้ (tx ids จาก post_state) — ไม่แตะบิลอื่น
+    expect(u).toMatch(/'#void-' \|\| tx_id end\s+where tenant_id = v_tenant\s+and tx_id in \(select jsonb_array_elements_text/);
+  });
+
+  it("D195 (0125): ลง — ซ่อมบิลที่ยกเลิกก่อน 0125 (คีย์ค้าง) เฉพาะแถว 'ยกเลิก' ของ tenant ที่คีย์เป็นของขานี้ · ก่อนสร้างบิลใหม่", () => {
+    const b = latest("fn_post_payroll").body;
+    const heal = b.match(/update transactions\s+set idempotency_key = idempotency_key \|\| '#void-' \|\| tx_id([\s\S]*?);/);
+    expect(heal, "positive control").toBeTruthy();
+    expect(heal![1]).toMatch(/where tenant_id = v_tenant/);
+    expect(heal![1]).toMatch(/and status = 'ยกเลิก'/);
+    expect(heal![1]).toMatch(/position\('#void-' in idempotency_key\) = 0/);
+    expect(heal![1]).toMatch(/idempotency_key = p_entity \|\| ':' \|\| p_period_id \|\| '-' \|\| p_kind/);
+    // อยู่หลังด่านกันซ้ำ (v_dup) และก่อน insert บิลแรก
+    expect(b.indexOf(heal![0])).toBeGreaterThan(b.indexOf("if not v_dup then"));
+    expect(b.indexOf(heal![0])).toBeLessThan(b.indexOf("insert into transactions"));
   });
 
   it("ลายเซ็นใหม่: drop ตัวเดิมก่อน + ตั้งสิทธิ์ใหม่ (D69/D99)", () => {
