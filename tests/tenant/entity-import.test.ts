@@ -69,7 +69,7 @@ beforeAll(async () => {
   // ── บาร์ของ A (ต้นทาง) ─────────────────────────────────────────────────────
   must("หมวด A", await db.from("bar_category").insert([
     { ...a, category_id: "custom", name: "เมนูที่คิดหน้าบาร์", sort: 999, is_system: true },
-    { ...a, category_id: "T-C1", name: "ทดสอบ ค็อกเทล", sort: 1 },
+    { ...a, category_id: "T-C1", name: "ทดสอบ ค็อกเทล", sort: 1, is_system: false },
   ]));
   must("วัตถุดิบ A", await db.from("bar_item").insert([
     { ...a, item_id: "T-GIN", name: "ทดสอบ จิน", unit: "ml", qty: 700, cost_per_unit: 1.2, pack_size: 700, pack_label: "ขวด", low_qty: 100, pin_sort: 1 },
@@ -98,7 +98,7 @@ beforeAll(async () => {
   ]));
   must("หมวดห้องทดลอง A", await db.from("bar_lab_category").insert([
     { ...a, category_id: "trial", name: "ทดลองสูตร", sort: 0, is_system: true },
-    { ...a, category_id: "T-LC1", name: "ทดสอบ งานอีเวนต์", sort: 3 },
+    { ...a, category_id: "T-LC1", name: "ทดสอบ งานอีเวนต์", sort: 3, is_system: false },
   ]));
   // ── บาร์ของ B: มี "โทนิค" อยู่แล้ว (ชื่อซ้ำ — ต้องไม่ถูกแตะ และสูตรที่นำเข้าต้องชี้ตัวนี้)
   must("วัตถุดิบเดิม B", await db.from("bar_item").insert({ ...b, item_id: "T-B-TON", name: "ทดสอบ โทนิค", unit: "ml", qty: 7, cost_per_unit: 9 }));
@@ -117,7 +117,7 @@ beforeAll(async () => {
   must("ค่าตั้ง A", await db.from("app_settings").insert([
     { ...a, kind: "pay_group", value: "ทดสอบ กลุ่มA", sort: 0 },
     { ...a, kind: "pay_group", value: "ทดสอบ กลุ่มB", sort: 1 },
-    { ...a, kind: "payroll_hours_per_day", value: "9" },
+    { ...a, kind: "payroll_hours_per_day", value: "9", sort: 0 },
   ]));
   // B มีแค่ "สูตรวันทำงานตั้งต้น" แบบที่ provision ใส่ (ผลเท่ากับไม่มีแถว) — ต้องไม่นับว่ามีกติกา
   must("สูตรวันทำงานตั้งต้น B", await db.from("pay_variables").insert(defaultWorkDayRows(T.tenantId, EB)));
@@ -269,5 +269,28 @@ describe("ชุดกติกาเงินเดือน", () => {
     const r = await imp(cB, "payroll_rules", EA, true);
     expect(r.error?.message ?? "").toContain("มีกติกาเงินเดือนแล้ว");
     expect(await snapshot(PAY_TABLES, EB)).toEqual(before);
+  });
+});
+
+describe("🐞 0124 — ต้นทางที่มีแค่สูตรวันทำงานตั้งต้น = ยังไม่มีกติกาให้นำเข้า", () => {
+  it("กิจการ C (ว่าง) นำเข้าจาก D (มีแค่แถวตั้งต้นของ provision) = หยุด 'ยังไม่มีกติกา' · ไม่มีอะไรถูกเขียน", async () => {
+    const db = admin();
+    for (const e of ["EID03", "EID04"]) {
+      const r = await db.from("entities").insert({ tenant_id: T.tenantId, entity_id: e, name: `ทดสอบ กิจการ ${e}`, is_vat: true });
+      if (r.error) throw new Error(r.error.message);
+    }
+    const d = await db.from("pay_variables").insert(defaultWorkDayRows(T.tenantId, "EID04"));
+    if (d.error) throw new Error(d.error.message);
+    const cC = await signIn(T, h("EID03"));
+    try {
+      const r = await imp(cC, "payroll_rules", "EID04", false, "EID03");
+      expect(r.error?.message ?? "").toContain("EID04 ยังไม่มีกติกาเงินเดือนให้นำเข้า");
+      expect(await countOf("pay_variables", "EID03")).toBe(0);
+      // positive control: ต้นทาง A (มีกติกาจริง) เข้า C ได้
+      const ok2 = await imp(cC, "payroll_rules", EA, false, "EID03");
+      expect(ok2.error, ok2.error?.message).toBeNull();
+    } finally {
+      await cC.auth.signOut().catch(() => {});
+    }
   });
 });

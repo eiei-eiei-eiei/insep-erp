@@ -99,7 +99,7 @@ export function ImportCard({
     >
       {confirmNode}
       <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted">
-        <span>นำเข้า<b>เข้า</b>:</span>
+        <span>ปลายทาง (นำเข้าเข้ากิจการ):</span>
         <ScreenEntityBadge entity={entity} />
         <span className="text-xs text-faint">(สลับกิจการบนแถบบนเพื่อเปลี่ยนปลายทาง)</span>
       </div>
@@ -182,7 +182,7 @@ function OutcomeView({ o }: { o: Outcome }) {
       <p className="text-sm text-ink">
         <b>{def.label}</b> — {importSummary(r)}
       </p>
-      <div className="mt-2 max-h-80 overflow-auto">
+      {r.rows.length > 0 && <div className="mt-2 max-h-80 overflow-auto">
         <table className="tbl">
           <thead>
             <tr className="text-left text-faint">
@@ -204,7 +204,7 @@ function OutcomeView({ o }: { o: Outcome }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
     </div>
   );
 }

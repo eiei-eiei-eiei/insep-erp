@@ -9,16 +9,23 @@ import {
 /**
  * D194 — ทาง Y เฟส 7 "นำเข้าจากอีกกิจการ" (migration 0123) · ฝาแฝด TS ↔ SQL + ของต้องห้าม (สเปก 8.2)
  */
-const F0123 = "20261203000123_entity_import.sql";
-const raw = fs.readFileSync(path.join(process.cwd(), "supabase", "migrations", F0123), "utf8").replace(/\r\n/g, "\n");
+const MIG = path.join(process.cwd(), "supabase", "migrations");
+const FILES = fs.readdirSync(MIG).filter((f) => f.endsWith(".sql") && f >= "20261203000123").sort();
+const read = (f: string) => fs.readFileSync(path.join(MIG, f), "utf8").replace(/\r\n/g, "\n");
+/** ข้อความดิบของทุกไฟล์ตั้งแต่ 0123 (ใช้ตรวจ revoke/grant) */
+const raw = FILES.map(read).join("\n");
 const sql = raw.replace(/--[^\n]*/g, "");
 
-/** body ของฟังก์ชัน (ตั้งแต่ create … จนจบ $fn$;) */
+/** body ของนิยาม **ล่าสุด** (ไฟล์หลังสุดที่ create ฟังก์ชันนี้ · ตั้งแต่ create … จนจบ $fn$;) */
 function body(name: string): string {
-  const i = sql.indexOf(`create or replace function ${name}(`);
-  if (i < 0) throw new Error(`ไม่พบ ${name}`);
-  const end = sql.indexOf("$fn$;", sql.indexOf("$fn$", i) + 4);
-  return sql.slice(i, end);
+  for (const f of [...FILES].reverse()) {
+    const s = read(f).replace(/--[^\n]*/g, "");
+    const i = s.indexOf(`create or replace function ${name}(`);
+    if (i < 0) continue;
+    const end = s.indexOf("$fn$;", s.indexOf("$fn$", i) + 4);
+    return s.slice(i, end);
+  }
+  throw new Error(`ไม่พบ ${name}`);
 }
 /** คำสั่ง insert ทั้งหมด: ตาราง → รายชื่อคอลัมน์ */
 function inserts(b: string): { table: string; cols: string[] }[] {
@@ -107,6 +114,13 @@ describe("④ ด่านของแกน (definer) + สิทธิ์ฟ�
     const b = body("fn_import_payroll_rules");
     expect(b).toMatch(/if v_have > 0 then\s*raise exception/);
     expect(b).toMatch(/not \(v\.work_days_for is not null and v\.source = 'work_days_std'/);
+  });
+  it("🐞 0124: ต้นทางที่มีแค่สูตรวันทำงานตั้งต้น = ยังไม่มีกติกาให้นำเข้า (นับด้วยกติกาเดียวกับปลายทาง · เจอตอนเทสเบราว์เซอร์)", () => {
+    const b = body("fn_import_payroll_rules");
+    const n = (b.match(/not \(v\.work_days_for is not null and v\.source = 'work_days_std'/g) ?? []).length;
+    expect(n, "นับปลายทาง + นับต้นทาง ใช้เงื่อนไขเดียวกัน").toBe(2);
+    expect(b).toMatch(/where v\.tenant_id = p_tenant and v\.entity_id = p_from\s+and not \(v\.work_days_for/);
+    expect(FILES).toContain("20261203000124_entity_import_fix.sql");
   });
 });
 
