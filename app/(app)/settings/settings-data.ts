@@ -8,61 +8,37 @@ import { getTenantPlan } from "@/lib/shared/tenant-plan";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { readSettings, settingValue } from "@/lib/shared/entitySettings";
 import { readScreenEntity, type ScreenEntity } from "@/lib/shared/screenEntity";
-import { DOC_GROUPS, type DocEntityParam, type DocNumberingRow } from "@/lib/shared/docNumbering";
+import type { DocNumberingRow } from "@/lib/shared/docNumbering";
 import { DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND, dateFormatsFromSettings, type DateFormats } from "@/lib/shared/dateFormat";
 import { LINE_GROUP_KIND, LINE_KINDS, LINE_TOKEN_KIND, lineStatusText, type LineRow } from "@/lib/shared/lineTarget";
 
 /**
  * ตั้งค่า → เลขเอกสาร (D100)
  *
- * · เอกสารขาย = นับแยกต่อกิจการ (D190 · ทาง Y Q4) · ปริยาย = กิจการที่เลือกบนแถบบน · ตัวนำหน้าห้ามซ้ำกิจการอื่น
- * · บาร์ = แยกกิจการ · ปริยาย = กิจการที่เลือกบนแถบบน (D191 · ยุบ `bar_entity` แล้ว — บาร์ออกเลขของกิจการนั้น)
+ * 🔁 D204 — ทุกกลุ่ม (ขาย · บาร์ · 50ทวิ · ผลิต) แสดง/ตั้งของ **กิจการบนแถบบน** ที่เดียว
+ *    (เดิมแต่ละการ์ดมีตัวเลือกกิจการของตัวเอง จำใน URL `?bar=&wht=&prod=&sales=` และ 50ทวิ/ผลิต ปริยาย = กิจการหลัก
+ *    ไม่ใช่แถบบน — ขัดหลัก D203 เลือกกิจการที่เดียว) · ทุกกลุ่มนับเลขแยกต่อกิจการอยู่แล้ว ⇒ อ่าน RPC ครั้งเดียว
+ * · เอกสารขาย: ตัวนำหน้าห้ามซ้ำกิจการอื่น (DB ตรวจ · D190)
  * 🚨 อ่านไม่ได้ = throw (D89) — หน้าที่ว่างเปล่าแล้วดูเหมือน "ยังไม่มีอะไรให้ตั้ง" คือคำโกหก
  */
-export async function getDocNumberingSettings(params: Partial<Record<DocEntityParam, string>>): Promise<{
+export async function getDocNumberingSettings(): Promise<{
   rows: DocNumberingRow[];
-  entities: { entity_id: string; name: string; is_default: boolean }[];
-  /** กิจการที่แต่ละการ์ด (บาร์ / 50ทวิ) กำลังแสดงอยู่ */
-  entityOf: Record<DocEntityParam, string>;
+  entities: { entity_id: string; name: string }[];
+  /** กิจการบนแถบบน — null = ผู้ใช้ไม่มีสิทธิ์กิจการใดเลย */
+  current: ScreenEntity | null;
   modules: string[];
 }> {
   const supabase = await createClient();
-  const [ents, plan, cur] = await Promise.all([
-    supabase.from("entities").select("entity_id, name, is_default").order("entity_id"),
+  const [ents, plan, current] = await Promise.all([
+    supabase.from("entities").select("entity_id, name").order("entity_id"),
     getTenantPlan(),
-    supabase.rpc("my_current_entity"),
+    readScreenEntity(supabase),
   ]);
-  const entities = mustRead(ents, "รายชื่อกิจการ") as { entity_id: string; name: string; is_default: boolean }[];
-  const known = (id: string | undefined | null): id is string => !!id && entities.some((e) => e.entity_id === id);
-  const first = entities[0]?.entity_id ?? "";
-  const main = entities.find((e) => e.is_default)?.entity_id ?? first;
-  const current = known(cur.data as string) ? (cur.data as string) : main;
-  // ★ ค่าปริยายแยกตามการ์ด: 50ทวิ = กิจการหลัก (ไม่ใช่ "กิจการแรกในรายชื่อ") · บาร์/ขาย = กิจการบนแถบบน
-  const entityOf: Record<DocEntityParam, string> = {
-    // D191 — เลขบิลบาร์นับต่อกิจการอยู่แล้ว (0076) · ปริยาย = กิจการที่เลือกบนแถบบน (หน้าบาร์ออกเลขของกิจการนี้)
-    bar: known(params.bar) ? params.bar : current,
-    wht: known(params.wht) ? params.wht : main,
-    // D189 — batch/ล็อตนับต่อกิจการ · ปริยาย = กิจการหลัก (ที่เก็บรูปแบบเดิมของทุกลูกค้า)
-    prod: known(params.prod) ? params.prod : main,
-    // D190 — เลขขายนับต่อกิจการ · ปริยาย = กิจการที่เลือกบนแถบบน (หน้าขายออกเลขของกิจการนี้)
-    sales: known(params.sales) ? params.sales : current,
-  };
-
-  // RPC คืนทุกชนิดของกิจการหนึ่ง → เรียกครั้งละกิจการ (ไม่เกิน 4 ครั้ง) แล้วแต่ละกลุ่มหยิบแถวของกิจการตัวเอง
-  const ids = [...new Set([entityOf.bar, entityOf.wht, entityOf.prod, entityOf.sales])];
-  const lists = await Promise.all(
-    ids.map(async (id) => {
-      const list = await supabase.rpc("fn_doc_numbering_list", { p_entity: id || null });
-      return [id, (mustRead(list, "รูปแบบเลขเอกสาร") ?? []) as DocNumberingRow[]] as const;
-    }),
-  );
-  const byEntity = new Map(lists);
-  const groupOf = (t: DocNumberingRow["doc_type"]) => DOC_GROUPS.find((g) => g.types.includes(t))?.entityParam;
-  const rows = (byEntity.get(entityOf.bar) ?? []).map((r) => {
-    const p = groupOf(r.doc_type);
-    return p ? (byEntity.get(entityOf[p]) ?? []).find((x) => x.doc_type === r.doc_type) ?? r : r;
-  });
-  return { rows, entities, entityOf, modules: plan.modules };
+  const entities = mustRead(ents, "รายชื่อกิจการ") as { entity_id: string; name: string }[];
+  if (!current) return { rows: [], entities, current, modules: plan.modules };
+  const list = await supabase.rpc("fn_doc_numbering_list", { p_entity: current.entityId });
+  const rows = (mustRead(list, "รูปแบบเลขเอกสาร") ?? []) as DocNumberingRow[];
+  return { rows, entities, current, modules: plan.modules };
 }
 
 /**

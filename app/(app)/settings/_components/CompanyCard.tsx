@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveEntityInfoAction, saveSalesRevenueAction } from "../actions";
 import type { ScreenEntity } from "@/lib/shared/screenEntity";
+import { ScreenEntityBadge } from "@/lib/shared/screenEntityContext";
 import type { SettingsEntity } from "../settings-data";
 import { Field, MissingHint, SaveButton, Select, TextArea, TextInput, useSaver } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
@@ -24,7 +25,9 @@ import { formDiffers } from "@/lib/shared/pageGuards";
  *
  * 🔁 D190 (ทาง Y Q9) — เลิกการ์ด "กิจการที่ออกเอกสารการค้า" และช่อง "กิจการที่รับรายได้":
  *    กิจการของขาย = กิจการที่เลือกบนแถบบน · การ์ดบัญชีรับรายได้ตั้งให้กิจการนั้น (ค่าตั้งต่อกิจการ)
- *    "กิจการที่กำลังแก้" (ข้อมูลกิจการ) ยังเลือกเองได้ทุกกิจการ — เริ่มที่กิจการบนแถบบน
+ * 🔁 D204 — เลิกช่อง "กิจการที่กำลังแก้" (เลือกเองได้ทุกกิจการ) → ข้อมูลกิจการ = กิจการบนแถบบนเหมือนการ์ดบัญชีรับรายได้
+ *    (เดิมหน้าเดียวแก้ได้ 2 กิจการพร้อมกัน: การ์ดบนเลือกเอง การ์ดล่างตามแถบบน · หลัก D203 เลือกกิจการที่เดียว)
+ *    page ใส่ key ตามแถบบน ⇒ สลับแล้วฟอร์มเริ่มใหม่ที่กิจการใหม่ (ไม่ค้างค่ากิจการเก่า)
  *
  * ★ ตัวอย่างด้านล่างเป็น "หัวกระดาษจริง" (เรียกฟังก์ชันเดียวกับตอนพิมพ์) — เห็นอย่างไรได้อย่างนั้น
  *
@@ -52,9 +55,9 @@ export function CompanyCard({
   const rev = useSaver();
 
   const multiEntity = entities.length > 1;
-  const initialId = entities.some((e) => e.entity_id === current.entityId) ? current.entityId : entities[0]?.entity_id ?? "";
-  const [entityId, setEntityId] = useState(initialId);
-  const [form, setForm] = useState(() => toForm(entities.find((e) => e.entity_id === initialId)));
+  // D204 — กิจการที่แก้ = กิจการบนแถบบนเสมอ (ไม่มีตัวเลือกของการ์ดเองแล้ว)
+  const entityId = current.entityId;
+  const [form, setForm] = useState(() => toForm(entities.find((e) => e.entity_id === entityId)));
   const [revAcc, setRevAcc] = useState(revenueAccountName);
   const [cashAcc, setCashAcc] = useState(cashAccountName);
 
@@ -87,10 +90,6 @@ export function CompanyCard({
   const exciseDigits = form.exciseId.replace(/\D/g, "");
   const exciseWarn = form.exciseId.trim() !== "" && exciseDigits.length !== 17;
 
-  function pickEntity(id: string) {
-    setEntityId(id);
-    setForm(toForm(entities.find((e) => e.entity_id === id)));
-  }
   const set = (k: keyof FormState) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
   function save() {
@@ -117,17 +116,10 @@ export function CompanyCard({
       >
         <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
           {multiEntity && (
-            <div className="sm:col-span-2">
-              <Field label="กิจการที่กำลังแก้">
-                <Select value={entityId} onChange={(e) => pickEntity(e.target.value)}>
-                  <option value="">— เลือกกิจการ —</option>
-                  {entities.map((en) => (
-                    <option key={en.entity_id} value={en.entity_id}>
-                      {en.entity_id} — {en.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted sm:col-span-2">
+              <span>กิจการที่กำลังแก้:</span>
+              <ScreenEntityBadge entity={current} />
+              <span className="text-faint">(จะแก้ของกิจการอื่น ให้สลับกิจการบนแถบบน)</span>
             </div>
           )}
           <Field label="ชื่อกิจการ (ไทย)">

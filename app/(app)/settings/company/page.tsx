@@ -18,6 +18,8 @@ export default async function CompanySettingsPage() {
   }
   return (
     <CompanyCard
+      // D204 — ข้อมูลกิจการ = กิจการบนแถบบน · สลับแถบบน (ไม่ remount) แล้วฟอร์มต้องเริ่มใหม่ ไม่ค้างค่ากิจการเก่า (D189)
+      key={current.entityId}
       sections={companySectionsFor(plan.modules)}
       entities={entities}
       current={current}

@@ -2,18 +2,19 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { Route } from "next";
 import {
   Badge, IconBtn, Modal, ModalCancel, Field, NumBox, RowBtn, SaveButton, Select, TextInput, useConfirm, useSaver,
 } from "@/lib/shared/ui";
 import {
   DOC_GROUPS, DOC_TYPE_INFO, DATE_FMTS, DATE_FMT_LABEL, ERAS, ERA_LABEL, RESETS, RESET_LABEL, SEPS, SEP_LABEL, PREFIX_RE,
   allowedResets, fitReset, toCfg,
-  type DocEntityParam, type DocNumberCfg, type DocNumberingRow, type DocNumberPreview, type DocType,
+  type DocNumberCfg, type DocNumberingRow, type DocNumberPreview, type DocType,
 } from "@/lib/shared/docNumbering";
 import { IconEdit } from "@/lib/shared/icons";
 import { ListEmpty, ListRow, SettingsCard } from "@/lib/shared/settings";
 import { previewDocNumberAction, resetDocNumberAction, saveDocNumberAction } from "../actions";
+import type { ScreenEntity } from "@/lib/shared/screenEntity";
+import { ScreenEntityBadge } from "@/lib/shared/screenEntityContext";
 
 /**
  * ตั้งค่า → เลขเอกสาร (D100)
@@ -21,33 +22,28 @@ import { previewDocNumberAction, resetDocNumberAction, saveDocNumberAction } fro
  * ★ "ใบถัดไปจะเป็น …" ทุกบรรทัดบนหน้านี้มาจาก RPC ที่เรียก **ตัวจัดรูปเลขตัวเดียวกับตอนออกเลขจริง**
  *   (`fn_doc_no_format`) — ไม่มีการจำลองฝั่ง TS · เห็นอย่างไรได้อย่างนั้น
  * 🪤 ห้ามประกาศคอมโพเนนต์ข้างในคอมโพเนนต์ (D71) — ทุกตัวในไฟล์นี้อยู่ระดับบนสุด
+ * 🔁 D204 — ทุกกลุ่มเป็นของกิจการบนแถบบน (เลิกตัวเลือกกิจการต่อการ์ด) · ป้ายกิจการบนการ์ดแรก
  */
 export function DocNumberingCard({
   rows,
-  entities,
-  entityOf,
+  multiEntity,
+  current,
   modules,
 }: {
   rows: DocNumberingRow[];
-  entities: { entity_id: string; name: string }[];
-  /** กิจการที่การ์ดบาร์ / 50ทวิ แสดงอยู่ — แยกกันโดยตั้งใจ */
-  entityOf: Record<DocEntityParam, string>;
+  /** มีกิจการ ≥ 2 — กิจการเดียวไม่ต้องบอกเรื่องกิจการ (หลักเดียวกับ D53) */
+  multiEntity: boolean;
+  /** D204 — กิจการบนแถบบน (ทุกแถวบนหน้านี้เป็นของกิจการนี้) */
+  current: ScreenEntity;
   modules: string[];
 }) {
   const router = useRouter();
   const [editing, setEditing] = useState<DocNumberingRow | null>(null);
-  const entityName = (id: string | null) => entities.find((e) => e.entity_id === id)?.name ?? id ?? "—";
 
   // ★ แสดงเฉพาะกลุ่มที่ลูกค้าซื้อโมดูล · 50ทวิ อยู่ทั้งบัญชีและเงินเดือน (ชุดเลขเดียวกัน D69)
   const bought = (t: DocType) => DOC_TYPE_INFO[t].modules.some((m) => modules.includes(m));
   const groups = DOC_GROUPS.map((g) => ({ ...g, rows: rows.filter((r) => g.types.includes(r.doc_type) && bought(r.doc_type)) }))
     .filter((g) => g.rows.length > 0);
-
-  /** เปลี่ยนกิจการของการ์ดหนึ่ง — คงค่าของอีกการ์ดไว้ใน URL */
-  function pickEntity(param: DocEntityParam, id: string) {
-    const next = { ...entityOf, [param]: id };
-    router.push(`/settings/numbering?bar=${encodeURIComponent(next.bar)}&wht=${encodeURIComponent(next.wht)}&prod=${encodeURIComponent(next.prod)}` as Route);
-  }
 
   return (
     <div className="space-y-4">
@@ -62,6 +58,13 @@ export function DocNumberingCard({
           เลขใหม่มากกว่าเลขล่าสุดที่ออกไปแล้วเสมอ — ไม่ซ้ำ ไม่ย้อนลำดับ ไม่เอาเลขที่ถูกลบกลับมาใช้
           · เอกสารที่ออกไปแล้วยังใช้เลขเดิม ไม่ถูกแก้ย้อนหลัง
         </p>
+        {multiEntity && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span>เลขเอกสารของกิจการ:</span>
+            <ScreenEntityBadge entity={current} />
+            <span className="text-faint">แต่ละกิจการนับเลขของตัวเอง — จะดู/ตั้งของกิจการอื่น ให้สลับกิจการบนแถบบน</span>
+          </div>
+        )}
       </SettingsCard>
 
       {groups.length === 0 && (
@@ -72,22 +75,9 @@ export function DocNumberingCard({
 
       {groups.map((g) => (
         <SettingsCard key={g.title} title={g.title} count={g.rows.length}>
-          {/* กิจการเดียว = ไม่มีอะไรให้เลือก ไม่ต้องอธิบายเรื่องเลือกกิจการ (หลักเดียวกับ D53) */}
-          {g.note && (!g.entityParam || entities.length > 1) && (
-            <p className="mb-3 text-xs text-faint">{g.note.replace("{กิจการ}", entityName(g.rows[0].entity_id))}</p>
-          )}
-          {g.entityParam && entities.length > 1 && (
-            <div className="mb-3 max-w-xs">
-              <Field label="กิจการ">
-                <Select value={entityOf[g.entityParam]} onChange={(e) => pickEntity(g.entityParam!, e.target.value)}>
-                  {entities.map((e) => (
-                    <option key={e.entity_id} value={e.entity_id}>
-                      {e.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            </div>
+          {/* กิจการเดียว = ไม่ต้องอธิบายเรื่องนับเลขแยกกิจการ (หลักเดียวกับ D53) */}
+          {g.note && (!g.entityParam || multiEntity) && (
+            <p className="mb-3 text-xs text-faint">{g.note.replace("{กิจการ}", current.name)}</p>
           )}
           <DocRows rows={g.rows} onEdit={setEditing} />
         </SettingsCard>

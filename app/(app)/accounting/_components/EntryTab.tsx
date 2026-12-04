@@ -1,6 +1,5 @@
 "use client";
 
-import { useConfirm } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { emitDataChanged } from "@/lib/shared/dataChanged";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
@@ -69,7 +68,6 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
   screenEntityId?: string | null;
 }) {
   const { pending, run, setMsg } = useSaver();
-  const { confirmNode, ask } = useConfirm();
   const d = useDateFmt();
   // เมื่อ header เลือก "ทุกกิจการ" → กิจการปลายทางกำกวม ให้ผู้ใช้เลือกชัดเจนในฟอร์ม (กันบันทึกเข้ากิจการผิดเงียบ ๆ)
   const [pickedEntity, setPickedEntity] = useState(entityId);
@@ -353,7 +351,6 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
 
   return (
     <div className="space-y-4" onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); doSave(); } }}>
-      {confirmNode}
       <div ref={billCardRef}>
       <Card title="ข้อมูลบิล">
         {ambiguous ? (
@@ -454,7 +451,8 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
         )}
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
-          <button type="button" onClick={async () => { if (await ask({ title: "ล้างฟอร์มทั้งหมด?", detail: "(ข้อมูลที่กรอกค้างจะหาย)", confirmText: "ล้างฟอร์ม" })) clearForm(); }} className="inline-flex items-center gap-1 text-xs text-faint transition hover:text-crit"><IconTrash size={14} />ล้างฟอร์ม</button>
+          {/* D204 — ผู้ใช้ขอ: กดแล้วล้างทันที ไม่ต้องยืนยันอีกที */}
+          <button type="button" onClick={clearForm} className="inline-flex items-center gap-1 text-xs text-faint transition hover:text-crit"><IconTrash size={14} />ล้างฟอร์ม</button>
           {isCost && !forwardErr && <span className="text-xs text-warn">{category} — จะรับวัตถุดิบเข้าสต็อกผลิตอัตโนมัติ (ชื่อรายการต้องตรง master)</span>}
           {forwardErr && <span className="text-xs text-crit">{forwardErr}</span>}
         </div>

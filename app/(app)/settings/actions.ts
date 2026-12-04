@@ -105,8 +105,12 @@ export async function saveEntityInfoAction(input: {
 }): Promise<SaveResult> {
   const supabase = await createClient();
   const entityId = input.entityId.trim();
-  if (!entityId) return fail("เลือกกิจการก่อน");
+  if (!entityId) return fail("ไม่รู้ว่าหน้านี้เป็นของกิจการไหน — รีเฟรชหน้านี้ก่อนบันทึก");
   if (!input.name.trim()) return fail("กรอกชื่อกิจการ (ขึ้นหัวเอกสาร)");
+  // D204 — แก้ได้เฉพาะกิจการบนแถบบน (หน้าจอไม่มีตัวเลือกเองแล้ว) · แท็บค้างกิจการเก่า = บล็อก ไม่เขียนทับข้อมูลอีกบริษัท
+  //   (RLS entities_upd เปิดทุกกิจการให้ admin — ด่านนี้ทำให้ "กิจการที่เห็นบนจอ = กิจการที่ถูกแก้")
+  const g = await guardScreenEntity(supabase, entityId, "admin");
+  if (g) return fail(g);
 
   const { error } = await supabase
     .from("entities")
@@ -276,6 +280,9 @@ export async function saveDocNumberAction(input: {
   next: number | null;
 }): Promise<SaveResult> {
   const supabase = await createClient();
+  // D204 — หน้าเลขเอกสารเป็นของกิจการบนแถบบน · แท็บค้างกิจการเก่า = บล็อก (ไม่ไปตั้งรูปแบบเลขให้อีกบริษัท)
+  const g = await guardNumberingEntity(supabase, input.entityId);
+  if (g) return fail(g);
   const { data, error } = await supabase.rpc("fn_doc_numbering_save", {
     p_type: input.docType,
     p_entity: input.entityId,
@@ -287,8 +294,19 @@ export async function saveDocNumberAction(input: {
   return { ok: true, data };
 }
 
+/**
+ * D204 — ด่านกิจการของหน้าเลขเอกสาร: แถวที่มีกิจการต้องเป็นกิจการบนแถบบน (ฝั่ง SQL ยังตรวจสิทธิ์เอง)
+ * แถวไม่มีกิจการ (ไม่มีกลุ่มแบบนี้แล้ว · เผื่อชนิดใช้ร่วมในอนาคต) = ไม่ตรวจ
+ */
+async function guardNumberingEntity(supabase: Awaited<ReturnType<typeof createClient>>, entityId: string | null): Promise<string | null> {
+  if (!entityId) return null;
+  return guardScreenEntity(supabase, entityId, "admin");
+}
+
 export async function resetDocNumberAction(input: { docType: DocType; entityId: string | null }): Promise<SaveResult> {
   const supabase = await createClient();
+  const g = await guardNumberingEntity(supabase, input.entityId);
+  if (g) return fail(g);
   const { error } = await supabase.rpc("fn_doc_numbering_reset", {
     p_type: input.docType,
     p_entity: input.entityId,
