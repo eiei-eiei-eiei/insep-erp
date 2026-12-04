@@ -143,7 +143,7 @@ describe("navSubItems — รายการในดร็อปดาวน์
     expect(items.map((i) => i.href)).toEqual([
       "/settings/company",
       "/settings/numbering", // D100
-      "/settings/branding",
+      "/settings/app", // D205 (เดิม /settings/branding)
       "/settings/notify",
       "/settings/users",
       "/settings/import", // D194 ทาง Y เฟส 7

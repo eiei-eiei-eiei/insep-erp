@@ -52,7 +52,8 @@ export function Nav({
               ปุ่มฝั่งขวาเป็น shrink-0 (D165) · ชื่อเต็มอยู่ใน title */}
           <Link href="/" title={branding.name} className="flex min-w-0 items-center gap-2 text-ink">
             {branding.logoUrl ? (
-              <Image src={branding.logoUrl} alt="" width={22} height={22} className="shrink-0 rounded" unoptimized />
+              // D205 — สูงคงที่ กว้างตามสัดส่วน (โลโก้แนวนอนเดิมถูกบีบเหลือ 22×11) · เพดานกว้างกันดันชื่อ
+              <Image src={branding.logoUrl} alt="" width={96} height={24} className="h-6 w-auto max-w-[6rem] shrink-0 rounded object-contain" unoptimized />
             ) : (
               <span className="grid h-6 w-6 shrink-0 place-items-center rounded bg-brand text-[10px] font-bold text-on-brand">
                 {branding.name.trim().slice(0, 1) || "I"}

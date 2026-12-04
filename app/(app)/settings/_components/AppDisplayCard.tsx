@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { saveBrandingAction } from "../actions";
+import { saveAppDisplayAction } from "../actions";
 import { BRAND_COLORS, type BrandColor, type ColorMode } from "@/lib/shared/branding";
 import { Field, Help, MissingHint, SaveButton, Select, TextInput, useSaver } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
@@ -10,40 +10,45 @@ import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { formDiffers } from "@/lib/shared/pageGuards";
 
 /**
- * ตั้งค่าแบรนด์ของกิจการ (D43) — ชื่อ/สี/โลโก้/โหมดเริ่มต้น
- * ค่าเก็บใน app_settings ของกิจการนี้ → อัปเดตแอปกี่รอบก็ไม่หาย
+ * หน้าตาแอป (เดิม "แบรนด์ของกิจการ" D43) — ชื่อบนแถบเมนู · โหมดเริ่มต้น · โทนสีของแอป
+ * ค่าเก็บใน app_settings ระดับลูกค้า (ทุกกิจการเห็นเหมือนกัน) → อัปเดตแอปกี่รอบก็ไม่หาย
+ *
+ * 🔁 D205 — เปลี่ยนชื่อจาก "แบรนด์" เป็น "แอป": สีให้เลือกจากชุดที่จำกัด (ตรวจแล้วว่าอ่านออกทั้ง 2 โหมด)
+ *    เรียก "สีแบรนด์" แล้วแปลก เพราะสีแบรนด์จริงของลูกค้าอาจไม่อยู่ในชุด ⇒ "โทนสีของแอป"
+ *    โลโก้ย้ายไป ตั้งค่า → กิจการ (แยกต่อกิจการ · entities.logo_url)
  *
  * ★ สีสถานะ (เขียว/เหลือง/แดง) ไม่มีให้ตั้งโดยตั้งใจ — ต้องแปลเหมือนกันทุกกิจการ
+ * ★ key ใน DB ยังเป็น brand_name / brand_color (ไม่ย้ายข้อมูล — แค่คำบนจอ)
  */
-export function BrandingCard({
+export function AppDisplayCard({
   current,
 }: {
-  current: { name: string; color: BrandColor; logoUrl: string | null; defaultMode: ColorMode };
+  current: { name: string; color: BrandColor; defaultMode: ColorMode };
 }) {
   const router = useRouter();
   const { pending, run } = useSaver();
   const [name, setName] = useState(current.name);
   const [color, setColor] = useState<BrandColor>(current.color);
-  const [logoUrl, setLogoUrl] = useState(current.logoUrl ?? "");
   const [mode, setMode] = useState<ColorMode>(current.defaultMode);
   // D173 — `current` มาจาก server · อัปเดตเองหลัง router.refresh() ⇒ บันทึกแล้วเตือนหาย
   useUnsaved(
-    formDiffers({ name, color, logoUrl, mode }, { name: current.name, color: current.color, logoUrl: current.logoUrl ?? "", mode: current.defaultMode }),
-    "แบรนด์ของกิจการ",
+    formDiffers({ name, color, mode }, { name: current.name, color: current.color, mode: current.defaultMode }),
+    "หน้าตาแอป",
   );
 
   function save() {
     run(
-      () => saveBrandingAction({ name: name.trim(), color, logoUrl: logoUrl.trim(), defaultMode: mode }),
-      "บันทึกแบรนด์แล้ว",
+      () => saveAppDisplayAction({ name: name.trim(), color, defaultMode: mode }),
+      "บันทึกหน้าตาแอปแล้ว",
       () => router.refresh(),
     );
   }
 
   return (
     <SettingsCard
-      title="แบรนด์ของกิจการ"
+      title="หน้าตาแอป"
       help={<>
+        ใช้กับทุกคนและทุกกิจการในระบบนี้ · โลโก้ตั้งแยกต่อกิจการที่ ตั้งค่า → กิจการ ·
         สีสถานะ (เขียว = ปกติ · เหลือง = ค้าง · แดง = ผิดพลาด) ตั้งค่าไม่ได้โดยตั้งใจ —
         ต้องแปลเหมือนกันทุกกิจการเวลาสอนงานหรือแก้ปัญหาทางโทรศัพท์
       </>}
@@ -60,9 +65,10 @@ export function BrandingCard({
         </Field>
         <div className="sm:col-span-2">
           <span className="mb-1 flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted">
-            สีแบรนด์
+            โทนสีของแอป
             <Help>
-              แต่ละสีมีค่าคู่ สว่าง/มืด ที่ตรวจแล้วว่าอ่านออกทั้งสองโหมด — จึงเลือกจากลิสต์ ไม่ใช่กรอกรหัสสีเอง
+              สีของปุ่ม แถบเมนู และตัวเน้นทั้งแอป · แต่ละโทนมีค่าคู่ สว่าง/มืด ที่ตรวจแล้วว่าอ่านออกทั้งสองโหมด —
+              จึงเลือกจากลิสต์ ไม่ใช่กรอกรหัสสีเอง
             </Help>
           </span>
           <div className="flex flex-wrap gap-2">
@@ -82,15 +88,10 @@ export function BrandingCard({
             ))}
           </div>
         </div>
-        <div className="sm:col-span-2">
-          <Field label="ลิงก์โลโก้ (ไม่ใส่ = ใช้ตัวอักษรแรกของชื่อ)">
-            <TextInput value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://… (.svg หรือ .png พื้นโปร่ง)" />
-          </Field>
-        </div>
       </div>
       <div className="mt-4">
         <SaveButton pending={pending} onClick={save} disabled={!name.trim()}>
-          บันทึกแบรนด์
+          บันทึกหน้าตาแอป
         </SaveButton>
         <MissingHint checks={[{ label: "ชื่อที่แสดงบนแถบเมนู", ok: !!name.trim() }]} />
       </div>

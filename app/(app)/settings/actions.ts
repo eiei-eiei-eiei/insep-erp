@@ -10,6 +10,8 @@ import { LINE_GROUP_KIND, LINE_KINDS, LINE_TOKEN_KIND } from "@/lib/shared/lineT
 import { IMPORT_KINDS, type ImportKind, type ImportResult } from "@/lib/shared/entityImport";
 import type { DocNumberCfg, DocNumberPreview, DocType } from "@/lib/shared/docNumbering";
 import { DATE_FORMATS, DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND } from "@/lib/shared/dateFormat";
+import { logoUrlError } from "@/lib/shared/logo";
+import { cleanupLogoFiles } from "@/lib/shared/logoStorage";
 
 /**
  * server action ของหน้าตั้งค่ากลาง — ย้ายมาจาก accounting/actions.ts (D63)
@@ -22,11 +24,13 @@ function fail(error: string): SaveResult {
   return { ok: false, error };
 }
 
-/** ตั้งค่าแบรนด์ของกิจการ (D43) — upsert ทีละ kind (app_settings เก็บ 1 แถวต่อ kind) */
-export async function saveBrandingAction(input: {
+/**
+ * หน้าตาแอป (D205 · เดิม saveBrandingAction D43) — upsert ทีละ kind (app_settings เก็บ 1 แถวต่อ kind)
+ * ★ โลโก้ไม่อยู่ที่นี่แล้ว — ต่อกิจการ `saveEntityLogoAction` (0127 ย้าย logo_url ไป entities)
+ */
+export async function saveAppDisplayAction(input: {
   name: string;
   color: string;
-  logoUrl: string;
   defaultMode: string;
 }): Promise<SaveResult> {
   const supabase = await createClient();
@@ -34,11 +38,10 @@ export async function saveBrandingAction(input: {
     ["brand_name", input.name],
     ["brand_color", input.color],
     ["default_mode", input.defaultMode],
-    ["logo_url", input.logoUrl],
   ];
   for (const [kind, value] of pairs) {
     await supabase.from("app_settings").delete().eq("kind", kind);
-    if (!value) continue; // ค่าว่าง (เช่นไม่ใส่โลโก้) = ไม่ต้องเก็บแถว
+    if (!value) continue; // ค่าว่าง = ไม่ต้องเก็บแถว
     const { error } = await supabase.from("app_settings").insert({ kind, value });
     if (error) return fail(mapDbError(error));
   }
@@ -55,7 +58,7 @@ export async function saveDateFormatsAction(input: { screen: string; doc: string
   const known = DATE_FORMATS as readonly string[];
   if (!known.includes(input.screen) || !known.includes(input.doc)) return fail("รูปแบบวันที่ไม่ถูกต้อง — รีเฟรชหน้าแล้วลองใหม่");
   const supabase = await createClient();
-  // 🪤 ลบ 2 kind ในคำสั่งเดียว แล้ว insert 2 แถวในคำสั่งเดียว (ไม่วนทีละ kind แบบ saveBrandingAction)
+  // 🪤 ลบ 2 kind ในคำสั่งเดียว แล้ว insert 2 แถวในคำสั่งเดียว (ไม่วนทีละ kind แบบ saveAppDisplayAction)
   //    เจอตอนเทสบนจอ: คำขอถูกตัดกลางทาง → ค่าหน้าจอเป็นของใหม่ แต่ค่าเอกสารยังเป็นของเก่า
   //    ทำแบบนี้ ถ้าขาดกลางทางจะได้ "ค่าเริ่มต้นทั้งคู่" ซึ่งการ์ดอ่านจาก DB แล้วโชว์ตามจริง
   //    (unique คือ (tenant, kind, value) — upsert แทนค่าเดิมของ kind ไม่ได้)
@@ -67,6 +70,25 @@ export async function saveDateFormatsAction(input: { screen: string; doc: string
   ]);
   if (error) return fail(mapDbError(error));
   revalidatePath("/", "layout"); // ทุกหน้าอ่านรูปแบบจาก layout
+  return { ok: true };
+}
+
+/**
+ * โลโก้ของกิจการ (D205) — กิจการบนแถบบนเท่านั้น (ด่านเดียวกับ saveEntityInfoAction · D204)
+ * ★ แยกจากฟอร์มข้อมูลกิจการ: บันทึกแล้วเก็บกวาดไฟล์เก่าใน bucket ทันที (ต้องรู้ว่าบันทึกสำเร็จก่อนลบ)
+ * ★ ลิงก์ตรวจซ้ำกับ CHECK ของ entities.logo_url (ข้อความภาษาคนแทน error ของ DB)
+ */
+export async function saveEntityLogoAction(input: { entityId: string; logoUrl: string }): Promise<SaveResult> {
+  const url = input.logoUrl.trim();
+  const bad = logoUrlError(url);
+  if (bad) return fail(bad);
+  const supabase = await createClient();
+  const g = await guardScreenEntity(supabase, input.entityId, "admin");
+  if (g) return fail(g);
+  const { error } = await supabase.from("entities").update({ logo_url: url || null }).eq("entity_id", input.entityId);
+  if (error) return fail(mapDbError(error));
+  await cleanupLogoFiles(supabase, { entityId: input.entityId, purpose: "entity", keepUrl: url || null });
+  revalidatePath("/", "layout"); // แถบเมนูอยู่ใน layout — ต้อง revalidate ทั้ง layout
   return { ok: true };
 }
 

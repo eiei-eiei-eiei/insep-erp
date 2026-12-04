@@ -50,6 +50,11 @@ export type ReceiptSeller = {
   branch?: string | null;
   phone?: string | null;
   /**
+   * D205 — โลโก้ของกิจการ (ตั้งค่า → กิจการ) · ใช้เมื่อผังบิลไม่ได้ใส่โลโก้ของบาร์เอง
+   * ไม่ส่งมา = ไม่มี (บล็อกโลโก้ไม่วาดอะไร เหมือนเดิม)
+   */
+  logoUrl?: string | null;
+  /**
    * กิจการนี้จด VAT ไหม (D96 เฟส F)
    * 🚨 ไม่ได้ส่งมา = **ถือว่าไม่จด** — เดาว่าจดแล้วออกใบกำกับให้คนที่ไม่ได้จด
    *    คือความผิดตาม ม.86/13 ส่วนเดาว่าไม่จดแค่ทำให้ใบขาดข้อมูล (แก้ได้ ไม่ผิดกฎหมาย)
@@ -232,9 +237,10 @@ export function buildReceipt(input: ReceiptInput): ReceiptDoc {
     layout,
     shopName,
     legalName: legalNameLine({ shopName, sellerName: input.seller.name, isVat }),
-    // ★ โลโก้อยู่ในผังของบาร์เอง **ไม่ใช่โลโก้แบรนด์ของ tenant**
-    //   บาร์มักขายในนามอีกกิจการหนึ่ง (คนละแบรนด์กับโรงกลั่น)
-    logoUrl: layout.logoUrl || null,
+    // ★ โลโก้ของผังบาร์ก่อน (ขาวดำสำหรับกระดาษความร้อนได้) · ไม่ได้ใส่ = โลโก้ของกิจการผู้ขาย (D205)
+    //   🔁 เดิมใช้แต่ของผัง เพราะโลโก้เคยเป็นของ tenant (บิลบาร์ EID02 จะขึ้นโลโก้โรงกลั่น)
+    //      ตอนนี้โลโก้เป็นต่อกิจการ = ของกิจการที่ขายบิลนี้จริง ⇒ ยืมได้ ไม่ผิดว่าใครเป็นผู้ขาย
+    logoUrl: layout.logoUrl || input.seller.logoUrl?.trim() || null,
     headText: fillTokens(layout.headText, tokens),
     channel: input.channel?.trim() || null,
     discountLabel: input.totals.discount > 0 ? (input.discountLabel ?? null) : null,

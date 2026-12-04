@@ -95,7 +95,7 @@ export function SettingsTab({ boot }: { boot: Bootstrap }) {
       sections={sections}
       intro={
         <p className="rounded-lg bg-raised px-3 py-2 text-sm text-muted">
-          แบรนด์ · ข้อมูลกิจการบนเอกสาร · แจ้งเตือน LINE ย้ายไปที่เมนู{" "}
+          หน้าตาแอป · ข้อมูลกิจการบนเอกสาร · โลโก้ · แจ้งเตือน LINE ย้ายไปที่เมนู{" "}
           <Link href="/settings" className="font-medium text-brand hover:underline">ตั้งค่า</Link>{" "}
           แล้ว (ใช้ได้ทุกแพ็กเกจ ไม่ต้องมีโมดูลบัญชี)
         </p>

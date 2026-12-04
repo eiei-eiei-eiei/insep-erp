@@ -82,6 +82,8 @@ export type BarSeller = {
   branch: string | null;
   phone: string | null;
   isVat: boolean;
+  /** D205 — โลโก้ของกิจการ (บิลที่ผังไม่ได้ใส่โลโก้ของบาร์เอง) */
+  logoUrl: string | null;
 };
 
 export type BarBoot = {
@@ -162,7 +164,7 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
   const [{ data: user }, settingRows, entityRows, barEnts] = await Promise.all([
     supabase.auth.getUser(),
     readSettings(supabase, BAR_SETTING_KINDS, entityId),
-    supabase.from("entities").select("entity_id, name, address, tax_id, branch, phone, is_vat"),
+    supabase.from("entities").select("entity_id, name, address, tax_id, branch, phone, is_vat, logo_url"),
     supabase.rpc("fn_bar_data_entities"),
   ]);
 
@@ -219,6 +221,7 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
         branch: (ent.branch as string) ?? null,
         phone: (ent.phone as string) ?? null,
         isVat: Boolean(ent.is_vat),
+        logoUrl: (ent.logo_url as string | null) ?? null,
       }
     : null;
 

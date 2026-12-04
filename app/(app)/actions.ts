@@ -6,6 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 import { isSessionCookie } from "@/lib/supabase/sessionCookie";
 import { revalidatePath } from "next/cache";
 import { ENTITY_COOKIE, ENTITY_COOKIE_MAX_AGE, sanitizeEntityId } from "@/lib/shared/entityWorkspace";
+import { LOGO_PURPOSES, type LogoPurpose } from "@/lib/shared/logo";
+import { uploadLogoFile } from "@/lib/shared/logoStorage";
 
 /**
  * ออกจากระบบ — 🚨 ต้องออกได้เสมอ แม้เซสชันหมดอายุ/ฝั่ง Auth ไม่ตอบ (D135)
@@ -74,4 +76,19 @@ export async function getPdfAssetUrl(path: string): Promise<{ url: string | null
     .createSignedUrl(path, 120);
   if (error) return { url: null, error: error.message };
   return { url: data.signedUrl };
+}
+
+/**
+ * D205 — อัปโหลดรูปโลโก้ (ช่องโลโก้ของกิจการ · โลโก้บิลบาร์) → คืนลิงก์ถาวรให้ช่องลิงก์ในฟอร์ม
+ * ★ ยังไม่บันทึกอะไรลงฐานข้อมูล — ผู้ใช้กดบันทึกของการ์ดเอง แล้วไฟล์เก่าถูกเก็บกวาดตอนนั้น
+ * ★ ด่านทั้งหมดอยู่ใน `uploadLogoFile` (กิจการของจอ + cap ของช่อง + tenant จาก session + ไบต์จริง)
+ */
+export async function uploadLogoAction(fd: FormData): Promise<{ ok: boolean; error?: string; data?: unknown }> {
+  const purpose = String(fd.get("purpose") ?? "");
+  const file = fd.get("file");
+  if (!(LOGO_PURPOSES as readonly string[]).includes(purpose)) return { ok: false, error: "ไม่รู้ว่าเป็นโลโก้ของช่องไหน — รีเฟรชหน้าแล้วลองใหม่" };
+  if (!(file instanceof File)) return { ok: false, error: "ยังไม่ได้เลือกไฟล์รูป" };
+  const supabase = await createClient();
+  const r = await uploadLogoFile(supabase, { entityId: String(fd.get("entityId") ?? ""), purpose: purpose as LogoPurpose, file });
+  return r.ok ? { ok: true, data: r.url } : { ok: false, error: r.error };
 }

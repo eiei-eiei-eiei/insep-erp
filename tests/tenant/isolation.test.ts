@@ -303,12 +303,34 @@ describe("แบรนด์มีแหล่งเดียว (0030 — บ�
         .from("tenant_branding").select("brand_name, brand_color, logo_url").eq("slug", t.slug).single();
       const { data: rows } = await admin()
         .from("app_settings").select("kind, value").eq("tenant_id", t.tenantId)
-        .in("kind", ["brand_name", "brand_color", "logo_url"]);
+        .in("kind", ["brand_name", "brand_color"]);
       const m = Object.fromEntries((rows ?? []).map((r) => [r.kind, r.value]));
+      // D205 — โลโก้ย้ายไป entities (ต่อกิจการ) · หน้า login = โลโก้ของกิจการหลัก
+      const { data: main } = await admin()
+        .from("entities").select("logo_url").eq("tenant_id", t.tenantId).eq("is_default", true).single();
 
       expect(view?.brand_name, `${t.slug}: ชื่อแบรนด์สองแหล่งไม่ตรงกัน`).toBe(m.brand_name ?? null);
       expect(view?.brand_color, `${t.slug}: สีแบรนด์สองแหล่งไม่ตรงกัน`).toBe(m.brand_color ?? null);
-      expect(view?.logo_url, `${t.slug}: โลโก้สองแหล่งไม่ตรงกัน`).toBe(m.logo_url ?? null);
+      expect(view?.logo_url, `${t.slug}: โลโก้ของหน้า login ไม่ใช่ของกิจการหลัก`).toBe(main?.logo_url ?? null);
+    }
+  });
+
+  it("D205 โลโก้หน้า login = กิจการหลัก ไม่ใช่กิจการอื่น · ไม่ข้ามไปลูกค้าอื่น", async () => {
+    const extra = { tenant_id: A.tenantId, entity_id: "EID97", name: "กิจการทดสอบโลโก้", is_vat: false, is_default: false };
+    expect((await admin().from("entities").insert(extra)).error).toBeNull();
+    try {
+      await admin().from("entities").update({ logo_url: "https://x.test/main.png" }).eq("tenant_id", A.tenantId).eq("is_default", true);
+      await admin().from("entities").update({ logo_url: "https://x.test/other.png" }).eq("tenant_id", A.tenantId).eq("entity_id", "EID97");
+      const a = await admin().from("tenant_branding").select("logo_url").eq("slug", A.slug).single();
+      const b = await admin().from("tenant_branding").select("logo_url").eq("slug", B.slug).single();
+      expect(a.data?.logo_url, "หน้า login ต้องเป็นโลโก้ของกิจการหลัก").toBe("https://x.test/main.png");
+      expect(b.data?.logo_url ?? null, "โลโก้ของ A หลุดไปหน้า login ของ B").not.toBe("https://x.test/main.png");
+      // CHECK ของคอลัมน์: ต้องเป็น http(s)
+      const bad = await admin().from("entities").update({ logo_url: "javascript:alert(1)" }).eq("tenant_id", A.tenantId).eq("entity_id", "EID97");
+      expect(bad.error, "ลิงก์ที่ไม่ใช่ http(s) ต้องถูก CHECK ปฏิเสธ").not.toBeNull();
+    } finally {
+      await admin().from("entities").update({ logo_url: null }).eq("tenant_id", A.tenantId);
+      await admin().from("entities").delete().eq("tenant_id", A.tenantId).eq("entity_id", "EID97");
     }
   });
 

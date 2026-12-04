@@ -22,6 +22,7 @@ import { barTotals } from "@/lib/bar/totals";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Field, Help, TextInput, Select, useConfirm } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
+import { LogoField } from "../../_components/LogoField";
 
 /** ตัวอย่างที่ใช้พรีวิว — ★ ตั้งใจให้มีครบทุกอย่างที่บล็อกต่าง ๆ ต้องใช้ */
 const SAMPLE_LINES = [
@@ -237,7 +238,9 @@ export function ReceiptLayoutCard({
                       <span className="ml-2 text-xs text-warn">{L.lockReason(k)}</span>
                     )}
                     {k === "logo" && !L.logoUrl && (
-                      <span className="ml-2 text-xs text-faint">ยังไม่ได้ใส่ลิงก์โลโก้ (ช่องด้านล่าง)</span>
+                      <span className="ml-2 text-xs text-faint">
+                        {boot.seller?.logoUrl ? "ใช้โลโก้ของกิจการ (เปลี่ยนได้ที่ช่องด้านล่าง)" : "ยังไม่มีโลโก้ (ช่องด้านล่าง)"}
+                      </span>
                     )}
                   </span>
                   <button
@@ -264,26 +267,21 @@ export function ReceiptLayoutCard({
           </div>
 
           {/**
-            * 🚨 **โลโก้ของบาร์ แยกจากโลโก้แบรนด์ในหน้าตั้งค่ากลางโดยตั้งใจ**
-            *    บาร์มักขายในนาม **อีกกิจการหนึ่ง** (เช่น EID02 ของเจ้าของ)
-            *    ซึ่งเป็นคนละแบรนด์กับโรงกลั่น — ใช้ร่วมกัน = บิลบาร์ขึ้นโลโก้โรงเหล้า
-            *    ให้ลูกค้าเห็น ซึ่งผิดทั้งภาพลักษณ์และผิดว่าใครเป็นผู้ขายบนกระดาษใบนั้น
+            * โลโก้บนบิลบาร์ (D205) — ใส่ของบาร์เองได้ (เช่นแบบขาวดำสำหรับกระดาษความร้อน)
+            * ไม่ใส่ = ใช้โลโก้ของกิจการ (ตั้งค่า → กิจการ) · 🔁 เดิมห้ามยืมเพราะโลโก้เคยเป็นของทั้ง tenant
+            *   (บิลบาร์ EID02 จะขึ้นโลโก้โรงกลั่น) — ตอนนี้โลโก้เป็นต่อกิจการ = ของผู้ขายบิลนี้จริง
+            * ★ อัปโหลดแล้วยังไม่บันทึก — กด บันทึกการตั้งค่า ของแท็บนี้ (ไฟล์เก่าถูกเก็บกวาดตอนนั้น)
             */}
           <div className="mt-3">
-            <Field
-              label="ลิงก์โลโก้ของบาร์"
-              help={
-                <>
-                  <b>คนละตัวกับโลโก้แบรนด์</b> ใน ตั้งค่า → แบรนด์ — บาร์มักขายในนามอีกกิจการหนึ่ง
-                </>
-              }
-            >
-              <TextInput
-                value={value.logoUrl ?? ""}
-                onChange={(e) => set({ logoUrl: e.target.value })}
-                placeholder="https://…/logo.png"
-              />
-            </Field>
+            <LogoField
+              label="โลโก้บนบิลบาร์"
+              help={<>ไม่ใส่ = ใช้โลโก้ของกิจการ (ตั้งค่า → กิจการ) · ใส่ตรงนี้เมื่ออยากได้แบบเฉพาะบิล เช่นขาวดำ</>}
+              value={value.logoUrl ?? ""}
+              onChange={(url) => set({ logoUrl: url })}
+              purpose="bar"
+              entityId={boot.entityId}
+              emptyText={boot.seller?.logoUrl ? "ใช้โลโก้ของกิจการ" : "ไม่มีโลโก้"}
+            />
             <p className="mt-1 text-xs text-faint">
               🚨 กระดาษความร้อนพิมพ์ <b>ขาวดำล้วน 203dpi</b> — ภาพสีเทาจะออกมาเป็นด่าง
               ใช้โลโก้ที่เป็นเส้นทึบคอนทราสต์สูง แล้ว<b>พิมพ์จริงดูหนึ่งใบ</b>ก่อนใช้งาน

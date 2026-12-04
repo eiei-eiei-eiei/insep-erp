@@ -7,6 +7,7 @@ import { workspacesFor, type ModuleKey } from "@/lib/shared/workspaces";
 import { ENTITY_SCOPED_MODULES, showEntitySwitcher, type EntityOption } from "@/lib/shared/entityWorkspace";
 import { can, toRole } from "@/lib/shared/roles";
 import { brandingFromSettings } from "@/lib/shared/branding";
+import { entityLogoOf } from "@/lib/shared/logo";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { processesOf } from "@/lib/production/calc";
 import { DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND, dateFormatsFromSettings } from "@/lib/shared/dateFormat";
@@ -43,7 +44,7 @@ export default async function AppLayout({
     supabase
       .from("app_settings")
       .select("kind, value")
-      .in("kind", ["brand_name", "brand_color", "logo_url", "default_mode", DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND]),
+      .in("kind", ["brand_name", "brand_color", "default_mode", DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND]),
     // โมดูลที่ลูกค้าซื้อ (4.5) + สถานะการใช้งาน/ค่างวด (0037)
     // RLS กรองเหลือแถวของ tenant ตัวเองอยู่แล้ว — ต่อคอลัมน์ในคิวรีเดิม ไม่เพิ่ม query ใหม่
     supabase
@@ -80,23 +81,22 @@ export default async function AppLayout({
   //    ค่าใน DB ยังเป็น sale/warehouse → cast ดิบจะทำให้ can() คืน false ทุกข้อ = เมนูหายเกลี้ยง
   const role = toRole(profile?.role as string | null);
   const displayName = profile?.display_name ?? profile?.username ?? user.email ?? "ผู้ใช้";
-  const branding = brandingFromSettings(settings);
   const dateFormats = dateFormatsFromSettings(settings);
 
-  // ── D187 ตัวสลับกิจการ (ทาง Y) ─────────────────────────────────────────────
-  // ★ ยังไม่มีโมดูลไหนทำตามกิจการที่เลือก (ENTITY_SCOPED_MODULES ว่าง) ⇒ ไม่ยิงคิวรีเพิ่มเลย
-  //   เฟสที่เปิดโมดูลแรกจะเริ่มอ่าน entities (RLS กรองตามสิทธิ์ D120 ให้แล้ว) + my_current_entity()
-  // 🚨 อ่านไม่สำเร็จ = ไม่แสดงตัวสลับ (ไม่ล็อกผู้ใช้ออกจากแอปเพราะตัวสลับ) — กิจการที่ใช้จริงตัดสินใน DB อยู่ดี
+  // ── D187 ตัวสลับกิจการ (ทาง Y) + D205 โลโก้ของกิจการที่เลือก ─────────────────
+  // entities (RLS กรองตามสิทธิ์ D120 ให้แล้ว) + my_current_entity()
+  // ★ D205: อ่านทุกครั้ง (เดิมอ่านเฉพาะเมื่อมีโมดูลทำตามกิจการ) — โลโก้แถบเมนูเป็นของกิจการที่เลือกอยู่
+  // 🚨 อ่านไม่สำเร็จ = ไม่แสดงตัวสลับ + ไม่มีโลโก้ (ไม่ล็อกผู้ใช้ออกจากแอปเพราะของแต่งหน้า) — กิจการที่ใช้จริงตัดสินใน DB อยู่ดี
+  const [{ data: ents }, { data: current }] = await Promise.all([
+    supabase.from("entities").select("entity_id, name, logo_url").order("entity_id"),
+    supabase.rpc("my_current_entity"),
+  ]);
+  const entRows = (ents ?? []) as (EntityOption & { logo_url: string | null })[];
+  const branding = { ...brandingFromSettings(settings), logoUrl: entityLogoOf(entRows, current as string | null) };
   let entitySwitch: { entities: EntityOption[]; current: string | null; scoped: readonly ModuleKey[] } | null = null;
-  if (ENTITY_SCOPED_MODULES.length > 0) {
-    const [{ data: ents }, { data: current }] = await Promise.all([
-      supabase.from("entities").select("entity_id, name").order("entity_id"),
-      supabase.rpc("my_current_entity"),
-    ]);
-    const list = (ents ?? []) as EntityOption[];
-    if (showEntitySwitcher(list)) {
-      entitySwitch = { entities: list, current: (current as string | null) ?? null, scoped: ENTITY_SCOPED_MODULES };
-    }
+  const list: EntityOption[] = entRows.map((e) => ({ entity_id: e.entity_id, name: e.name }));
+  if (ENTITY_SCOPED_MODULES.length > 0 && showEntitySwitcher(list)) {
+    entitySwitch = { entities: list, current: (current as string | null) ?? null, scoped: ENTITY_SCOPED_MODULES };
   }
 
   // แจ้งเตือนค่าบริการ — เฉพาะเจ้าของกิจการ และเฉพาะรายที่ยังเปิดการเตือนไว้

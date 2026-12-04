@@ -27,6 +27,7 @@ import { can } from "@/lib/shared/roles";
 import { currentRole } from "@/lib/shared/guard";
 import { getBarBootstrap } from "./data";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
+import { cleanupLogoFiles } from "@/lib/shared/logoStorage";
 import { sanitizeEntityId } from "@/lib/shared/entityWorkspace";
 import { readSettings, saveEntitySetting, saveEntitySettingList, settingValue, type BarSettingKind } from "@/lib/shared/entitySettings";
 
@@ -1365,6 +1366,12 @@ export async function saveBarSettingsAction(entityId: string, input: {
   if (input.channels) {
     const e = await saveEntitySettingList(supabase, entity, "bar_channels", input.channels);
     if (e) return { ok: false, error: e };
+  }
+
+  // D205 — ผังบิลบันทึกแล้ว ⇒ เก็บกวาดรูปโลโก้บิลที่อัปไว้แต่ไม่ได้ใช้ (หลังบันทึกสำเร็จเท่านั้น · ล้มเงียบ)
+  if (input.layout !== undefined) {
+    const logo = (input.layout as { logoUrl?: unknown } | null)?.logoUrl;
+    await cleanupLogoFiles(supabase, { entityId: entity, purpose: "bar", keepUrl: typeof logo === "string" ? logo : null });
   }
 
   revalidatePath("/bar");

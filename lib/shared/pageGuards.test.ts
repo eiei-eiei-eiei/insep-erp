@@ -108,8 +108,8 @@ describe("D173 งานค้าง ข้อ 1-2 — ฟอร์มที่�
   const FILES: [string, number][] = [
     ["app/(app)/payroll/_components/PeriodTab.tsx", 1],
     // D190 — เหลือ 2 ปุ่ม (การ์ด "กิจการที่ออกเอกสาร" ถูกยุบ · Q9)
-    ["app/(app)/settings/_components/CompanyCard.tsx", 2], // บันทึกแยก 2 ปุ่ม = 2 ตัว
-    ["app/(app)/settings/_components/BrandingCard.tsx", 1],
+    ["app/(app)/settings/_components/CompanyCard.tsx", 3], // บันทึกแยก 3 ปุ่ม = 3 ตัว (D205 +การ์ดโลโก้)
+    ["app/(app)/settings/_components/AppDisplayCard.tsx", 1], // D205 (เดิม BrandingCard)
     ["app/(app)/settings/_components/LineCard.tsx", 1],
     ["app/(app)/bar/_components/BarSettingsTab.tsx", 1], // รวมผังบิล (บันทึกปุ่มเดียวกัน)
   ];

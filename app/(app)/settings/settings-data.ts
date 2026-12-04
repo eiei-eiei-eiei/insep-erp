@@ -64,6 +64,8 @@ export type SettingsEntity = {
   bank_line: string | null;
   /** วิธียื่นแบบภาษี (D95) — 'paper' | 'efiling' · null = ยังไม่ได้ตั้ง (ระบบใช้กำหนดกระดาษ) */
   filing_method: string | null;
+  /** D205 — โลโก้ของกิจการ (null = ตัวอักษรแรกของชื่อ) */
+  logo_url: string | null;
 };
 
 /**
@@ -85,7 +87,7 @@ export async function getCompanySettings(): Promise<{
   const [entities, current, accounts] = await Promise.all([
     supabase
       .from("entities")
-      .select("entity_id, name, excise_id, sso_employer_no, is_vat, name_eng, tax_id, branch, address, phone, bank_line, filing_method")
+      .select("entity_id, name, excise_id, sso_employer_no, is_vat, name_eng, tax_id, branch, address, phone, bank_line, filing_method, logo_url")
       .order("entity_id"),
     readScreenEntity(supabase),
     supabase.from("bank_accounts").select("account_name, entity_ids, active").order("account_name"),
@@ -110,14 +112,19 @@ export async function getCompanySettings(): Promise<{
   };
 }
 
-/** แบรนด์ของกิจการ (ชื่อ/สี/โลโก้/โหมดเริ่มต้น) */
-export async function getBrandingSettings(): Promise<Branding> {
+/**
+ * หน้าตาแอป (D205 · เดิม "แบรนด์" D43) — ชื่อบนแถบเมนู · โทนสี · โหมดเริ่มต้น (ระดับลูกค้า)
+ * ★ โลโก้ไม่อยู่ที่นี่แล้ว — ต่อกิจการ (entities.logo_url · การ์ดในแท็บกิจการ)
+ * 🚨 อ่านไม่ได้ = throw (D89) — คืนค่าเริ่มต้นเงียบ ๆ แล้วผู้ใช้กดบันทึกทับชื่อ/สีที่ตั้งไว้โดยไม่รู้ตัว
+ */
+export async function getAppDisplaySettings(): Promise<Omit<Branding, "logoUrl">> {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("app_settings")
-    .select("kind, value")
-    .in("kind", ["brand_name", "brand_color", "logo_url", "default_mode"]);
-  return brandingFromSettings(data as { kind: string; value: string }[]);
+  const rows = mustRead(
+    await supabase.from("app_settings").select("kind, value").in("kind", ["brand_name", "brand_color", "default_mode"]),
+    "หน้าตาแอป",
+  );
+  const { name, color, defaultMode } = brandingFromSettings(rows as { kind: string; value: string }[]);
+  return { name, color, defaultMode };
 }
 
 /**

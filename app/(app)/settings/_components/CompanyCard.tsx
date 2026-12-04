@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { saveEntityInfoAction, saveSalesRevenueAction } from "../actions";
+import { saveEntityInfoAction, saveEntityLogoAction, saveSalesRevenueAction } from "../actions";
+import { LogoField } from "../../_components/LogoField";
+import { logoUrlError } from "@/lib/shared/logo";
 import type { ScreenEntity } from "@/lib/shared/screenEntity";
 import { ScreenEntityBadge } from "@/lib/shared/screenEntityContext";
 import type { SettingsEntity } from "../settings-data";
@@ -60,6 +62,12 @@ export function CompanyCard({
   const [form, setForm] = useState(() => toForm(entities.find((e) => e.entity_id === entityId)));
   const [revAcc, setRevAcc] = useState(revenueAccountName);
   const [cashAcc, setCashAcc] = useState(cashAccountName);
+  // D205 — โลโก้ต่อกิจการ (การ์ดแยก บันทึกแยก — บันทึกแล้วเก็บกวาดไฟล์เก่า)
+  const logo = useSaver();
+  const savedLogo = entities.find((e) => e.entity_id === entityId)?.logo_url ?? "";
+  const [logoUrl, setLogoUrl] = useState(savedLogo);
+  const logoDirty = logoUrl.trim() !== savedLogo.trim();
+  const logoErr = logoUrlError(logoUrl);
 
   // D173 งานค้าง ข้อ 2 — การ์ดนี้บันทึกแยก 2 ปุ่ม ⇒ ตัวเตือนแยก 2 ตัว
   //   ค่าอ้างอิงมาจาก props ซึ่งอัปเดตเองหลัง router.refresh() ⇒ บันทึกแล้วเตือนหายเอง
@@ -69,6 +77,7 @@ export function CompanyCard({
     formDiffers({ revAcc, cashAcc }, { revAcc: revenueAccountName, cashAcc: cashAccountName }),
     "บัญชีที่รับรายได้ขาย",
   );
+  useUnsaved(logoDirty, "โลโก้ของกิจการ");
 
   const preview = useMemo(
     () =>
@@ -94,6 +103,13 @@ export function CompanyCard({
 
   function save() {
     run(() => saveEntityInfoAction({ entityId, ...form }), "บันทึกข้อมูลกิจการแล้ว", () => router.refresh());
+  }
+  function saveLogo() {
+    logo.run(
+      () => saveEntityLogoAction({ entityId, logoUrl }),
+      logoUrl.trim() ? "บันทึกโลโก้แล้ว" : "เอาโลโก้ออกแล้ว — แถบเมนูใช้ตัวอักษรแรกของชื่อแทน",
+      () => router.refresh(),
+    );
   }
   function saveRev() {
     rev.run(
@@ -217,6 +233,36 @@ export function CompanyCard({
             บันทึกข้อมูลกิจการ
           </SaveButton>
           <MissingHint checks={[{ label: "กิจการที่กำลังแก้", ok: !!entityId }, { label: "ชื่อกิจการ (ไทย)", ok: !!form.name.trim() }]} />
+        </div>
+      </SettingsCard>
+
+      {/*
+        D205 — โลโก้ต่อกิจการ (เดิมอยู่แท็บ "แบรนด์" เป็นค่าเดียวทั้งระบบ)
+        ใช้ที่: แถบเมนูตอนเลือกกิจการนี้ · หน้า login (โลโก้ของกิจการหลัก) · บิลบาร์ที่ไม่ได้ใส่โลโก้ของบาร์เอง
+        ★ การ์ดนี้ไม่ซ่อนตามโมดูล — แถบเมนูมีทุกลูกค้า
+      */}
+      <SettingsCard
+        title={multiEntity ? `โลโก้ของกิจการ — ${current.entityId}` : "โลโก้ของกิจการ"}
+        help={<>
+          ขึ้นที่แถบเมนูเมื่อเลือกกิจการนี้ · หน้าเข้าสู่ระบบใช้โลโก้ของกิจการหลัก ·
+          บิลบาร์ที่ไม่ได้ใส่โลโก้ของบาร์เองจะใช้โลโก้นี้ · ไม่ใส่ = ใช้ตัวอักษรแรกของชื่อ
+        </>}
+      >
+        <LogoField
+          label="โลโก้"
+          value={logoUrl}
+          onChange={setLogoUrl}
+          purpose="entity"
+          entityId={entityId}
+          emptyText="ไม่มีโลโก้ (ใช้ตัวอักษรแรก)"
+        />
+        <div className="mt-4">
+          <SaveButton pending={logo.pending} onClick={saveLogo} disabled={!logoDirty || !!logoErr}>
+            บันทึกโลโก้
+          </SaveButton>
+          {logoDirty && !logoErr && (
+            <p className="mt-2 text-xs text-warn">ยังไม่ได้บันทึก — กด บันทึกโลโก้ ก่อน โลโก้จึงจะเปลี่ยน</p>
+          )}
         </div>
       </SettingsCard>
 

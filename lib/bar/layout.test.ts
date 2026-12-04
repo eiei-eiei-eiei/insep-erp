@@ -427,16 +427,18 @@ describe("🚩 ผังมีผลกับกระดาษจริง (เ
  *    บาร์มักขายในนาม **อีกกิจการหนึ่ง** (เช่น EID02) ซึ่งเป็นคนละแบรนด์กับโรงกลั่น
  *    ใช้ร่วมกัน = บิลบาร์ขึ้นโลโก้โรงเหล้าให้ลูกค้าเห็น ผิดว่าใครเป็นผู้ขายบนกระดาษใบนั้น
  *    ★ เก็บใน JSON ของผัง จึงไม่ต้องเพิ่ม kind และไม่ต้องมี migration
+ * 🔁 D205 — โลโก้แบรนด์กลายเป็น **ต่อกิจการ** (entities.logo_url) ⇒ ผังบาร์ไม่ใส่โลโก้ = ใช้โลโก้ของ
+ *    กิจการผู้ขายบิลนี้ (ไม่ใช่ของโรงกลั่นอีกต่อไป) · ผังบาร์ใส่เอง = ของบาร์ชนะเสมอ
  */
 describe("🚩 โลโก้เป็นของบาร์เอง", () => {
   const lines = [{ menuId: "x", menuName: "Negroni", qty: 1, price: 260 }];
-  const doc = (layout: Partial<ReceiptLayout>) =>
+  const doc = (layout: Partial<ReceiptLayout>, sellerLogo?: string | null) =>
     buildReceipt({
       status: "ปกติ",
       saleNo: "B1",
       lines,
       totals: barTotals(lines, {}),
-      seller: { name: "บาร์ทดสอบ" },
+      seller: { name: "บาร์ทดสอบ", logoUrl: sellerLogo },
       printedAt: "2026-09-14T00:30:00+07:00",
       dateFormat: "dd_mm_yyyy_be",
       layout,
@@ -459,5 +461,19 @@ describe("🚩 โลโก้เป็นของบาร์เอง", () =>
   it("ลิงก์ถูก escape — ห้ามให้ค่าที่ผู้ใช้พิมพ์หลุดเป็น HTML", () => {
     const html = receiptHtml(doc({ off: [], logoUrl: '"><script>x</script>' }));
     expect(html).not.toContain("<script>");
+  });
+
+  it("D205 ผังไม่ใส่โลโก้ → ใช้โลโก้ของกิจการผู้ขาย", () => {
+    const r = doc({ off: [] }, "https://x/entity.png");
+    expect(r.logoUrl).toBe("https://x/entity.png");
+    expect(receiptHtml(r)).toContain("https://x/entity.png");
+  });
+
+  it("D205 ผังใส่โลโก้ของบาร์เอง → ของบาร์ชนะ (เช่นแบบขาวดำ)", () => {
+    expect(doc({ off: [], logoUrl: "https://x/bar.png" }, "https://x/entity.png").logoUrl).toBe("https://x/bar.png");
+  });
+
+  it("D205 กิจการมีโลโก้แต่ปิดบล็อกโลโก้ไว้ (ค่าปริยาย) → ไม่ขึ้นบนกระดาษ", () => {
+    expect(receiptHtml(doc({}, "https://x/entity.png"))).not.toContain("<img");
   });
 });

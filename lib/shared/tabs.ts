@@ -122,7 +122,8 @@ export const WORKSPACE_TABS: Record<string, SubTab[]> = {
 export const SETTINGS_TABS: { slug: string; label: string; href: string }[] = [
   { slug: "company", label: "กิจการ", href: "/settings/company" },
   { slug: "numbering", label: "เลขเอกสาร", href: "/settings/numbering" },
-  { slug: "branding", label: "แบรนด์", href: "/settings/branding" },
+  // D205 — เดิม "แบรนด์" (/settings/branding → redirect) · หน้าตาแอป + รูปแบบวันที่ · โลโก้ย้ายไป "กิจการ"
+  { slug: "app", label: "แอป", href: "/settings/app" },
   { slug: "notify", label: "แจ้งเตือน", href: "/settings/notify" },
   { slug: "users", label: "ผู้ใช้", href: "/settings/users" },
   // D194 — ทาง Y เฟส 7: คัดลอกของตั้งต้น (บาร์ทั้งชุด · กติกาเงินเดือน) จากอีกกิจการเข้ากิจการบนแถบบน
