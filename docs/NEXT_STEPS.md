@@ -4,7 +4,7 @@
 
 ## 0.-38 ⏳ บิลไม่มี VAT: in_vat ไม่คูณ 1.07 · connector ไม่บังคับ price_mode (D207 · 2026-12-04)
 
-- ✅ ส่วน A โค้ด + เทส (unit 3420 · lint · tsc · build) · ไม่มี migration · ✔️ เทสเบราว์เซอร์ 154.1-154.3 ผ่าน (siamdist EID01 · ยกเลิกบิลทดสอบแล้ว) · ยังไม่ commit/push
+- ✅ ส่วน A โค้ด + เทส (unit 3420 · lint · tsc · build) · ไม่มี migration · ✔️ เทสเบราว์เซอร์ 154.1-154.3 ผ่าน (siamdist EID01 · ยกเลิกบิลทดสอบแล้ว) · ✔️ push แล้ว (e05f295)
 - ⏳ push + deploy → Disconnect/Connect connector ใหม่ทั้ง 2 ตัว → ไล่ TESTING ส่วนที่ 154
 - ⏳ **ส่วน B ซ่อมข้อมูลเก่า** (ผู้ใช้สั่งแล้ว รอทำ): สคริปต์ audit อ่านอย่างเดียวทั้ง 2 DB — แถว `transaction_items` ของบิล `vat_amount = 0` (สถานะใดก็ได้) ที่ `in_vat <> ex_vat` · สรุปแยก source/tenant/กิจการ/เดือน + CSV (tx_id · item_id · ค่าเดิม · ค่าใหม่) → **หยุดให้ผู้ใช้ดู** → ผู้ใช้ยืนยันแล้วค่อยแก้: ปริยาย dry-run · `--apply` = สำรองแถวลงตารางสำรอง/ไฟล์ แล้ว UPDATE เดียวใน transaction เดียว แตะแค่ `in_vat` · source `sales` ลิสต์แยกไม่แก้รวม · ห้ามแตะ net/before_vat/vat/ยอดบัญชี
   · ตัวอย่างที่ผู้ใช้เจอ: TR-20261029-0007 (ex 739.65 / in 791.43) · TR-20261029-0008 (ex 1,500 / in 1,605)
