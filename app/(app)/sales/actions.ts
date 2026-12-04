@@ -59,8 +59,8 @@ export async function getPendingWarehouseAction() {
 export async function getWarehouseStockAction() {
   return getWarehouseStock();
 }
-export async function getSyncHistoryAction() {
-  return getSyncHistory();
+export async function getSyncHistoryAction(limit?: number) {
+  return getSyncHistory(limit);
 }
 export async function getSaleMenuAction() {
   return getSaleMenuFull();

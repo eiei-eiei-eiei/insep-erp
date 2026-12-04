@@ -1,7 +1,9 @@
 "use client";
 
+import { LoadMore } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP, splitMore } from "@/lib/shared/loadMore";
 import { Combobox, useConfirm } from "@/lib/shared/ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { correctAbvTo20C } from "@/lib/abv";
 import { closeBatchSummary } from "@/lib/production/calc";
 import {
@@ -109,9 +111,18 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
   const issues = lot ? roundIssues(lot, lotRounds) : [];
   const closed = !!summary?.closed;
 
-  const load = useCallback(async () => {
-    const r = await getRedistillLotsAction();
-    setLots(r.lots as unknown as RedistillLot[]);
+  // D202 — ล็อตโหลดทีละ 50 + ปุ่มโหลดเพิ่ม (ขอ +1 เพื่อรู้ว่ายังมีต่อ) · บันทึกแล้วโหลดซ้ำ = คงจำนวนเดิม
+  const [lotLimit, setLotLimit] = useState<number>(LIST_STEP.redistillLots);
+  const lotLimitRef = useRef<number>(LIST_STEP.redistillLots);
+  const [lotsMore, setLotsMore] = useState(false);
+  const load = useCallback(async (lim?: number) => {
+    const want = lim ?? lotLimitRef.current;
+    const r = await getRedistillLotsAction(want + 1);
+    const cut = splitMore(r.lots as unknown as RedistillLot[], want);
+    lotLimitRef.current = want;
+    setLotLimit(want);
+    setLotsMore(cut.hasMore);
+    setLots(cut.rows);
     setRounds(r.rounds as unknown as RedistillRound[]);
     const refs = (r.rounds as unknown as RedistillRound[]).map((x) => materialDocRef(x.lot_no, x.round_no));
     if (refs.length) {
@@ -124,7 +135,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
     } else setMats({});
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => { getNextLotNumberAction(entityId, drawDate).then(setNewLot).catch(() => setNewLot("")); }, [drawDate, entityId]);
   useEffect(() => {
     if (!productName) { setRemaining(null); return; }
@@ -286,7 +297,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
   async function reopenLot() {
     if (!lot) return;
     if (!(await ask({ title: `ถอนการปิดล็อต ${lot.lot_no}?`, detail: `แถว "ปรุงเสร็จ" จะถูกลบออกจากฟอร์ม ภส.`, confirmText: "ถอนการปิดล็อต", danger: true }))) return;
-    run(() => reopenRedistillLotAction({ entityId, lot, rounds: lotRounds }), "ถอนการปิดล็อตแล้ว", load);
+    run(() => reopenRedistillLotAction({ entityId, lot, rounds: lotRounds }), "ถอนการปิดล็อตแล้ว", () => { void load(); });
   }
 
   async function delLot() {
@@ -384,6 +395,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
                 })}
               </tbody>
             </table>
+            <LoadMore shown={lots.length} hasMore={lotsMore} step={LIST_STEP.redistillLots} onMore={() => void load(lotLimit + LIST_STEP.redistillLots)} unit="ล็อต" />
           </div>
         )}
       </Card>

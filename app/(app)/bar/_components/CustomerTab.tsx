@@ -14,11 +14,17 @@ import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { SkeletonText } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { LoadMore } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP } from "@/lib/shared/loadMore";
 
 type CardData = {
   favMenuIds: string[];
   sales: { sale_no: string; business_date: string | null; grand_total: number }[];
   lines: { sale_no: string; menu_id: string | null; menu_name: string; qty: number; voided_at: string | null }[];
+  /** D202 — นับจากทุกบิล (ไม่ใช่แค่บิลที่โหลดมา) */
+  visits: number;
+  spend: number;
+  hasMore: boolean;
 };
 
 /**
@@ -61,6 +67,23 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
     }
   }
 
+  // D202 — การ์ดลูกค้าโหลดบิลทีละ 50 + ปุ่มโหลดเพิ่ม · โหลดซ้ำหลังปักหมุด = คงจำนวนเดิม (เดิมเรียก openCard ซ้ำ = การ์ดปิดเอง)
+  const [cardLimit, setCardLimit] = useState<number>(LIST_STEP.barCustomerSales);
+  const [cardBusy, setCardBusy] = useState(false);
+  async function loadCard(id: string, lim: number) {
+    setCardBusy(true);
+    try {
+      const r = await customerCardAction(entityId, id, lim);
+      if (!r.ok) {
+        setMsg({ ok: false, text: r.error ?? "โหลดการ์ดลูกค้าไม่สำเร็จ" });
+        return;
+      }
+      setCardLimit(lim);
+      setCard(r.data as CardData);
+    } finally {
+      setCardBusy(false);
+    }
+  }
   async function openCard(id: string) {
     if (openId === id) {
       setOpenId(null);
@@ -68,12 +91,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
     }
     setOpenId(id);
     setCard(null);
-    const r = await customerCardAction(entityId, id);
-    if (!r.ok) {
-      setMsg({ ok: false, text: r.error ?? "โหลดการ์ดลูกค้าไม่สำเร็จ" });
-      return;
-    }
-    setCard(r.data as CardData);
+    await loadCard(id, LIST_STEP.barCustomerSales);
   }
 
   const shown = data.customers.filter((c) => {
@@ -169,7 +187,8 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
               </div>
 
               {openId === c.customerId && (
-                <CustomerCard boot={data} customer={c} card={card} busy={busy} onRun={run} onReload={() => openCard(c.customerId)} />
+                <CustomerCard boot={data} customer={c} card={card} busy={busy} onRun={run} onReload={() => loadCard(c.customerId, cardLimit)}
+                  onMore={() => loadCard(c.customerId, cardLimit + LIST_STEP.barCustomerSales)} moreBusy={cardBusy} />
               )}
             </div>
           ))}
@@ -203,7 +222,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
 
 /** การ์ดลูกค้า — 🎯 โจทย์ตั้งต้น: "เผื่อลูกค้ามาสั่งซ้ำจะได้เปิดดูสูตรได้ ให้จำเองคงไม่หมด" */
 function CustomerCard({
-  boot, customer, card, busy, onRun, onReload,
+  boot, customer, card, busy, onRun, onReload, onMore, moreBusy,
 }: {
   boot: BarBoot;
   customer: BarCustomerRow;
@@ -211,6 +230,8 @@ function CustomerCard({
   busy: boolean;
   onRun: (fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) => Promise<boolean>;
   onReload: () => void;
+  onMore: () => void;
+  moreBusy: boolean;
 }) {
   // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
   const { entityId } = useScreenEntity();
@@ -230,13 +251,14 @@ function CustomerCard({
   }
   const ordered = [...byMenu.entries()].sort((a, b) => b[1].qty - a[1].qty);
   const favs = new Set(card.favMenuIds);
-  const spend = card.sales.reduce((s, x) => s + Number(x.grand_total), 0);
+  // D202 — ยอดสะสมจากทุกบิล (server) ไม่ใช่รวมเฉพาะบิลที่โหลดมา
+  const spend = card.spend;
 
   return (
     <div className="mt-3 space-y-3 rounded-lg bg-raised p-3">
       <div className="flex flex-wrap gap-4 text-sm">
         <span className="text-muted">
-          มา <b className="text-ink">{card.sales.length}</b> ครั้ง
+          มา <b className="text-ink">{card.visits}</b> ครั้ง
         </span>
         <span className="text-muted">
           ยอดสะสม <b className="text-ink">{fmt(spend)}</b>
@@ -250,7 +272,9 @@ function CustomerCard({
       </div>
 
       <div>
-        <div className="mb-1 text-sm font-medium text-ink">เคยสั่ง</div>
+        <div className="mb-1 text-sm font-medium text-ink">
+          เคยสั่ง{card.hasMore && <span className="font-normal text-faint"> (จาก {card.sales.length} บิลล่าสุด)</span>}
+        </div>
         {ordered.length === 0 && <Empty>— ยังไม่เคยสั่งอะไร —</Empty>}
         {ordered.map(([key, v]) => {
           const menuId = key.startsWith("name:") ? null : key;
@@ -290,6 +314,7 @@ function CustomerCard({
             </div>
           );
         })}
+        <LoadMore shown={card.sales.length} total={card.visits} hasMore={card.hasMore} step={LIST_STEP.barCustomerSales} onMore={onMore} pending={moreBusy} unit="บิล" />
       </div>
     </div>
   );

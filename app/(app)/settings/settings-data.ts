@@ -1,8 +1,9 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { brandingFromSettings, type Branding } from "@/lib/shared/branding";
-import type { EditLogRow } from "@/lib/shared/editLog";
-import { mustRead } from "@/lib/shared/dbError";
+import { EDIT_HISTORY_STEP, type EditLogRow } from "@/lib/shared/editLog";
+import { mapDbError, mustRead } from "@/lib/shared/dbError";
+import { fetchUpTo } from "@/lib/shared/paginate";
 import { getTenantPlan } from "@/lib/shared/tenant-plan";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { readSettings, settingValue } from "@/lib/shared/entitySettings";
@@ -230,26 +231,33 @@ export async function getEditHistory(f: EditHistoryFilter = {}): Promise<{
   limit: number;
 }> {
   const supabase = await createClient();
-  const limit = f.limit ?? 200;
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ EDIT_HISTORY_STEP (limit มากับ URL ?limit=) · เกิน 1,000 fetchUpTo วนอ่านเป็นก้อน
+  const limit = Math.max(EDIT_HISTORY_STEP, Math.floor(Number(f.limit) || EDIT_HISTORY_STEP));
+  const since = f.days && f.days > 0 ? new Date(Date.now() - f.days * 86400_000).toISOString() : null;
+  const COLS = "id, table_name, row_pk, action, before, after, user_id, created_at";
+  const base = (head: boolean) => supabase.from("edit_log").select(COLS, head ? { count: "exact", head: true } : undefined);
+  // ตัวกรองชุดเดียว ใช้ทั้งนับและดึงรายการ
+  const where = (x: ReturnType<typeof base>) => {
+    let q = x;
+    if (f.table) q = q.eq("table_name", f.table);
+    if (f.action) q = q.eq("action", f.action);
+    if (f.q?.trim()) q = q.ilike("row_pk", `%${f.q.trim()}%`);
+    if (since) q = q.gte("created_at", since);
+    return q;
+  };
 
-  let q = supabase
-    .from("edit_log")
-    .select("id, table_name, row_pk, action, before, after, user_id, created_at", { count: "exact" })
-    .order("id", { ascending: false })
-    .limit(limit);
-
-  if (f.table) q = q.eq("table_name", f.table);
-  if (f.action) q = q.eq("action", f.action);
-  if (f.q?.trim()) q = q.ilike("row_pk", `%${f.q.trim()}%`);
-  if (f.days && f.days > 0) {
-    const since = new Date(Date.now() - f.days * 86400_000).toISOString();
-    q = q.gte("created_at", since);
-  }
-
-  const [{ data, count }, profiles] = await Promise.all([
-    q,
+  const [cnt, list, profiles] = await Promise.all([
+    where(base(true)),
+    fetchUpTo<Record<string, unknown>>(async (from, to) => {
+      const { data, error } = await where(base(false)).order("id", { ascending: false }).range(from, to);
+      return { data: (data ?? []) as Record<string, unknown>[], error };
+    }, limit),
     supabase.from("profiles").select("id, display_name, username"),
   ]);
+  // 🚨 D89 — เดิมทิ้ง error ⇒ อ่านไม่ได้แล้วขึ้น "ไม่พบการแก้ไข" (อ่านว่าไม่มีใครแก้อะไร) · ★ แก้ไปด้วยใน D202
+  if (cnt.error) throw new Error(`โหลดประวัติการแก้ไขไม่สำเร็จ — ${mapDbError(cnt.error)}`);
+  const data = list.rows;
+  const count = cnt.count;
 
   // ใครแก้ — user_id เป็น uuid ที่ผู้ใช้อ่านไม่รู้เรื่อง ต้องแปลงเป็นชื่อคน
   const nameOf = new Map(

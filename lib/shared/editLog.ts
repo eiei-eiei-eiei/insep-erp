@@ -269,3 +269,6 @@ export function rawBefore(
   if (typeof v === "object") return JSON.stringify(v);
   return String(v);
 }
+
+/** D202 — ประวัติการแก้ไข (ตั้งค่า) โหลดทีละเท่านี้ · ใช้ทั้ง server (settings-data) และปุ่มโหลดเพิ่ม */
+export const EDIT_HISTORY_STEP = 200;

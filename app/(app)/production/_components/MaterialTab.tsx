@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP } from "@/lib/shared/loadMore";
 import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useEffect, useState } from "react";
 import { saveMaterialAction, getRecentMaterialsAction, deleteMaterialLogAction, updateMaterialLogAction } from "../actions";
@@ -24,12 +26,16 @@ export function MaterialTab({ materials }: { materials: Material[] }) {
   const [amount, setAmount] = useState("");
   const [docRef, setDocRef] = useState("");
   const [note, setNote] = useState("");
-  const [recent, setRecent] = useState<RecentMaterial[]>([]);
+  // D202 — รายการล่าสุดกดโหลดเพิ่มได้ (เดิมเห็นแค่ 30 รายการ แก้/ลบของเก่ากว่านั้นจากแอปไม่ได้)
+  const recentList = useRecentList((n) => getRecentMaterialsAction(n) as Promise<RecentMaterial[]>, LIST_STEP.prodRecent);
+  const recent = recentList.rows;
   const [editId, setEditId] = useState<number | null>(null);
   const [edit, setEdit] = useState<EditFields>({ date: "", transType: "รับ", materialId: "", amount: "", docRef: "", note: "" });
   const matName = (id: string) => materials.find((m) => m.material_id === id)?.name ?? id;
 
-  function loadRecent() { getRecentMaterialsAction().then((r) => setRecent(r as RecentMaterial[])); }
+  function loadRecent() { void recentList.load(); }
+  // โหลดครั้งแรกครั้งเดียว (loadRecent อ่านจำนวนที่โหลดไว้ล่าสุดเอง · D202)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadRecent(); }, []);
 
   function submit() {
@@ -156,6 +162,7 @@ export function MaterialTab({ materials }: { materials: Material[] }) {
               ))}
             </tbody>
           </table>
+          <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
         </div>
       )}
     </Card>

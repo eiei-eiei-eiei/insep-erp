@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP } from "@/lib/shared/loadMore";
 import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { useEffect, useState } from "react";
@@ -36,12 +38,16 @@ export function FermentTab({
   const [volPerTank, setVolPerTank] = useState(""); // ปริมาณต่อถัง (ล.) — เติมจากความจุภาชนะ แก้ได้
   const [containerQty, setContainerQty] = useState("");
   const [rows, setRows] = useState<MatRow[]>([{ material_id: "", amount: "" }]);
-  const [recent, setRecent] = useState<RecentFerment[]>([]);
+  // D202 — รายการล่าสุดกดโหลดเพิ่มได้ (เดิมเห็นแค่ 30 รายการ แก้/ลบของเก่ากว่านั้นจากแอปไม่ได้)
+  const recentList = useRecentList((n) => getRecentFermentsAction(n) as Promise<RecentFerment[]>, LIST_STEP.prodRecent);
+  const recent = recentList.rows;
 
   // ชื่อสุราไม่ซ้ำ
   const productNames = Array.from(new Set(products.map((p) => p.name)));
 
-  function loadRecent() { getRecentFermentsAction().then(setRecent); }
+  function loadRecent() { void recentList.load(); }
+  // โหลดครั้งแรกครั้งเดียว (loadRecent อ่านจำนวนที่โหลดไว้ล่าสุดเอง · D202)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadRecent(); }, []);
 
   // ★ วัตถุดิบหลัก (แถวแรก) = ปริมาณต่อถัง × จำนวนถัง (เหมือนแอปเดิม calculateMainMaterial) — แก้ทับเองได้
@@ -239,6 +245,7 @@ export function FermentTab({
               ))}
             </tbody>
           </table>
+          <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
           <p className="mt-1 text-xs text-faint">ลบ batch = คืนวัตถุดิบที่เบิก + ลบค่าติดตามหมัก · batch ที่กลั่นแล้วหรือรินสุราแช่แล้วลบไม่ได้ (กันข้อมูล ภส. หาย)</p>
         </div>
       )}

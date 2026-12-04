@@ -64,7 +64,7 @@ export function singleItemSummary(rows: PriceHistoryRow[], priceCheckType = "เ
 /** ประโยคบอกว่ายอดไม่ครบเพราะชนเพดาน · ว่าง = ครบ */
 export function priceHistoryCapNote(loaded: number, total: number | null): string {
   if (total == null || total <= loaded) return "";
-  return `โหลดมา ${loaded.toLocaleString("en-US")} จาก ${total.toLocaleString("en-US")} รายการ (ล่าสุดก่อน) — ยอดรวมยังไม่ครบ ให้แคบด้วยช่วงเวลา/งาน/คู่ค้า`;
+  return `โหลดมา ${loaded.toLocaleString("en-US")} จาก ${total.toLocaleString("en-US")} รายการ (ล่าสุดก่อน) — ยอดรวมยังไม่ครบ กดปุ่ม "โหลดเพิ่ม" ท้ายตาราง หรือแคบด้วยช่วงเวลา/งาน/คู่ค้า`;
 }
 
 // ── D181 — ราคาต่อหน่วยสุทธิ (หลังส่วนลดทุกชั้น) ─────────────────────────────

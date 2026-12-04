@@ -9,6 +9,8 @@ import { itemMovesAction, itemReceivesAction } from "../actions";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { SkeletonTable } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { LoadMore, useLoadMore } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP } from "@/lib/shared/loadMore";
 
 type MoveRow = {
   id: number;
@@ -24,10 +26,11 @@ type HistoryView = "price" | "moves";
 const VIEW_LABEL: Record<HistoryView, string> = { price: "ราคารับของ", moves: "ความเคลื่อนไหวสต็อก" };
 
 /** ดึงผลจาก action แบบ `{ ok, data }` ให้เข้า `useRead` — ล้ม = throw ให้ `<LoadError>` ขึ้น (D89) */
-async function readOrThrow<T>(p: Promise<{ ok: boolean; error?: string; data?: unknown }>): Promise<T[]> {
+async function readOrThrow<T>(p: Promise<{ ok: boolean; error?: string; data?: unknown }>): Promise<{ rows: T[]; hasMore: boolean }> {
   const r = await p;
   if (!r.ok) throw new Error(r.error ?? "โหลดไม่สำเร็จ");
-  return (r.data as T[]) ?? [];
+  const d = r.data as { rows?: T[]; hasMore?: boolean } | undefined;
+  return { rows: d?.rows ?? [], hasMore: Boolean(d?.hasMore) };
 }
 
 /**
@@ -49,17 +52,21 @@ export function ItemHistoryModal({
   const df = useDateFmt();
   const [view, setView] = useState<HistoryView>(canSeeCost ? "price" : "moves");
   const itemId = item?.itemId ?? "";
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 100 (เปลี่ยนวัตถุดิบ = กลับไปเริ่ม)
+  const STEP = LIST_STEP.barItemHistory;
+  const pageR = useLoadMore(STEP, itemId);
+  const pageM = useLoadMore(STEP, itemId);
   const receives = useRead(
-    () => readOrThrow<ReceiveRecord>(itemReceivesAction(entityId, itemId)),
-    [itemId],
+    () => readOrThrow<ReceiveRecord>(itemReceivesAction(entityId, itemId, pageR.limit)),
+    [itemId, pageR.limit],
     { skip: !canSeeCost || !itemId },
   );
-  const moves = useRead(() => readOrThrow<MoveRow>(itemMovesAction(entityId, itemId)), [itemId], { skip: !itemId });
+  const moves = useRead(() => readOrThrow<MoveRow>(itemMovesAction(entityId, itemId, pageM.limit)), [itemId, pageM.limit], { skip: !itemId });
 
   const unit = item?.unit ?? "";
   const unitWord = unit || "หน่วย";
-  const priced = receiveHistory(receives.data ?? []);
-  const moveRows = moves.data ?? [];
+  const priced = receiveHistory(receives.data?.rows ?? []);
+  const moveRows = moves.data?.rows ?? [];
 
   return (
     <Modal
@@ -159,7 +166,7 @@ export function ItemHistoryModal({
                     </tbody>
                   </table>
                 </div>
-                {priced.length >= 100 && <p className="mt-2 text-xs text-faint">แสดง 100 ครั้งล่าสุด</p>}
+                <LoadMore shown={priced.length} hasMore={Boolean(receives.data?.hasMore)} step={STEP} onMore={pageR.more} pending={receives.refreshing} unit="ครั้ง" />
               </>
             )}
           </>
@@ -197,6 +204,7 @@ export function ItemHistoryModal({
                     ))}
                   </tbody>
                 </table>
+                <LoadMore shown={moveRows.length} hasMore={Boolean(moves.data?.hasMore)} step={STEP} onMore={pageM.more} pending={moves.refreshing} />
               </div>
             )}
           </>

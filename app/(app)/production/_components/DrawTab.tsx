@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP } from "@/lib/shared/loadMore";
 import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useEffect, useState } from "react";
 import { diluteCalc, isFermented } from "@/lib/production/calc";
@@ -58,7 +60,9 @@ export function DrawTab({
   const [finalAbv, setFinalAbv] = useState("");
   const [note, setNote] = useState("");
   const [remaining, setRemaining] = useState<number | null>(null);
-  const [recent, setRecent] = useState<RecentDraw[]>([]);
+  // D202 — รายการล่าสุดกดโหลดเพิ่มได้ (เดิมเห็นแค่ 30 รายการ แก้/ลบของเก่ากว่านั้นจากแอปไม่ได้)
+  const recentList = useRecentList((n) => getRecentDrawsAction(n) as Promise<RecentDraw[]>, LIST_STEP.prodRecent);
+  const recent = recentList.rows;
   const [editId, setEditId] = useState<number | null>(null);
   const [edit, setEdit] = useState<EditFields>({
     date: "", productName: "", batch: "", vol: "", abv: "",
@@ -71,11 +75,13 @@ export function DrawTab({
   const batchOptions = pending.filter((b) => !productName || b.productName === productName);
   const picked = pending.find((b) => b.batch === batch);
 
-  function loadRecent() { getRecentDrawsAction().then((r) => setRecent(r as RecentDraw[])); }
+  function loadRecent() { void recentList.load(); }
   function refreshRemaining() {
     if (!productName) { setRemaining(null); return; }
     getRemainingFermentedVolAction(productName).then(setRemaining);
   }
+  // โหลดครั้งแรกครั้งเดียว (loadRecent อ่านจำนวนที่โหลดไว้ล่าสุดเอง · D202)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadRecent(); }, []);
   useEffect(() => {
     if (!productName) { setRemaining(null); return; }
@@ -330,6 +336,7 @@ export function DrawTab({
                 ))}
               </tbody>
             </table>
+            <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
             <p className="mt-1 text-xs text-faint">
               แสดง 30 รายการล่าสุด · ช่อง &quot;หลังปรุง&quot; ว่าง = ไม่ได้ปรุง (ฟอร์มจะใช้ยอดตอนริน)
               · แก้/ลบแล้วยอดคงเหลือทั้งน้ำหมักและน้ำสุราแช่ปรับให้อัตโนมัติ

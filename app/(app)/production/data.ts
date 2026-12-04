@@ -1,6 +1,24 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { mustRead } from "@/lib/shared/dbError";
+import { fetchUpTo } from "@/lib/shared/paginate";
+import { LIST_STEP } from "@/lib/shared/loadMore";
+
+/**
+ * D202 — อ่าน n แถวแรกตามลำดับของ query (ปุ่ม "โหลดเพิ่ม" ของรายการล่าสุดใต้ฟอร์ม)
+ * · จอขอ n = จำนวนที่จะโชว์ + 1 เพื่อรู้ว่ายังมีต่อ · เกิน 1,000 วนอ่านเป็นก้อน
+ * · 🚨 อ่านพลาด = throw (D89) — เดิมทิ้ง error แล้วโชว์ลิสต์ว่างที่อ่านว่า "ยังไม่มีรายการ"
+ */
+async function topRows<T>(
+  build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
+  n: number,
+): Promise<T[]> {
+  const { rows } = await fetchUpTo<T>(async (from, to) => {
+    const r = await build(from, to);
+    return { data: r.data ?? [], error: r.error };
+  }, Math.max(1, Math.floor(n)));
+  return rows;
+}
 import {
   pendingBatches,
   remainingDistillVol,
@@ -140,15 +158,14 @@ export async function getRemainingFermentedVol(productName: string) {
 }
 
 /** D78: รายการรินน้ำสุราแช่ล่าสุด (แก้/ลบได้จากแอป — FLOW_REDESIGN sec 10) */
-export async function getRecentDraws() {
+export async function getRecentDraws(limit: number = LIST_STEP.prodRecent + 1) {
   const supabase = await createClient();
-  const { data } = await supabase
+  return topRows((from, to) => supabase
     .from("log_ferment_draw")
     .select("id, draw_date, product_name, batch, vol, abv, adjust_date, water, final_vol, final_abv, note")
     .order("draw_date", { ascending: false })
     .order("id", { ascending: false })
-    .limit(30);
-  return data ?? [];
+    .range(from, to), limit);
 }
 
 /** สต็อกขวดคงเหลือ (stock_product join ชื่อสินค้า) */
@@ -175,35 +192,48 @@ export async function getFermentMonitor(batch: string) {
 }
 
 /** รายการล่าสุด (สำหรับแก้/ลบในแท็บ) — log_material / log_dilute / log_product */
-export async function getRecentMaterials() {
+export async function getRecentMaterials(limit: number = LIST_STEP.prodRecent + 1) {
   const supabase = await createClient();
-  const { data } = await supabase
+  return topRows((from, to) => supabase
     .from("log_material")
     .select("id, doc_date, trans_type, material_id, amount, doc_ref, note")
     .order("doc_date", { ascending: false })
     .order("id", { ascending: false })
-    .limit(30);
-  return data ?? [];
+    .range(from, to), limit);
 }
-export async function getRecentDilutes() {
+export async function getRecentDilutes(limit: number = LIST_STEP.prodRecent + 1) {
   const supabase = await createClient();
-  const { data } = await supabase
+  return topRows((from, to) => supabase
     .from("log_dilute")
     // D94 — redistill_lot/leg: แถวที่มาจากล็อตกลั่นซ้ำต้องอ่านอย่างเดียว แก้ที่ล็อตทางเดียว
     .select("id, dilute_date, product_name, bottle_size, start_vol, start_abv, water, final_vol, final_abv, note, redistill_lot, redistill_leg")
     .order("dilute_date", { ascending: false })
     .order("id", { ascending: false })
-    .limit(30);
-  return data ?? [];
+    .range(from, to), limit);
 }
-export async function getRecentFerments() {
+export async function getRecentFerments(limit: number = LIST_STEP.prodRecent + 1) {
   const supabase = await createClient();
-  const { data } = await supabase
-    .from("log_ferment")
-    .select("batch, ferment_date, product_name, container_qty, material_amounts")
-    .order("ferment_date", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(80);
+  // D202 — limit = จำนวน batch (ไม่ใช่แถว) · อ่านทีละก้อนจนได้ batch ครบ limit (+ แถวที่เหลือของ batch สุดท้าย)
+  const want = Math.max(1, Math.floor(limit));
+  const data: Record<string, unknown>[] = [];
+  const seen = new Set<string>();
+  for (let from = 0; ; from += 500) {
+    const res = await supabase
+      .from("log_ferment")
+      .select("batch, ferment_date, product_name, container_qty, material_amounts")
+      .order("ferment_date", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + 499);
+    const rows = mustRead(res, "รายการหมัก") as Record<string, unknown>[];
+    let passed = false; // หน้านี้เจอ batch ใหม่ที่เกินโควตาแล้ว = เลย batch ที่ต้องการมาแล้ว
+    for (const r of rows) {
+      const b = r.batch as string;
+      if (!seen.has(b) && seen.size >= want) { passed = true; continue; } // batch ใหม่เกินที่ต้องการ = ไม่เอา
+      seen.add(b);
+      data.push(r);
+    }
+    if (rows.length < 500 || passed) break;
+  }
   // รวมตาม batch (1 batch มีได้หลายถ้ง/หลายแถว)
   const byBatch = new Map<string, { batch: string; fermentDate: string; productName: string; tanks: number; volPerTank: number | null }>();
   for (const r of data ?? []) {
@@ -220,18 +250,17 @@ export async function getRecentFerments() {
       e.tanks += qty;
     }
   }
-  return [...byBatch.values()].slice(0, 30);
+  return [...byBatch.values()].slice(0, want);
 }
 
-export async function getRecentProducts() {
+export async function getRecentProducts(limit: number = LIST_STEP.prodRecent + 1) {
   const supabase = await createClient();
-  const { data } = await supabase
+  return topRows((from, to) => supabase
     .from("log_product")
     .select("id, doc_date, trans_type, product_id, amount, note")
     .order("doc_date", { ascending: false })
     .order("id", { ascending: false })
-    .limit(30);
-  return data ?? [];
+    .range(from, to), limit);
 }
 
 /**
@@ -257,14 +286,18 @@ export type BatchCard = {
   stage: "ลงหมัก" | "ติดตามหมัก" | "กำลังกลั่น" | "ปิด batch แล้ว" | "รินน้ำสุราแล้ว";
 };
 
-export async function getBatchBoard(): Promise<BatchCard[]> {
+export async function getBatchBoard(limitRows: number = LIST_STEP.batchBoardRows): Promise<{ cards: BatchCard[]; hasMore: boolean }> {
   const supabase = await createClient();
-  const { data: fermRows } = await supabase
-    .from("log_ferment")
-    .select("batch, ferment_date, product_name, container_qty, material_amounts")
-    .order("ferment_date", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(400);
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 400 แถวหมัก (batch เก่ากว่านั้นเดิมหายจากกระดานเงียบ ๆ)
+  const { rows: fermRows, hasMore } = await fetchUpTo<Record<string, unknown>>(async (from, to) => {
+    const { data, error } = await supabase
+      .from("log_ferment")
+      .select("batch, ferment_date, product_name, container_qty, material_amounts")
+      .order("ferment_date", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, to);
+    return { data: (data ?? []) as Record<string, unknown>[], error };
+  }, Math.max(LIST_STEP.batchBoardRows, Math.floor(limitRows)));
 
   // รวมหลายถัง/หลายแถวเป็น batch เดียว (เรียงใหม่→เก่าตามวันลงหมัก)
   const byBatch = new Map<string, BatchCard>();
@@ -290,7 +323,7 @@ export async function getBatchBoard(): Promise<BatchCard[]> {
     }
   }
   const batches = [...byBatch.keys()];
-  if (batches.length === 0) return [];
+  if (batches.length === 0) return { cards: [], hasMore };
 
   const [monitors, runs, distills, draws, prods] = await Promise.all([
     supabase.from("log_ferment_monitor").select("batch, measure_date, measure_time, ph, brix, temp").in("batch", batches),
@@ -361,7 +394,8 @@ export async function getBatchBoard(): Promise<BatchCard[]> {
       : c.closed ? "ปิด batch แล้ว" : c.pots > 0 ? "กำลังกลั่น" : c.monitorCount > 0 ? "ติดตามหมัก" : "ลงหมัก";
     c.fermVol = Math.round(c.fermVol * 100) / 100;
   }
-  return [...byBatch.values()].sort((a, b) => (a.fermentDate < b.fermentDate ? 1 : a.fermentDate > b.fermentDate ? -1 : b.batch.localeCompare(a.batch)));
+  const cards = [...byBatch.values()].sort((a, b) => (a.fermentDate < b.fermentDate ? 1 : a.fermentDate > b.fermentDate ? -1 : b.batch.localeCompare(a.batch)));
+  return { cards, hasMore };
 }
 
 /** รายชื่อ batch สำหรับหน้าประวัติ: หมัก (มีค่าวัด) / กลั่น (มี run) + startDate/ชื่อสุรา */
@@ -460,17 +494,15 @@ export async function getDistillRun(batch: string, redistill = false) {
  *
  * ★ เอาเฉพาะที่ปิดล่าสุด — คนที่จะถอนคือคนที่เพิ่งกดผิด ไม่ใช่คนขุดของปีที่แล้ว
  */
-export async function getClosedBatches(limit = 20) {
+export async function getClosedBatches(limit: number = LIST_STEP.closedBatches + 1) {
   const supabase = await createClient();
-  const data = mustRead(
-    await supabase
-      .from("log_distill")
-      .select("batch, product_name, distill_date, vol, abv")
-      .order("distill_date", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(limit),
-    "batch ที่ปิดกลั่นแล้ว",
-  );
+  // D202 — ปุ่ม "โหลดเพิ่ม" (จอขอ +1 แถวเพื่อรู้ว่ายังมีต่อ)
+  const data = await topRows((from, to) => supabase
+    .from("log_distill")
+    .select("batch, product_name, distill_date, vol, abv")
+    .order("distill_date", { ascending: false })
+    .order("id", { ascending: false })
+    .range(from, to), limit);
   return data.map((r) => ({
     batch: r.batch as string,
     productName: r.product_name as string,
@@ -485,17 +517,15 @@ export async function getClosedBatches(limit = 20) {
 // ══════════════════════════════════════════════════════════════════════════════
 
 /** ล็อตกลั่นซ้ำล่าสุด + รอบของแต่ละล็อต (หน้าจอเดียวใช้ทั้งคู่ → อ่านทีเดียว) */
-export async function getRedistillLots() {
+export async function getRedistillLots(limit: number = LIST_STEP.redistillLots + 1) {
   const supabase = await createClient();
-  const lots = mustRead(
-    await supabase
-      .from("log_redistill")
-      .select("id, lot_no, product_name, draw_date, draw_vol, draw_abv, dilute_date, water, final_vol, final_abv, note")
-      .order("draw_date", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(50),
-    "ล็อตกลั่นซ้ำ",
-  );
+  // D202 — ปุ่ม "โหลดเพิ่ม" ในแท็บกลั่นซ้ำ (จอขอ +1 แถวเพื่อรู้ว่ายังมีต่อ)
+  const lots = await topRows((from, to) => supabase
+    .from("log_redistill")
+    .select("id, lot_no, product_name, draw_date, draw_vol, draw_abv, dilute_date, water, final_vol, final_abv, note")
+    .order("draw_date", { ascending: false })
+    .order("id", { ascending: false })
+    .range(from, to), limit);
   const lotNos = lots.map((l) => l.lot_no as string);
   let rounds: Record<string, unknown>[] = [];
   if (lotNos.length > 0) {

@@ -49,3 +49,30 @@ export async function fetchAllRows<T>(
   }
   return all;
 }
+
+/**
+ * D202 — ดึง "ไม่เกิน n แถวแรก" ตามลำดับที่ query กำหนด (สำหรับรายการที่มีปุ่ม "โหลดเพิ่ม")
+ * · n เกิน 1,000 ได้ (วนทีละก้อน · PostgREST ตัดต่อคำขอที่ max_rows)
+ * · ขอเกิน 1 แถว (n+1) เพื่อรู้ว่า "ยังมีต่อไหม" โดยไม่ต้องนับทั้งตาราง
+ * 🚨 อ่านพลาด = throw (D89) — ไม่ใช่คืนรายการสั้น ๆ ที่อ่านว่า "หมดแล้ว"
+ */
+export async function fetchUpTo<T>(
+  fetchPage: FetchPage<T>,
+  n: number,
+  opts: { chunk?: number } = {},
+): Promise<{ rows: T[]; hasMore: boolean }> {
+  const chunk = opts.chunk ?? 1000;
+  const want = Math.max(0, Math.floor(n)) + 1;
+  const all: T[] = [];
+  while (all.length < want) {
+    const from = all.length;
+    const to = Math.min(from + chunk, want) - 1;
+    const res = await fetchPage(from, to);
+    if (res.error) throw new Error(res.error.message);
+    const rows = res.data ?? [];
+    all.push(...rows);
+    if (rows.length < to - from + 1) break; // สั้นกว่าที่ขอ = หมดแล้ว
+  }
+  const hasMore = all.length > n;
+  return { rows: hasMore ? all.slice(0, n) : all, hasMore };
+}

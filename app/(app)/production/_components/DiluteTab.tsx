@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP } from "@/lib/shared/loadMore";
 import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { useEffect, useState } from "react";
@@ -34,7 +36,9 @@ export function DiluteTab({ products }: { products: Product[] }) {
   const [c2, setC2] = useState(""); // ดีกรีปลายทาง
   const [v2, setV2] = useState(""); // ปริมาตรปลายทาง
   const [water, setWater] = useState("");
-  const [recent, setRecent] = useState<RecentDilute[]>([]);
+  // D202 — รายการล่าสุดกดโหลดเพิ่มได้ (เดิมเห็นแค่ 30 รายการ แก้/ลบของเก่ากว่านั้นจากแอปไม่ได้)
+  const recentList = useRecentList((n) => getRecentDilutesAction(n) as Promise<RecentDilute[]>, LIST_STEP.prodRecent);
+  const recent = recentList.rows;
   const [editId, setEditId] = useState<number | null>(null);
   const [edit, setEdit] = useState<EditFields>({ date: "", productName: "", bottleSize: "", startVol: "", startAbv: "", water: "", finalVol: "", finalAbv: "", note: "" });
 
@@ -45,8 +49,10 @@ export function DiluteTab({ products }: { products: Product[] }) {
   // ช่องคำนวณ V1/C1/C2/V2/น้ำ ถูกล้างหลังบันทึกสำเร็จ (onOk ใน submit) → กลับเป็น false เอง
   useUnsaved(!!(v1 || c1 || c2 || v2 || water), "ปรุง/ปรับดีกรี");
 
-  function loadRecent() { getRecentDilutesAction().then((r) => setRecent(r as RecentDilute[])); }
+  function loadRecent() { void recentList.load(); }
   function refreshRemaining() { if (productName) getRemainingDistillVolAction(productName).then(setRemaining); }
+  // โหลดครั้งแรกครั้งเดียว (loadRecent อ่านจำนวนที่โหลดไว้ล่าสุดเอง · D202)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadRecent(); }, []);
   async function del(r: RecentDilute) {
     if (!(await ask({ title: `ลบรายการปรุง ${r.product_name} (${d.date(String(r.dilute_date))})?`, confirmText: "ลบ", danger: true }))) return;
@@ -264,6 +270,7 @@ export function DiluteTab({ products }: { products: Product[] }) {
               ))}
             </tbody>
           </table>
+          <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
           {recent.some((r) => r.redistill_lot) && (
             <p className="mt-1 text-xs text-warn">
               แถวที่ติดป้าย <b>ล็อต …</b> ถูกสร้างจากแท็บ <b>กลั่นซ้ำ</b> — แก้หรือลบได้ที่แท็บนั้นทางเดียว

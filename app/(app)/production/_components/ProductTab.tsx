@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP } from "@/lib/shared/loadMore";
 import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useEffect, useState } from "react";
 import { saveProductAction, getRecentProductsAction, deleteProductLogAction, updateProductLogAction } from "../actions";
@@ -23,12 +25,16 @@ export function ProductTab({ products }: { products: Product[] }) {
   const [productId, setProductId] = useState("");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [recent, setRecent] = useState<RecentProduct[]>([]);
+  // D202 — รายการล่าสุดกดโหลดเพิ่มได้ (เดิมเห็นแค่ 30 รายการ แก้/ลบของเก่ากว่านั้นจากแอปไม่ได้)
+  const recentList = useRecentList((n) => getRecentProductsAction(n) as Promise<RecentProduct[]>, LIST_STEP.prodRecent);
+  const recent = recentList.rows;
   const [editId, setEditId] = useState<number | null>(null);
   const [edit, setEdit] = useState<EditFields>({ date: "", transType: "รับ", productId: "", amount: "", note: "" });
   const prodName = (id: string) => products.find((p) => p.product_id === id)?.name ?? id;
 
-  function loadRecent() { getRecentProductsAction().then((r) => setRecent(r as RecentProduct[])); }
+  function loadRecent() { void recentList.load(); }
+  // โหลดครั้งแรกครั้งเดียว (loadRecent อ่านจำนวนที่โหลดไว้ล่าสุดเอง · D202)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadRecent(); }, []);
 
   function submit() {
@@ -155,6 +161,7 @@ export function ProductTab({ products }: { products: Product[] }) {
               ))}
             </tbody>
           </table>
+          <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
         </div>
       )}
     </Card>

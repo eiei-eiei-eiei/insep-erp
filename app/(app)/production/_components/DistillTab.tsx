@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadMore } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP, splitMore } from "@/lib/shared/loadMore";
 import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useCallback, useEffect, useState } from "react";
 import { correctAbvTo20C } from "@/lib/abv";
@@ -420,11 +422,22 @@ function ReopenCard({ onDone }: { onDone: (batch: string) => void }) {
   const { confirmNode, ask } = useConfirm();
   const [rows, setRows] = useState<ClosedBatch[]>([]);
   const [open, setOpen] = useState(false);
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 20 batch (ขอ +1 เพื่อรู้ว่ายังมีต่อ) · ถอนแล้วโหลดซ้ำ = คงจำนวนเดิม
+  const [limit, setLimit] = useState<number>(LIST_STEP.closedBatches);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadErr, setLoadErr] = useState(false);
 
-  const load = useCallback(() => {
-    getClosedBatchesAction()
-      .then((r) => setRows(r as ClosedBatch[]))
-      .catch(() => setRows([]));
+  const load = useCallback((lim: number = LIST_STEP.closedBatches) => {
+    getClosedBatchesAction(lim + 1)
+      .then((r) => {
+        const s = splitMore(r as ClosedBatch[], lim);
+        setRows(s.rows);
+        setHasMore(s.hasMore);
+        setLimit(lim);
+        setLoadErr(false);
+      })
+      // 🚨 D89 — เดิมกลืน error เป็นลิสต์ว่าง ("ยังไม่มี batch ที่ปิดแล้ว") · ตอนนี้บอกว่าโหลดไม่สำเร็จ
+      .catch(() => { setRows([]); setLoadErr(true); });
   }, []);
   useEffect(() => {
     if (open) load();
@@ -470,7 +483,9 @@ function ReopenCard({ onDone }: { onDone: (batch: string) => void }) {
             ถอนแล้ว batch จะกลับเข้าคิวกลั่นด้านบน แก้ค่าแล้วปิดใหม่ได้ ·
             ค่าเดิมถูกเก็บไว้ที่ <b>ตั้งค่า → ประวัติการแก้ไข</b> เสมอ
           </p>
-          {rows.length === 0 ? (
+          {loadErr ? (
+            <p className="text-sm text-crit">โหลดรายการ batch ที่ปิดแล้วไม่สำเร็จ — ลองรีเฟรชหน้า</p>
+          ) : rows.length === 0 ? (
             <p className="text-sm text-faint">— ยังไม่มี batch ที่ปิดแล้ว —</p>
           ) : (
             <div className="overflow-x-auto">
@@ -507,6 +522,7 @@ function ReopenCard({ onDone }: { onDone: (batch: string) => void }) {
                   ))}
                 </tbody>
               </table>
+              <LoadMore shown={rows.length} hasMore={hasMore} step={LIST_STEP.closedBatches} onMore={() => load(limit + LIST_STEP.closedBatches)} unit="batch" />
             </div>
           )}
         </>

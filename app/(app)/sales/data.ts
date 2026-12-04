@@ -7,7 +7,10 @@ import type { SalesPayment } from "@/lib/sales/payments";
 import type { Installment } from "@/lib/sales/installments";
 import { companyFromEntity, pickDocEntity, type EntityDocRow } from "@/lib/sales/company";
 import { DEFAULT_DOC_FORMAT, DOC_DATE_FORMAT_KIND, toDateFormat } from "@/lib/shared/dateFormat";
-import { fetchAllRows } from "@/lib/shared/paginate";
+import { fetchAllRows, fetchUpTo } from "@/lib/shared/paginate";
+import { LIST_STEP } from "@/lib/shared/loadMore";
+
+const SYNC_HISTORY_STEP = LIST_STEP.syncHistory;
 import { mustRead } from "@/lib/shared/dbError";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { menuWithStock } from "@/lib/sales/menuStock";
@@ -380,18 +383,21 @@ export async function getWarehouseStock() {
 }
 
 /** ประวัติเชื่อมระบบ (integration_log) — แทนหน้าคิว sync เดิม */
-export async function getSyncHistory() {
+export async function getSyncHistory(limit: number = SYNC_HISTORY_STEP) {
   const supabase = await db();
-  const data = mustRead(
-    await supabase
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ SYNC_HISTORY_STEP · fetchUpTo รู้ว่ายังมีเก่ากว่านี้ไหม (อ่านพลาด = throw · D89)
+  const { rows: data, hasMore } = await fetchUpTo<Record<string, unknown>>(async (from, to) => {
+    // ★ error ส่งต่อให้ fetchUpTo → throw (D89) — ไม่ทิ้ง
+    const res = await supabase
       .from("integration_log")
       .select("id, action, idempotency_key, status, message, created_at")
       .in("action", ["SELL_PRODUCT", "RECEIVE_REVENUE"])
       .order("created_at", { ascending: false })
-      .limit(200),
-    "ประวัติเชื่อมระบบ",
-  );
-  return (data ?? []).map((r) => ({
+      .order("id", { ascending: false })
+      .range(from, to);
+    return { data: (res.data ?? []) as Record<string, unknown>[], error: res.error };
+  }, Math.max(SYNC_HISTORY_STEP, Math.floor(limit)));
+  const rows = data.map((r) => ({
     id: r.id as number,
     action: r.action as string,
     key: (r.idempotency_key as string) ?? "",
@@ -400,6 +406,7 @@ export async function getSyncHistory() {
     // 🪤 D161: timestamp ดิบ — จอจัดรูปเป็นเวลาไทยเอง (เดิม toLocaleString บน server = UTC ช้าไป 7 ชม.)
     createdAt: r.created_at ? String(r.created_at) : "",
   }));
+  return { rows, hasMore };
 }
 
 /** สถานะออเดอร์ปัจจุบัน (สำหรับ processOrder ฝั่ง action) — ตัวจริงอยู่ lib/sales/orderLoaders (D172) */

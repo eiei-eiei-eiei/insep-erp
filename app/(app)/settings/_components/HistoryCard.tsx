@@ -4,9 +4,12 @@ import { Fragment, useState } from "react";
 import { Empty, Badge, Field, RowBtn, Select, TextInput } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
 import { tableLabel, type TenantTable } from "@/lib/shared/tenantTables";
-import { changedFields, rawBefore, rowPkLabel, ACTION_LABEL_TH, type EditLogRow } from "@/lib/shared/editLog";
+import { changedFields, rawBefore, rowPkLabel, ACTION_LABEL_TH, EDIT_HISTORY_STEP, type EditLogRow } from "@/lib/shared/editLog";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button } from "@/lib/shared/page";
+import { LoadMore } from "@/lib/shared/loadMoreButton";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useTransition } from "react";
 
 /**
  * ประวัติการแก้ไข — ดูอย่างเดียว + คัดลอกค่าเก่า (D80)
@@ -34,6 +37,15 @@ export function HistoryCard({
 }) {
   const df = useDateFmt();
   const [open, setOpen] = useState<number | null>(null);
+  // D202 — โหลดเพิ่ม = เพิ่ม ?limit= ใน URL (ตัวกรองยังคงอยู่ · กดค้นใหม่จากฟอร์ม = limit หลุด = กลับไปเริ่ม)
+  const router = useRouter();
+  const sp = useSearchParams();
+  const [pending, startTransition] = useTransition();
+  function loadMore() {
+    const next = new URLSearchParams(sp.toString());
+    next.set("limit", String(limit + EDIT_HISTORY_STEP));
+    startTransition(() => router.replace(`?${next.toString()}`, { scroll: false }));
+  }
   const [copied, setCopied] = useState<string | null>(null);
 
   const tables = [...auditTables].sort((a, b) => tableLabel(a).localeCompare(tableLabel(b), "th"));
@@ -107,7 +119,7 @@ export function HistoryCard({
             {total > rows.length && (
               <p className="mb-3 rounded-lg border border-warn-line bg-warn-bg px-3 py-2 text-xs text-warn">
                 แสดง {rows.length.toLocaleString("th-TH")} รายการล่าสุดจากทั้งหมด {total.toLocaleString("th-TH")} —
-                ใช้ตัวกรองด้านบนเพื่อแคบลง (ระบบตั้งเพดานไว้ {limit} รายการต่อครั้ง)
+                ดูต่อได้ที่ปุ่ม &quot;โหลดเพิ่ม&quot; ท้ายตาราง หรือใช้ตัวกรองด้านบนเพื่อแคบลง
               </p>
             )}
             <div className="overflow-x-auto">
@@ -195,6 +207,7 @@ export function HistoryCard({
                 </tbody>
               </table>
             </div>
+            <LoadMore shown={rows.length} total={total} hasMore={total > rows.length} step={EDIT_HISTORY_STEP} onMore={loadMore} pending={pending} />
           </>
         )}
       </SettingsCard>

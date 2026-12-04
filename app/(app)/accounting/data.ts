@@ -18,7 +18,7 @@ import {
 } from "@/lib/accounting/ledger";
 import { ADVANCE_TYPE, ADVANCE_REFUND_TYPE, type AdvanceRow } from "@/lib/accounting/advance";
 import { TX_COLS, txBase, type TxBuilder, fetchAllTransactions, loadContactMap, statementFor, taxReportBundleFor, missingInvoicesFor } from "@/lib/accounting/reportLoaders";
-import { fetchAllRows } from "@/lib/shared/paginate";
+import { fetchAllRows, fetchUpTo } from "@/lib/shared/paginate";
 import { BILL_LIST_CAP, billTextOrFilter, checkIsoRange } from "@/lib/accounting/billSearch";
 import { itemHistoryFor } from "@/lib/accounting/itemHistory";
 import { mustRead } from "@/lib/shared/dbError";
@@ -328,6 +328,8 @@ export async function searchBills(params: {
   contact?: string;
   text?: string;
   includeVoid?: boolean;
+  /** D202 — จำนวนแถวที่ต้องการ (โหลดเพิ่มทีละ BILL_LIST_CAP) */
+  limit?: number;
 }) {
   checkIsoRange(params.from, params.to);
   const supabase = await db();
@@ -346,12 +348,19 @@ export async function searchBills(params: {
   // 🪤 เรียงด้วย transaction_date อย่างเดียวไม่พอ — บิลที่ลงวันเดียวกันจะออกมาแบบสุ่มลำดับ
   //    ทำให้บิลที่เพิ่งบันทึกไปโผล่กลางกองแทนที่จะอยู่บนสุด แล้วผู้ใช้สรุปว่า "ไม่ได้บันทึก"
   //    (เจอจริงตอนเทส POS: บิลขายไปแทรกอยู่แถวที่ 9 กลางบิลเงินเดือน 8 ใบของวันเดียวกัน)
-  const listQ = where(txBase(supabase))
-    .order("transaction_date", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(BILL_LIST_CAP);
+  // ★ D202 — ปุ่ม "โหลดเพิ่ม": limit โตทีละ BILL_LIST_CAP · เกิน 1,000 แถว fetchUpTo วนอ่านเป็นก้อน
+  //   tx_id เป็นตัวตัดสินลำดับสุดท้าย ⇒ แบ่งก้อนแล้วไม่ซ้ำ/ไม่หล่น
+  const limit = Math.max(BILL_LIST_CAP, Math.floor(params.limit ?? BILL_LIST_CAP));
   const [list, all] = await Promise.all([
-    listQ,
+    fetchUpTo<Tx>(async (from, to) => {
+      // ★ error ส่งต่อให้ fetchUpTo → throw (D89) — ไม่ทิ้ง
+      const res = await where(txBase(supabase))
+        .order("transaction_date", { ascending: false })
+        .order("created_at", { ascending: false })
+        .order("tx_id", { ascending: false })
+        .range(from, to);
+      return { data: (res.data ?? []) as unknown as Tx[], error: res.error };
+    }, limit),
     // ยอดรวม: ดึงแค่ 4 คอลัมน์ แบบแบ่งหน้าจนครบ (fetchAllRows ตรวจยอดกับ count · ไม่ครบ = throw)
     fetchAllRows<BillTotalInput>(
       async (from, to) => {
@@ -364,8 +373,7 @@ export async function searchBills(params: {
   ]);
   // 🚨 D89 (ต้นเรื่อง) — ของเดิมทิ้ง error → query พังแล้วผู้ใช้เห็น "— ไม่มีรายการ —"
   //    ซึ่งอ่านได้ว่า "ไม่มีบิล" ไม่ใช่ "โหลดไม่สำเร็จ" (ผู้ใช้เคยสรุปว่าบิลที่เพิ่งขายหายจริง)
-  const rows = mustRead(list, "บิล") as unknown as Tx[];
-  return { rows, total: all.length, totals: billTotals(all) };
+  return { rows: list.rows, total: all.length, totals: billTotals(all) };
 }
 
 /** C2-5 — บิลล่าสุดของคู่ค้า (เติม description/หมวดหมู่/รายการอัตโนมัติ) เทียบ legacy getRecentTransactionsByContact */
@@ -449,7 +457,7 @@ export async function getBillDetail(txId: string) {
 }
 
 /** แท็บประวัติราคา: เพดานแถวที่โหลด (ล่าสุดก่อน) — เกินแล้วบอกบนจอ ไม่ตัดเงียบ */
-const PRICE_HISTORY_MAX = 10000;
+export const PRICE_HISTORY_MAX = 10000;
 
 /**
  * ประวัติราคาสินค้า/วัตถุดิบ (searchItemHistory) — join items↔tx
@@ -466,6 +474,8 @@ export async function searchPriceHistory(params: {
   /** D201 — วันที่ ISO yyyy-MM-dd รวมทั้งสองข้าง (เดิม yyyy-MM) · null/ไม่ส่ง = ไม่จำกัด */
   from?: string | null;
   to?: string | null;
+  /** D202 — จำนวนแถวสูงสุดที่โหลด (โหลดเพิ่มทีละ PRICE_HISTORY_MAX) */
+  max?: number;
 }) {
   checkIsoRange(params.from, params.to);
   const supabase = await db();
@@ -490,8 +500,10 @@ export async function searchPriceHistory(params: {
   const CHUNK = 1000;
   const raw: Record<string, unknown>[] = [];
   let total: number | null = null;
-  while (raw.length < PRICE_HISTORY_MAX) {
-    const res = await page(raw.length, Math.min(raw.length + CHUNK, PRICE_HISTORY_MAX) - 1);
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ PRICE_HISTORY_MAX (ยอดรวม/ราคาเฉลี่ยคิดจากที่โหลด ⇒ จอบอกเมื่อยังไม่ครบ)
+  const max = Math.max(PRICE_HISTORY_MAX, Math.floor(params.max ?? PRICE_HISTORY_MAX));
+  while (raw.length < max) {
+    const res = await page(raw.length, Math.min(raw.length + CHUNK, max) - 1);
     // 🚨 D89 — อ่านไม่ได้ต้องฟ้อง ไม่ใช่ถือว่าไม่มีประวัติ
     const rows = mustRead(res, "ประวัติราคา") as Record<string, unknown>[];
     if (total == null && res.count != null) total = res.count;

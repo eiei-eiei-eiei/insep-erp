@@ -11,8 +11,9 @@ import { lineAmount } from "@/lib/bar/totals";
 import { resolveLine } from "@/lib/bar/discount";
 import { nextCategorySort, sortUpdates, categoryEditsError, categoryNameUpdates } from "@/lib/bar/categoryOrder";
 import { menuOrderError, menuOrderUpdates, menuQtyMap, orderColumn, type OrderView } from "@/lib/bar/menuOrder";
-import { fetchAllRows } from "@/lib/shared/paginate";
+import { fetchAllRows, fetchUpTo } from "@/lib/shared/paginate";
 import { isoRangeError } from "@/lib/shared/periodRange";
+import { LIST_STEP } from "@/lib/shared/loadMore";
 import {
   unitLockReason, recipeUseCount, slotNamesByItem,
   type ReceiveRow, type AdjustRow, type NewItemRow, type ItemEditRow,
@@ -787,6 +788,8 @@ export async function searchSalesAction(entityId: string, input: {
   from: string | null;
   to: string | null;
   q?: string;
+  /** D202 — จำนวนบิลที่ต้องการ (โหลดเพิ่มทีละ SALE_SEARCH_CAP) */
+  limit?: number;
 }): Promise<Res> {
   const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
@@ -797,25 +800,22 @@ export async function searchSalesAction(entityId: string, input: {
   /**
    * ★ D201 — ข้อความค้นทำฝั่ง server ทั้งช่วง (เดิมกรองแค่ 300 บิลที่โหลด ⇒ บิลเก่าค้นไม่เจอ)
    *   + นับจำนวนจริงทั้งช่วง (count) ให้จอบอกได้ว่า "แสดง 300 จาก N"
-   * 🪤 ค่าใน .or() คั่นด้วย , และวงเล็บ — ห่อ "…" แล้วตัด " กับ  ทิ้ง (แบบเดียวกับค้นบิลบัญชี)
+   * 🪤 ค่าใน .or() คั่นด้วย , และวงเล็บ — ห่อ "…" แล้วตัด " กับ \ ทิ้ง (แบบเดียวกับค้นบิลบัญชี)
    */
   const q = (input.q ?? "").replace(/["\\]/g, "").trim();
-  let sq = supabase
-    .from("bar_sale")
-    .select(
-      "sale_no, status, tab_name, customer_id, channel, opened_at, closed_at, business_date, method, sub_total, discount, rounding, grand_total, rcpt_no",
-      { count: "exact" },
-    )
-    .eq("entity_id", entity)
-    .not("business_date", "is", null);
-  if (input.from) sq = sq.gte("business_date", input.from);
-  if (input.to) sq = sq.lte("business_date", input.to);
-  if (q) sq = sq.or(["sale_no", "tab_name", "rcpt_no", "channel"].map((c) => `${c}.ilike."%${q}%"`).join(","));
-  const sales = await sq.order("closed_at", { ascending: false }).limit(SALE_SEARCH_CAP);
-  if (sales.error) return { ok: false, error: mapDbError(sales.error) };
-
-  const filtered = sales.data ?? [];
-  const total = sales.count ?? filtered.length;
+  // ตัวกรองชุดเดียว ใช้ทั้งนับจำนวนและดึงรายการ (สองชุด = วันหนึ่งนับกับรายการไม่ตรงกัน · D81)
+  const COLS = "sale_no, status, tab_name, customer_id, channel, opened_at, closed_at, business_date, method, sub_total, discount, rounding, grand_total, rcpt_no";
+  const base = (head: boolean) => supabase.from("bar_sale").select(COLS, head ? { count: "exact", head: true } : undefined);
+  const filter = (x: ReturnType<typeof base>) => {
+    let y = x.eq("entity_id", entity).not("business_date", "is", null);
+    if (input.from) y = y.gte("business_date", input.from);
+    if (input.to) y = y.lte("business_date", input.to);
+    if (q) y = y.or(["sale_no", "tab_name", "rcpt_no", "channel"].map((c) => `${c}.ilike."%${q}%"`).join(","));
+    return y;
+  };
+  const cnt = await filter(base(true));
+  if (cnt.error) return { ok: false, error: mapDbError(cnt.error) };
+  const total = cnt.count ?? 0;
 
   // D163 — วันที่ลงบัญชีแล้วในช่วงนี้ (ปุ่มแก้บิลต้องบอกได้ว่าทำไมแก้ไม่ได้)
   let pq = supabase
@@ -829,25 +829,42 @@ export async function searchSalesAction(entityId: string, input: {
   if (posts.error) return { ok: false, error: mapDbError(posts.error) };
   const postedDates = (posts.data ?? []).map((p) => p.post_date as string);
 
-  if (!filtered.length) return okOf({ sales: [], lines: [], postedDates, total });
-
-  // 🐛 D201 — 300 บิล × หลายรายการ เกิน 1,000 แถวได้ ⇒ อ่านแบบแบ่งหน้า (เดิมโดนตัดเงียบ ๆ ที่ 1,000)
   try {
-    const nos = filtered.map((r) => r.sale_no as string);
-    const lines = await fetchAllRows<Record<string, unknown>>(async (from, to) => {
-      const { data, error, count } = await supabase
-        .from("bar_sale_item")
-        .select("sale_no, line_no, menu_id, menu_name, qty, price, line_discount, is_comp, amount, voided_at", from === 0 ? { count: "exact" } : undefined)
-        .eq("entity_id", entity)
-        .in("sale_no", nos)
-        .order("sale_no", { ascending: true })
-        .order("line_no", { ascending: true })
+    // ★ D202 — ปุ่ม "โหลดเพิ่ม": limit โตทีละ SALE_SEARCH_CAP · เกิน 1,000 แถว fetchUpTo วนอ่านเป็นก้อน
+    //   sale_no เป็นตัวตัดสินลำดับสุดท้าย ⇒ แบ่งก้อนแล้วไม่ซ้ำ/ไม่หล่น
+    const limit = Math.max(SALE_SEARCH_CAP, Math.floor(input.limit ?? SALE_SEARCH_CAP));
+    const { rows: filtered } = await fetchUpTo<Record<string, unknown>>(async (from, to) => {
+      const { data, error } = await filter(base(false))
+        .order("closed_at", { ascending: false })
+        .order("sale_no", { ascending: false })
         .range(from, to);
-      return { data: data ?? [], error: error ? { message: mapDbError(error) } : null, count };
-    }, { label: "รายการในบิล" });
+      return { data: data ?? [], error: error ? { message: mapDbError(error) } : null };
+    }, limit);
+
+    if (!filtered.length) return okOf({ sales: [], lines: [], postedDates, total });
+
+    // 🐛 D201 — รายการของหลายร้อยบิลเกิน 1,000 แถวได้ ⇒ อ่านแบบแบ่งหน้า · ★ D202 ส่ง sale_no ทีละ 150 (URL ไม่ยาวเกิน)
+    const nos = filtered.map((r) => r.sale_no as string);
+    const lines: Record<string, unknown>[] = [];
+    for (let i = 0; i < nos.length; i += 150) {
+      const chunk = nos.slice(i, i + 150);
+      lines.push(
+        ...(await fetchAllRows<Record<string, unknown>>(async (from, to) => {
+          const { data, error, count } = await supabase
+            .from("bar_sale_item")
+            .select("sale_no, line_no, menu_id, menu_name, qty, price, line_discount, is_comp, amount, voided_at", from === 0 ? { count: "exact" } : undefined)
+            .eq("entity_id", entity)
+            .in("sale_no", chunk)
+            .order("sale_no", { ascending: true })
+            .order("line_no", { ascending: true })
+            .range(from, to);
+          return { data: data ?? [], error: error ? { message: mapDbError(error) } : null, count };
+        }, { label: "รายการในบิล" })),
+      );
+    }
     return okOf({ sales: filtered, lines, postedDates, total });
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "โหลดรายการในบิลไม่สำเร็จ" };
+    return { ok: false, error: e instanceof Error ? e.message : "โหลดบิลไม่สำเร็จ" };
   }
 }
 
@@ -968,7 +985,7 @@ export async function toggleFavAction(entityId: string, input: {
 }
 
 /** การ์ดลูกค้า — เมนูโปรด + ประวัติที่เคยสั่ง (เรียงล่าสุดก่อน) */
-export async function customerCardAction(entityId: string, customerId: string): Promise<Res> {
+export async function customerCardAction(entityId: string, customerId: string, limit: number = LIST_STEP.barCustomerSales): Promise<Res> {
   const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
@@ -980,29 +997,61 @@ export async function customerCardAction(entityId: string, customerId: string): 
     .eq("customer_id", customerId);
   if (favs.error) return { ok: false, error: mapDbError(favs.error) };
 
-  const sales = await supabase
-    .from("bar_sale")
-    .select("sale_no, business_date, grand_total, status")
-    .eq("entity_id", entity)
-    .eq("customer_id", customerId)
-    .eq("status", "ปกติ")
-    .order("closed_at", { ascending: false })
-    .limit(50);
-  if (sales.error) return { ok: false, error: mapDbError(sales.error) };
+  try {
+    /**
+     * 🐛 D202 — เดิม "มา N ครั้ง · ยอดสะสม" คิดจาก 50 บิลล่าสุดที่โหลด ⇒ ลูกค้าประจำเกิน 50 ครั้ง ตัวเลขผิด (ค้างที่ 50)
+     *    ⇒ จำนวนครั้ง + ยอดสะสม อ่านจาก**ทุกบิล** (แค่ 1 คอลัมน์ แบ่งหน้า) · รายการ "เคยสั่ง" ยังโหลดทีละ 50 บิล + ปุ่มโหลดเพิ่ม
+     */
+    const allTotals = await fetchAllRows<{ grand_total: number | string | null }>(async (from, to) => {
+      const { data, error, count } = await supabase
+        .from("bar_sale")
+        .select("grand_total", from === 0 ? { count: "exact" } : undefined)
+        .eq("entity_id", entity)
+        .eq("customer_id", customerId)
+        .eq("status", "ปกติ")
+        .order("sale_no", { ascending: true })
+        .range(from, to);
+      return { data: (data ?? []) as { grand_total: number | string | null }[], error: error ? { message: mapDbError(error) } : null, count };
+    }, { label: "ยอดสะสมของลูกค้า" });
+    const visits = allTotals.length;
+    const spend = Math.round(allTotals.reduce((s, r) => s + (Number(r.grand_total) || 0), 0) * 100) / 100;
 
-  const saleNos = (sales.data ?? []).map((s) => s.sale_no as string);
-  let lines: unknown[] = [];
-  if (saleNos.length) {
-    const r = await supabase
-      .from("bar_sale_item")
-      .select("sale_no, menu_id, menu_name, qty, voided_at")
-      .eq("entity_id", entity)
-      .in("sale_no", saleNos);
-    if (r.error) return { ok: false, error: mapDbError(r.error) };
-    lines = r.data ?? [];
+    const { rows: sales, hasMore } = await fetchUpTo<Record<string, unknown>>(async (from, to) => {
+      const { data, error } = await supabase
+        .from("bar_sale")
+        .select("sale_no, business_date, grand_total, status")
+        .eq("entity_id", entity)
+        .eq("customer_id", customerId)
+        .eq("status", "ปกติ")
+        .order("closed_at", { ascending: false })
+        .order("sale_no", { ascending: false })
+        .range(from, to);
+      return { data: (data ?? []) as Record<string, unknown>[], error: error ? { message: mapDbError(error) } : null };
+    }, Math.max(LIST_STEP.barCustomerSales, Math.floor(limit)));
+
+    const saleNos = sales.map((s) => s.sale_no as string);
+    const lines: Record<string, unknown>[] = [];
+    for (let i = 0; i < saleNos.length; i += 150) {
+      const chunk = saleNos.slice(i, i + 150);
+      lines.push(
+        ...(await fetchAllRows<Record<string, unknown>>(async (from, to) => {
+          const { data, error, count } = await supabase
+            .from("bar_sale_item")
+            .select("sale_no, line_no, menu_id, menu_name, qty, voided_at", from === 0 ? { count: "exact" } : undefined)
+            .eq("entity_id", entity)
+            .in("sale_no", chunk)
+            .order("sale_no", { ascending: true })
+            .order("line_no", { ascending: true })
+            .range(from, to);
+          return { data: (data ?? []) as Record<string, unknown>[], error: error ? { message: mapDbError(error) } : null, count };
+        }, { label: "รายการที่ลูกค้าเคยสั่ง" })),
+      );
+    }
+
+    return okOf({ favMenuIds: (favs.data ?? []).map((f) => f.menu_id as string), sales, lines, visits, spend, hasMore });
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "โหลดการ์ดลูกค้าไม่สำเร็จ" };
   }
-
-  return okOf({ favMenuIds: (favs.data ?? []).map((f) => f.menu_id as string), sales: sales.data ?? [], lines });
 }
 
 /** ยอดขายในช่วง — ใช้ทำแดชบอร์ด · อ่านค่าที่ **แช่ไว้ในบิล** เท่านั้น (D75) */
@@ -1188,19 +1237,26 @@ export async function exportConsentedAction(entityId: string): Promise<Res> {
 }
 
 /** ประวัติความเคลื่อนไหวสต็อกของวัตถุดิบตัวหนึ่ง */
-export async function itemMovesAction(entityId: string, itemId: string): Promise<Res> {
+export async function itemMovesAction(entityId: string, itemId: string, limit: number = LIST_STEP.barItemHistory): Promise<Res> {
   const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("bar_move")
-    .select("id, moved_at, delta, qty_after, reason, ref_no, note")
-    .eq("entity_id", entity)
-    .eq("item_id", itemId)
-    .order("moved_at", { ascending: false })
-    .limit(100);
-  if (error) return { ok: false, error: mapDbError(error) };
-  return okOf(data ?? []);
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 100 · { rows, hasMore }
+  try {
+    return okOf(await fetchUpTo<Record<string, unknown>>(async (from, to) => {
+      const { data, error } = await supabase
+        .from("bar_move")
+        .select("id, moved_at, delta, qty_after, reason, ref_no, note")
+        .eq("entity_id", entity)
+        .eq("item_id", itemId)
+        .order("moved_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to);
+      return { data: (data ?? []) as Record<string, unknown>[], error: error ? { message: mapDbError(error) } : null };
+    }, Math.max(LIST_STEP.barItemHistory, Math.floor(limit))));
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "โหลดประวัติไม่สำเร็จ" };
+  }
 }
 
 /**
@@ -1208,30 +1264,38 @@ export async function itemMovesAction(entityId: string, itemId: string): Promise
  * 🚨 **เฉพาะคนที่เห็นต้นทุน (`bar.config`)** — ตรวจที่นี่ ไม่ใช่ซ่อนปุ่มอย่างเดียว
  *    หลักเดียวกับ `stripCost()` ใน data.ts: พนักงานบาร์ต้องไม่ได้รับตัวเลขราคาตั้งแต่ชั้นข้อมูล
  */
-export async function itemReceivesAction(entityId: string, itemId: string): Promise<Res> {
+export async function itemReceivesAction(entityId: string, itemId: string, limit: number = LIST_STEP.barItemHistory): Promise<Res> {
   if (!can(await currentRole(), "bar.config")) return { ok: false, error: "ไม่มีสิทธิ์ดูราคาต้นทุน" };
   const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("bar_receive")
-    .select("id, doc_date, qty_pack, qty, cost_total, source, note")
-    .eq("entity_id", entity)
-    .eq("item_id", itemId)
-    .order("doc_date", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(100);
-  if (error) return { ok: false, error: mapDbError(error) };
-  const rows: ReceiveRecord[] = (data ?? []).map((r) => ({
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 100 · { rows, hasMore }
+  let got: { rows: Record<string, unknown>[]; hasMore: boolean };
+  try {
+    got = await fetchUpTo<Record<string, unknown>>(async (from, to) => {
+      const { data, error } = await supabase
+        .from("bar_receive")
+        .select("id, doc_date, qty_pack, qty, cost_total, source, note")
+        .eq("entity_id", entity)
+        .eq("item_id", itemId)
+        .order("doc_date", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to);
+      return { data: (data ?? []) as Record<string, unknown>[], error: error ? { message: mapDbError(error) } : null };
+    }, Math.max(LIST_STEP.barItemHistory, Math.floor(limit)));
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "โหลดประวัติราคาไม่สำเร็จ" };
+  }
+  const rows: ReceiveRecord[] = got.rows.map((r) => ({
     id: Number(r.id),
     docDate: String(r.doc_date),
     qtyPack: r.qty_pack === null ? null : Number(r.qty_pack),
     qty: Number(r.qty),
     costTotal: Number(r.cost_total),
-    source: r.source ?? null,
-    note: r.note ?? null,
+    source: (r.source as string) ?? null,
+    note: (r.note as string) ?? null,
   }));
-  return okOf(rows);
+  return okOf({ rows, hasMore: got.hasMore });
 }
 
 export async function issueReceiptAction(entityId: string, saleNo: string): Promise<Res> {

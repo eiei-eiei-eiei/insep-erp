@@ -1,5 +1,7 @@
 "use client";
 
+import { LoadMore } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP } from "@/lib/shared/loadMore";
 import { useCallback, useEffect, useState } from "react";
 import { getBatchBoardAction } from "../actions";
 import type { BatchCard } from "../data";
@@ -36,11 +38,16 @@ export function BoardTab({
   const d = useDateFmt();
   const [rows, setRows] = useState<BatchCard[]>([]);
   const [loading, setLoading] = useState(true);
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 400 แถวหมัก (batch เก่ากว่านั้นเดิมหายจากกระดานเงียบ ๆ) · รีโหลด = คงจำนวนเดิม
+  const [limitRows, setLimitRows] = useState<number>(LIST_STEP.batchBoardRows);
+  const [hasMore, setHasMore] = useState(false);
+  const [more, setMore] = useState(false);
   const [showClosed, setShowClosed] = useState(false);
   const [q, setQ] = useState("");
 
-  const load = useCallback(() => {
-    getBatchBoardAction().then((r) => { setRows(r); setLoading(false); });
+  const load = useCallback((lim: number = LIST_STEP.batchBoardRows) => {
+    setMore(true);
+    getBatchBoardAction(lim).then((r) => { setRows(r.cards); setHasMore(r.hasMore); setLimitRows(lim); setLoading(false); setMore(false); });
   }, []);
   useEffect(() => { if (active) load(); }, [active, load]);
 
@@ -59,7 +66,7 @@ export function BoardTab({
           <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />
           แสดง batch ที่จบแล้วด้วย (ปิด batch / รินน้ำสุราแล้ว)
         </label>
-        <button onClick={load} className="min-h-[44px] rounded border border-line px-3 text-sm text-muted hover:bg-raised sm:min-h-0 sm:py-1.5"><IconRefresh size={15} className="mr-1 inline align-[-2px]" />รีโหลด</button>
+        <button onClick={() => load(limitRows)} className="min-h-[44px] rounded border border-line px-3 text-sm text-muted hover:bg-raised sm:min-h-0 sm:py-1.5"><IconRefresh size={15} className="mr-1 inline align-[-2px]" />รีโหลด</button>
         <span className="ml-auto text-xs text-faint">{filtered.length} batch</span>
       </div>
 
@@ -128,6 +135,9 @@ export function BoardTab({
             );
           })}
         </div>
+      )}
+      {!loading && (
+        <LoadMore shown={rows.length} hasMore={hasMore} step={LIST_STEP.batchBoardRows} onMore={() => load(limitRows + LIST_STEP.batchBoardRows)} pending={more} unit="แถวหมัก" />
       )}
     </Card>
   );

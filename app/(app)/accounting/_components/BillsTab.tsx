@@ -15,7 +15,8 @@ import type { Bootstrap } from "./types";
 import { Card, Combobox, Field, NumBox, SaveButton, Select, TextInput, fmt, useSaver, useRead, LoadError } from "./ui";
 import { Modal, ModalCancel } from "@/lib/shared/ui";
 import { billTotals, billTotalLabel, billTotalsNote } from "@/lib/accounting/billTotals";
-import { billCapNote } from "@/lib/accounting/billSearch";
+import { billCapNote, BILL_LIST_CAP } from "@/lib/accounting/billSearch";
+import { LoadMore, useLoadMore } from "@/lib/shared/loadMoreButton";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { can, toRole } from "@/lib/shared/roles";
@@ -72,12 +73,14 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
 
   // ดึงข้อมูลใหม่เมื่อฟิลเตอร์เปลี่ยน/กลับเข้าแท็บ — โชว์ผลเดิมค้างระหว่างโหลด (loading เฉพาะครั้งแรก)
   // 🚨 D89 — ผ่าน useRead เพื่อให้ query ที่พังกลายเป็น "แถบแดง" ไม่ใช่ตารางว่างที่อ่านว่า "ไม่มีบิล"
-  const { data, loading, err, reload } = useRead(
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 500 · เปลี่ยนตัวกรอง = กลับไปเริ่ม 500
+  const page = useLoadMore(BILL_LIST_CAP, [entityId, period.range.from, period.range.to, type, contact, textQ, includeVoid].join("|"));
+  const { data, loading, refreshing, err, reload } = useRead(
     () => searchBillsAction({
       entityId, from: period.range.from, to: period.range.to,
-      type: type || undefined, contact: contact || undefined, text: textQ || undefined, includeVoid,
+      type: type || undefined, contact: contact || undefined, text: textQ || undefined, includeVoid, limit: page.limit,
     }),
-    [entityId, period.range.from, period.range.to, type, contact, textQ, includeVoid, reloadKey],
+    [entityId, period.range.from, period.range.to, type, contact, textQ, includeVoid, reloadKey, page.limit],
     { skip: !active || !!period.error },
   );
   const rows: Bills["rows"] = useMemo(() => data?.rows ?? [], [data]);
@@ -198,6 +201,7 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
                 </div>
               ))}
             </div>
+            <LoadMore shown={rows.length} total={total} hasMore={total > rows.length} step={page.step} onMore={page.more} pending={refreshing} unit="บิล" />
           </>
         )}
       </Card>

@@ -12,6 +12,10 @@ import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, 
 import { businessDate } from "@/lib/bar/businessDate";
 import { EditSaleModal } from "./EditSaleModal";
 import { useReloadWhenShown } from "./useReloadWhenShown";
+import { LoadMore } from "@/lib/shared/loadMoreButton";
+
+/** D202 — ค้นบิลบาร์โชว์ทีละเท่านี้ (ตรงกับ SALE_SEARCH_CAP ฝั่ง server) */
+const SALE_STEP = 300;
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
@@ -81,12 +85,15 @@ export function HistoryTab({
   const [posted, setPosted] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<SaleRow | null>(null);
 
-  async function search() {
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 300 บิล · ค้นใหม่ (เปลี่ยนช่วง/กดค้น) = กลับไปเริ่ม 300 · โหลดซ้ำหลังแก้บิล = คงจำนวนเดิม
+  const [limit, setLimit] = useState(SALE_STEP);
+  async function search(lim = SALE_STEP) {
     if (period.error) return;
+    setLimit(lim);
     setBusy(true);
     setMsg(null);
     try {
-      const r = await searchSalesAction(entityId, { from, to, q });
+      const r = await searchSalesAction(entityId, { from, to, q, limit: lim });
       if (!r.ok) {
         setMsg({ ok: false, text: r.error ?? "ค้นไม่สำเร็จ" });
         return;
@@ -103,7 +110,7 @@ export function HistoryTab({
   }
 
   // D163 — บิลที่ปิดจากแท็บขายต้องโผล่เมื่อกลับมาหน้านี้ (เดิมค้นครั้งเดียวตอนเปิด)
-  useReloadWhenShown(active, boot, () => void search());
+  useReloadWhenShown(active, boot, () => void search(limit));
 
   // D201 — เปลี่ยนช่วงเวลาแล้วค้นเอง (เหมือนทุกหน้า) · ข้อความค้นยังกด "ค้น"/Enter
   useEffect(() => {
@@ -120,7 +127,7 @@ export function HistoryTab({
         setMsg({ ok: false, text: r.error ?? "ทำรายการไม่สำเร็จ" });
         return null;
       }
-      await Promise.all([search(), onReload()]);
+      await Promise.all([search(limit), onReload()]);
       setMsg({ ok: true, text: okText });
       return r;
     } finally {
@@ -215,7 +222,7 @@ export function HistoryTab({
           <Button
             type="button"
             disabled={busy || !!period.error}
-            onClick={search}
+            onClick={() => search()}
             tone="primary"
           >
             ค้น
@@ -229,7 +236,7 @@ export function HistoryTab({
       </Card>
 
       <Card title={total > sales.length ? `บิล ${total.toLocaleString("en-US")} ใบ · แสดง ${sales.length} ใบล่าสุด` : `บิล ${sales.length} ใบ`}>
-        {total > sales.length && <p className="mb-2 text-xs text-warn">แสดง {sales.length} ใบล่าสุดจากทั้งหมด {total.toLocaleString("en-US")} ใบ — ถ้าหาบิลไม่เจอ ให้พิมพ์ค้นหรือแคบช่วงเวลา</p>}
+        {total > sales.length && <p className="mb-2 text-xs text-warn">แสดง {sales.length} ใบล่าสุดจากทั้งหมด {total.toLocaleString("en-US")} ใบ — ดูต่อได้ที่ปุ่ม &quot;โหลดเพิ่ม&quot; ท้ายตาราง หรือพิมพ์ค้น</p>}
         {loaded && sales.length === 0 && <Empty>— ไม่พบบิลในช่วงนี้ —</Empty>}
         <div className="overflow-x-auto">
           <table className="tbl">
@@ -398,6 +405,7 @@ export function HistoryTab({
             </tbody>
           </table>
         </div>
+        <LoadMore shown={sales.length} total={total} hasMore={total > sales.length} step={SALE_STEP} onMore={() => void search(limit + SALE_STEP)} pending={busy} unit="บิล" />
       </Card>
     </div>
   );

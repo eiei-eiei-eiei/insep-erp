@@ -12,12 +12,12 @@ import { auditTablesFor } from "@/lib/shared/moduleScope";
 export default async function HistorySettingsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ table?: string; action?: string; q?: string; days?: string }>;
+  searchParams: Promise<{ table?: string; action?: string; q?: string; days?: string; limit?: string }>;
 }) {
   const sp = await searchParams;
   const days = sp.days === undefined ? 30 : Number(sp.days) || 0;
   const [{ rows, total, limit }, plan] = await Promise.all([
-    getEditHistory({ table: sp.table, action: sp.action, q: sp.q, days }),
+    getEditHistory({ table: sp.table, action: sp.action, q: sp.q, days, limit: Number(sp.limit) || undefined }),
     getTenantPlan(),
   ]);
 

@@ -51,8 +51,8 @@ export async function getFermentMonitorAction(batch: string) {
 export async function getHistoryBatchesAction() {
   return getHistoryBatches();
 }
-export async function getBatchBoardAction() {
-  return getBatchBoard();
+export async function getBatchBoardAction(limitRows?: number) {
+  return getBatchBoard(limitRows);
 }
 export async function getFermentMultiAction(batches: string[]) {
   return getFermentMulti(batches);
@@ -115,9 +115,10 @@ export async function deleteDistillRunAction(entityId: string, id: number): Prom
 }
 
 // ── รายการล่าสุด + ลบ: วัตถุดิบ/ปรุง/บรรจุ (stock ปรับเอง: log_product trigger · material/dilute คิดตอนอ่าน) ──
-export async function getRecentMaterialsAction() { return getRecentMaterials(); }
-export async function getRecentDilutesAction() { return getRecentDilutes(); }
-export async function getRecentProductsAction() { return getRecentProducts(); }
+// D202 — limit = จำนวนที่จะโชว์ + 1 (จอใช้แถวเกินเพื่อรู้ว่ายังมีต่อ · ปุ่ม "โหลดเพิ่ม")
+export async function getRecentMaterialsAction(limit?: number) { return getRecentMaterials(limit); }
+export async function getRecentDilutesAction(limit?: number) { return getRecentDilutes(limit); }
+export async function getRecentProductsAction(limit?: number) { return getRecentProducts(limit); }
 
 // แก้ inline (RLS main คุม · stock วัตถุดิบ/สุรา คำนวณจาก log → แก้แล้วตรงอัตโนมัติ · edit_log จับ audit)
 export async function updateMaterialLogAction(entityId: string, id: number, patch: {
@@ -199,7 +200,7 @@ export async function deleteProductLogAction(entityId: string, id: number): Prom
 }
 
 // ── ลบ batch หมัก + คืนวัตถุดิบ (RPC guard ห้ามลบถ้ากลั่นแล้ว) ──
-export async function getRecentFermentsAction() { return getRecentFerments(); }
+export async function getRecentFermentsAction(limit?: number) { return getRecentFerments(limit); }
 export async function deleteFermentBatchAction(entityId: string, batch: string): Promise<SaveResult> {
   const supabase = await db();
   const { data, error } = await supabase.rpc("fn_delete_ferment_batch", { p_entity: entityId, p_batch: batch });
@@ -219,7 +220,7 @@ export async function deleteFermentBatchAction(entityId: string, batch: string):
 //    ปุ่มลบรายแถวอยู่แล้วไม่ถูก render อีก = ปุ่มที่มีอยู่กดไม่ถึง (ตระกูล D74/D77)
 // ★ ค่าเดิมไม่หาย — trigger `audit_log_distill` (0005) เก็บลง edit_log
 //   ดูย้อนได้ที่ ตั้งค่า → ประวัติการแก้ไข
-export async function getClosedBatchesAction() { return getClosedBatches(); }
+export async function getClosedBatchesAction(limit?: number) { return getClosedBatches(limit); }
 export async function reopenDistillBatchAction(entityId: string, batch: string): Promise<SaveResult> {
   const supabase = await db();
   const { data, error } = await supabase.rpc("fn_reopen_distill_batch", { p_entity: entityId, p_batch: batch });
@@ -496,7 +497,7 @@ export async function recomputeStockAction(): Promise<SaveResult> {
 }
 
 // ── D78 สุราแช่: รินน้ำสุราออกจากถังหมัก (+ ปรุงให้พร้อมบรรจุ) ────────────────────────
-export async function getRecentDrawsAction() { return getRecentDraws(); }
+export async function getRecentDrawsAction(limit?: number) { return getRecentDraws(limit); }
 export async function getRemainingFermentedVolAction(productName: string): Promise<number> {
   return getRemainingFermentedVol(productName);
 }
@@ -584,7 +585,7 @@ export async function deleteDrawLogAction(entityId: string, id: number): Promise
 //  🚨 ข้อความหมายเหตุที่จะพิมพ์ลงฟอร์ม สร้างจาก `lotNoteText()` ฝั่ง lib ที่มีเทสคุม
 //     **ห้ามประกอบข้อความใน SQL หรือในคอมโพเนนต์** (D84/D88)
 // ══════════════════════════════════════════════════════════════════════════════
-export async function getRedistillLotsAction() { return getRedistillLots(); }
+export async function getRedistillLotsAction(limit?: number) { return getRedistillLots(limit); }
 export async function getRedistillMaterialsAction(docRefs: string[]) {
   return getRedistillMaterials(docRefs);
 }

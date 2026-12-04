@@ -35,5 +35,5 @@ export function billTextOrFilter(text: string | null | undefined): string | null
 /** ประโยคเหนือตารางเมื่อมีมากกว่าที่โชว์ · ว่าง = โชว์ครบ */
 export function billCapNote(shown: number, total: number): string {
   if (total <= shown) return "";
-  return `แสดง ${shown.toLocaleString("en-US")} รายการล่าสุด จากทั้งหมด ${total.toLocaleString("en-US")} รายการ — ยอดรวมด้านบนนับครบทุกรายการแล้ว · ถ้าหาบิลไม่เจอ ให้พิมพ์ค้นหรือแคบช่วงเวลา`;
+  return `แสดง ${shown.toLocaleString("en-US")} รายการล่าสุด จากทั้งหมด ${total.toLocaleString("en-US")} รายการ — ยอดรวมด้านบนนับครบทุกรายการแล้ว · ดูต่อได้ที่ปุ่ม "โหลดเพิ่ม" ท้ายตาราง หรือพิมพ์ค้น`;
 }

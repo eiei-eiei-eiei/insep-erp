@@ -7,6 +7,8 @@ import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { getSyncHistoryAction } from "../actions";
 import { IconRefresh } from "@/lib/shared/icons";
 import { SkeletonTable } from "@/lib/shared/page";
+import { LoadMore } from "@/lib/shared/loadMoreButton";
+import { LIST_STEP } from "@/lib/shared/loadMore";
 
 const ACTION_LABEL: Record<string, string> = {
   SELL_PRODUCT: "ขาย → ผลิต (ตัดสต็อกสุรา)",
@@ -16,16 +18,24 @@ const ACTION_LABEL: Record<string, string> = {
 export function SyncHistoryTab({ active }: { active: boolean }) {
   const d = useDateFmt();
   const [rows, setRows] = useState<SyncRow[]>([]);
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 200 · รีเฟรช = คงจำนวนที่โหลดไว้
+  const [limit, setLimit] = useState<number>(LIST_STEP.syncHistory);
+  const [hasMore, setHasMore] = useState(false);
+  const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState(false);
   const firstLoad = useRef(true);
 
-  function refresh() {
+  function refresh(lim = limit) {
     if (firstLoad.current) setLoading(true);
     setErr(false);
-    getSyncHistoryAction()
+    setMore(true);
+    getSyncHistoryAction(lim)
       .then((d) => {
-        setRows(d);
+        setRows(d.rows);
+        setHasMore(d.hasMore);
+        setLimit(lim);
+        setMore(false);
         setLoading(false);
         firstLoad.current = false;
       })
@@ -33,11 +43,14 @@ export function SyncHistoryTab({ active }: { active: boolean }) {
         // 🚨 D89 — ต้องจบสถานะโหลดเสมอ ไม่งั้นค้างที่ "กำลังโหลด…" ตลอดกาล
         setErr(true);
         setLoading(false);
+        setMore(false);
         firstLoad.current = false;
       });
   }
   useEffect(() => {
     if (active) refresh();
+    // กลับเข้าแท็บ = โหลดซ้ำด้วยจำนวนเดิม (refresh อ่าน limit ล่าสุดเอง)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
   return (
@@ -46,7 +59,7 @@ export function SyncHistoryTab({ active }: { active: boolean }) {
       help="การรับเงิน/จัดส่ง = ลงบัญชี/ตัดสต็อกทันทีใน DB เดียวกัน (ไม่มีคิวให้ยิงเองอีก) — หน้านี้ไว้ตรวจย้อนหลัง"
     >
       <div className="mb-3 flex items-center gap-2">
-        <button onClick={refresh} className="rounded border border-line px-2.5 py-1.5 text-sm text-muted hover:bg-raised"><IconRefresh size={15} className="mr-1 inline align-[-2px]" />รีเฟรช
+        <button onClick={() => refresh()} className="rounded border border-line px-2.5 py-1.5 text-sm text-muted hover:bg-raised"><IconRefresh size={15} className="mr-1 inline align-[-2px]" />รีเฟรช
         </button>
       </div>
       {loading ? (
@@ -88,6 +101,7 @@ export function SyncHistoryTab({ active }: { active: boolean }) {
               )}
             </tbody>
           </table>
+          <LoadMore shown={rows.length} hasMore={hasMore} step={LIST_STEP.syncHistory} onMore={() => refresh(limit + LIST_STEP.syncHistory)} pending={more} />
         </div>
       )}
     </Card>

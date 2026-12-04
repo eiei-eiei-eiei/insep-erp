@@ -12,6 +12,10 @@ import { billTotalLabel, billTotalsNote, PRICE_CHECK_TYPE } from "@/lib/accounti
 import { priceHistoryTotals, singleItemSummary, priceHistoryCapNote, priceHistoryTable, toTsv } from "@/lib/accounting/priceHistory";
 import { SkeletonTable } from "@/lib/shared/page";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
+import { LoadMore, useLoadMore } from "@/lib/shared/loadMoreButton";
+
+/** D202 — ประวัติราคาโหลดทีละเท่านี้ (= PRICE_HISTORY_MAX ฝั่ง server) */
+const PRICE_STEP = 10000;
 import { bangkokDateISO } from "@/lib/shared/datetime";
 
 type Hist = Awaited<ReturnType<typeof searchPriceHistoryAction>>;
@@ -37,12 +41,14 @@ export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entity
   // 🚨 D89 — ผ่าน useRead: อ่านไม่ได้ = แถบแดง ไม่ใช่ค้าง "กำลังโหลด…" หรือตารางว่างที่อ่านว่า "ไม่มีประวัติ"
   // D181 — บันทึกบิล/เช็คราคาแล้วโหลดใหม่ (กันกรณีสลับแท็บมาก่อนบันทึกเสร็จ แล้วค้างข้อมูลเก่า)
   const dataVersion = useDataVersion("accounting");
+  // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 10,000 รายการ (ตรงกับ PRICE_HISTORY_MAX ฝั่ง server) · เปลี่ยนตัวกรอง = กลับไปเริ่ม
+  const page = useLoadMore(PRICE_STEP, [entityId, contact, job, category, includePriceCheck, range.from, range.to].join("|"));
   const { data, loading, refreshing, err, reload } = useRead<Hist>(
     () => searchPriceHistoryAction({
       entityId, contact: contact || undefined, job: job || undefined, category: category || undefined,
-      includePriceCheck, from: range.from, to: range.to,
+      includePriceCheck, from: range.from, to: range.to, max: page.limit,
     }),
-    [entityId, contact, job, category, includePriceCheck, range.from, range.to, dataVersion],
+    [entityId, contact, job, category, includePriceCheck, range.from, range.to, dataVersion, page.limit],
     { skip: !active || !!rangeErr },
   );
   const { data: hist } = useRead<ItemHist>(() => getItemHistoryAction(entityId), [entityId], { skip: !active });
@@ -197,6 +203,7 @@ export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entity
                 </tbody>
               </table>
             </div>
+            {data && <LoadMore shown={data.loaded} total={data.total} hasMore={(data.total ?? 0) > data.loaded} step={PRICE_STEP} onMore={page.more} pending={refreshing} />}
             <p className="mt-2 text-xs text-faint">
               ราคา/หน่วยสุทธิ = ยอดก่อน VAT หลังหักส่วนลดทุกชั้น ÷ จำนวน · ใบเช็คราคา = ราคาที่กรอก
               {anyBillDisc && <> · <span className="text-warn">†</span> บิลที่มีส่วนลดท้ายบิล — เกลี่ยส่วนลดนั้นลงแต่ละรายการตามสัดส่วนยอดเงินแล้ว (คอลัมน์ &quot;รวม&quot; ยังไม่หักส่วนลดท้ายบิล)</>}
