@@ -1347,7 +1347,7 @@ npm run db:audit-grants
 
 ## D207 — บิลไม่มี VAT: ราคารวม VAT ต่อบรรทัดไม่คูณ 1.07 · connector ไม่บังคับ price_mode (ไม่มี migration)
 
-- [ ] push แล้วรอ Vercel deploy เสร็จ → claude.ai → Settings → Connectors → **Disconnect แล้ว Connect ใหม่ทั้ง connector ของคุณ (nongjodacc) และอีกตัว** (เครื่องมือเปลี่ยนคำอธิบาย)
+- [x] (ทำแล้ว 2026-12-04) push แล้วรอ Vercel deploy เสร็จ → claude.ai → Settings → Connectors → **Disconnect แล้ว Connect ใหม่ทั้ง connector ของคุณ (nongjodacc) และอีกตัว** (เครื่องมือเปลี่ยนคำอธิบาย)
 - [ ] (ไม่ต้องตั้งอะไร) บิลไม่มี VAT ที่บันทึกใหม่ ราคา/หน่วยรวม VAT = ราคาที่พิมพ์ · ยอดเงิน/ภาษีไม่เปลี่ยน
 - [ ] ⏳ ซ่อมบิลเก่า (ส่วน B): รอดูผล audit แล้วยืนยันก่อนแก้ — ทำทั้ง 2 DB
 
