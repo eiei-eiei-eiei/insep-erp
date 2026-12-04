@@ -79,7 +79,13 @@ describe("D165 กันหน้าเกินจอมือถือ", () =>
 
   it("แถบบน: ชื่อแบรนด์ยอมย่อ (min-w-0 + truncate) ปุ่มฝั่งขวาไม่ยอมหด (shrink-0)", () => {
     const src = read("app/(app)/_components/nav.tsx");
-    expect(src).toMatch(/<Link href="\/" title=\{branding\.name\} className="[^"]*\bmin-w-0\b/);
+    // D206 — เพดานล่างเป็น min-w-[6rem] ได้ (โลโก้ยังเห็น) · ต้องไม่ใช่ min-w-auto/shrink-0
+    expect(src).toMatch(/<Link href="\/" title=\{branding\.name\} className="[^"]*\bmin-w-(0|\[[^\]]+\])(?=[\s"])/);
+    // D206 — ชื่อย่อก่อนเมนูตกบรรทัด: ชื่อหดเร็วกว่ามาก · เมนูกว้างตามเนื้อหา ไม่ใช่ flex-1 (ได้แค่ที่เหลือจากชื่อเต็ม)
+    expect(src).toMatch(/<Link href="\/" title=\{branding\.name\} className="[^"]*\bmax-w-max flex-1\b/);
+    expect(src).toMatch(/<nav className="hidden flex-initial flex-wrap/);
+    // ชื่อผู้ใช้มีเพดาน + ซ่อนบนจอที่มีเมนูบน (md+) — ชื่อเต็มอยู่ใน title
+    expect(src).toMatch(/<span className="max-w-\[[^\]]+\] truncate text-muted md:hidden">\s*\{displayName\}/);
     expect(src).toMatch(/<span className="truncate[^"]*">\{branding\.name\}<\/span>/);
     expect(src).toMatch(/className="ml-auto flex shrink-0 items-center/);
     expect(src).not.toMatch(/<Link href="\/" className="flex shrink-0/); // แบบเดิมที่ดันปุ่มตกจอ

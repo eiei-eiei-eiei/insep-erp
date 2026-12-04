@@ -48,9 +48,14 @@ export function Nav({
     <>
       <header className="border-b border-line bg-nav">
         <div className="mx-auto flex max-w-6xl items-center gap-x-5 px-4 py-2.5">
-          {/* 🪤 ชื่อแบรนด์ยาว (เช่น "บริษัท … จำกัด") ห้ามดันปุ่มฝั่งขวาตกจอ — ชื่อยอมย่อเป็น "…" (min-w-0 + truncate)
-              ปุ่มฝั่งขวาเป็น shrink-0 (D165) · ชื่อเต็มอยู่ใน title */}
-          <Link href="/" title={branding.name} className="flex min-w-0 items-center gap-2 text-ink">
+          {/* 🪤 ชื่อแบรนด์ยาว (เช่น "บริษัท … จำกัด") ห้ามดันปุ่มฝั่งขวาตกจอ — ชื่อยอมย่อเป็น "…" (truncate)
+              ปุ่มฝั่งขวาเป็น shrink-0 (D165) · ชื่อเต็มอยู่ใน title
+              🪤 D206 — ชื่อต้องย่อ **ก่อน** เมนูตกบรรทัด (เดิมเมนูเป็น flex-1 ได้แค่ที่เหลือจากชื่อเต็ม ⇒ จอ ~1280
+                 + ชื่อบริษัทยาว เมนู 6 ตัวตกเป็นแนวตั้ง)
+                 · ชื่อ = flex-1 (ฐาน 0) + max-w-max: ได้เฉพาะที่ว่างหลังเมนูเต็มความกว้าง โตได้ไม่เกินความยาวชื่อจริง
+                   (เมนูจึงอยู่ติดชื่อ ไม่ถูกดันไปขวา) · เหลือน้อยกว่า min-w-[6rem] ⇒ ชื่อหยุดที่ 6rem แล้วเมนูถึงเริ่มตกบรรทัด
+                 · 🪤 ห้ามใช้ shrink-[มาก] แทน — เมนูยังโดนหดตามสัดส่วนเศษพิกเซล = ตกบรรทัด 1 ตัวอยู่ดี (เจอตอนเทส) */}
+          <Link href="/" title={branding.name} className="flex min-w-[6rem] max-w-max flex-1 items-center gap-2 text-ink">
             {branding.logoUrl ? (
               // D205 — สูงคงที่ กว้างตามสัดส่วน (โลโก้แนวนอนเดิมถูกบีบเหลือ 22×11) · เพดานกว้างกันดันชื่อ
               <Image src={branding.logoUrl} alt="" width={96} height={24} className="h-6 w-auto max-w-[6rem] shrink-0 rounded object-contain" unoptimized />
@@ -68,8 +73,9 @@ export function Nav({
                  ตามไปด้วย → กล่องนี้เป็น scroll container → ดร็อปดาวน์ของ NavItem ที่วางด้วย
                  `absolute top-full` **ถูกตัดหายทั้งอัน** เพราะโผล่ต่ำกว่าความสูงของแถบเมนู
                  (อาการที่ผู้ใช้เห็น: กดลูกศรแล้วไม่มีอะไรขึ้นเลย — build/lint/test ผ่านหมด จับไม่ได้)
-                 เมนูเยอะจนล้นบรรทัดให้ **ตกบรรทัด** (flex-wrap) ไม่ใช่เลื่อนแนวนอน */}
-          <nav className="hidden flex-1 flex-wrap gap-1 md:flex">
+                 เมนูเยอะจนล้นบรรทัดให้ **ตกบรรทัด** (flex-wrap) ไม่ใช่เลื่อนแนวนอน
+              D206 — กว้างตามเนื้อหา (flex-initial) ไม่ใช่ flex-1 · ตกบรรทัดเฉพาะเมื่อชื่อย่อจนสุดแล้วยังไม่พอ */}
+          <nav className="hidden flex-initial flex-wrap gap-1 md:flex">
             {items.map((w) => (
               <NavItem
                 key={w.key}
@@ -82,13 +88,19 @@ export function Nav({
             ))}
           </nav>
 
-          <div className="ml-auto flex shrink-0 items-center gap-2 text-sm md:ml-0">
+          <div className="ml-auto flex shrink-0 items-center gap-2 text-sm">
             {entitySwitch && <EntitySwitcher {...entitySwitch} />}
-            <span className="hidden items-center gap-2 sm:flex">
-              <span className="grid h-6 w-6 place-items-center rounded bg-brand-soft text-[10px] font-bold text-brand">
+            {/* D206 — ชื่อผู้ใช้ยาว (เช่น "เจ้าของบริษัท … จำกัด") เดิมไม่มีเพดาน กินที่จนเมนูตกบรรทัด
+                · แถบบนกว้างสุด max-w-6xl (1152px) ทุกจอ: เมนู 6 ตัว ~570 + ตัวสลับกิจการ 192 + ชื่อผู้ใช้ 192 + ปุ่ม = ไม่พอ
+                ⇒ จอที่มีเมนูบน (md+) เหลือแค่อักษรย่อ (ชื่อเต็ม + บทบาทอยู่ใน title) · จอ sm ที่ไม่มีเมนูบนยังโชว์ชื่อ */}
+            <span className="hidden items-center gap-2 sm:flex" title={`${displayName} · ${ROLE_LABEL[role]}`}>
+              <span
+                aria-label={`${displayName} · ${ROLE_LABEL[role]}`}
+                className="grid h-6 w-6 shrink-0 place-items-center rounded bg-brand-soft text-[10px] font-bold text-brand"
+              >
                 {initials}
               </span>
-              <span className="text-muted">
+              <span className="max-w-[10rem] truncate text-muted md:hidden">
                 {displayName}
                 <span className="ml-1 text-xs text-faint">{ROLE_LABEL[role]}</span>
               </span>
