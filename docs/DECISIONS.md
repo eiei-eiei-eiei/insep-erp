@@ -12631,3 +12631,6 @@ lib: `receiveCost()` ฝาแฝดใน `lib/bar/cost.ts` · `ReceiveRow.cost
 **เทส**: unit — `receiveCost` 4 ข้อ (null คงทุนทุกยอดเดิม · ไม่เคยมีทุนยัง 0 · 0 ถัวเดิม · มีราคา = weightedAvgCost) + อ่าน SQL 0129 3 ข้อ ·
 `planReceive` ว่าง = null / 0 = 0 · `receivePriceNotes` · test:tenant `bar-rpc` "D213 … (2 ทิศ)" (ว่างทุนคงที่ 2 · ฟรีถัวเป็น 1 · bar_receive เก็บ 0) —
 ⏳ **รอลง 0129** (dry-run ทั้ง 2 DB ค้างแค่ 0129) แล้วรัน `npm run db:audit-grants` + `npm run test:tenant`
+- ✔️ **ลงแล้ว (2026-12-05 · ผู้ใช้สั่ง)**: `db:push:all -- --apply --backup=D:/insep-erp-backup/2026-12-05` ทั้ง 2 DB · `db:audit-grants` ผ่าน · `test:tenant` 991 ผ่าน (รวมข้อ D213) ·
+  เทสเบราว์เซอร์ siamdist EID01: มะนาวทดสอบ 10 ลูก @5.00 รับ 2 ลูกเว้นราคา → ใต้การ์ดขึ้น "ไม่ได้กรอกราคา … ต้นทุนต่อหน่วยคงเดิม" → 12 ลูก **ทุนยัง 5.00** (แบบเดิมจะเป็น 4.17) ·
+  เก็บกวาด: นับสต็อกปรับคืน 10 ลูก (ทุน 5.00 เท่าก่อนเทส · bar_receive + bar_move ของรอบเทสคงไว้เป็นประวัติ) · console ไม่มี error
