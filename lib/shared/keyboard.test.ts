@@ -170,8 +170,24 @@ describe("ป๊อปอัพทั้งแอปใช้ Modal ตัวก
     expect(files.map(rel)).toContain("lib/shared/modal.tsx");
   });
 
+  /**
+   * ข้อยกเว้นที่ "ไม่ใช่ป๊อปอัพ" — ต้องมีเหตุผลกำกับทุกตัว (เพิ่มลอย ๆ = เทสนี้ไร้ความหมาย)
+   * · EntitySwitcher (D203): กล่อง "กำลังสลับกิจการ" คลุมทั้งหน้าระหว่างรอ server — ไม่มีปุ่ม ไม่รับโฟกัส
+   *   ปิดด้วย Esc ไม่ได้โดยตั้งใจ (ข้อมูลใต้กล่องยังเป็นของกิจการเดิม) · หายเองเมื่อหน้าใหม่มาถึง
+   */
+  const NOT_A_POPUP: Record<string, RegExp> = {
+    "app/(app)/_components/EntitySwitcher.tsx": /role="status"[^>]*className="fixed inset-0/,
+  };
+
   it("ไม่มีฉากหลัง fixed inset-0 เขียนเองนอก modal.tsx", () => {
-    const bad = files.filter((f) => rel(f) !== "lib/shared/modal.tsx" && /fixed inset-0/.test(code(f))).map(rel);
+    const bad = files
+      .filter((f) => rel(f) !== "lib/shared/modal.tsx" && /fixed inset-0/.test(code(f)))
+      .filter((f) => {
+        const allow = NOT_A_POPUP[rel(f)];
+        // ข้อยกเว้นครอบได้แค่จุดเดียวที่ระบุ — ไฟล์เดียวกันเขียนฉากหลังเพิ่มอีกจุด = แดง
+        return !(allow && allow.test(code(f)) && (code(f).match(/fixed inset-0/g) ?? []).length === 1);
+      })
+      .map(rel);
     expect(bad).toEqual([]);
   });
 

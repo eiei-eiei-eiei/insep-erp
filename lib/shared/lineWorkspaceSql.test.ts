@@ -181,12 +181,24 @@ describe("⑤ บัญชี (Q3) — ตั้งต้นตามแถบ�
     expect(page).toMatch(/key=\{screen\?\.entityId/);
     expect(page).toMatch(/screenEntity=\{screen\}/);
   });
-  it("AccountingApp ตั้งต้นด้วย accountingDefaultEntity (ไม่ใช่ entities[0]) · 'ทุกกิจการ' บันทึกเข้ากิจการบนแถบบน", () => {
+  it("AccountingApp ใช้กิจการบนแถบบน (ไม่ใช่ entities[0]) · 'ทุกกิจการ' บันทึกเข้ากิจการบนแถบบน", () => {
     const app = stripTs(read("app/(app)/accounting/_components/AccountingApp.tsx"));
-    expect(app).toMatch(/useState\(\(\) => accountingDefaultEntity\(boot\.entities, topEntity\)\)/);
+    expect(app).toMatch(/const entityId = viewAll \? ALL_ENTITIES : accountingDefaultEntity\(boot\.entities, topEntity\)/);
     expect(app).not.toMatch(/useState\(boot\.entities\[0\]/);
     expect(app).toMatch(/accountingEntryEntity\(entityId, boot\.entities, topEntity\)/);
     expect(app).toMatch(/screenEntityId=\{topEntity\}/);
+  });
+  it("D203 — เลือกกิจการที่เดียว: ไม่มีดร็อปดาวน์กิจการของบัญชีแล้ว · เหลือ ป้ายกิจการ + เฉพาะกิจการนี้/ทุกกิจการ", () => {
+    const app = stripTs(read("app/(app)/accounting/_components/AccountingApp.tsx"));
+    // ดร็อปดาวน์เดิม = แถบบน EID01 แต่บิลเข้า EID02 ได้ (ห้ามกลับมา)
+    expect(app).not.toMatch(/setEntityId/);
+    expect(app).not.toMatch(/boot\.entities\.map\(\(en\) => \(<option/);
+    expect(app).not.toMatch(/<option value=\{ALL_ENTITIES\}/);
+    expect(app).toMatch(/<ScreenEntityBadge entity=\{screenEntity\} \/>/);
+    expect(app).toMatch(/onClick=\{\(\) => setViewAll\(false\)\}[^>]*>\s*เฉพาะกิจการนี้/);
+    expect(app).toMatch(/onClick=\{\(\) => setViewAll\(true\)\}[^>]*>\s*ทุกกิจการ/);
+    // "ทุกกิจการ" เท่านั้นที่ฟอร์มให้เลือกกิจการเอง (ตั้งต้นที่แถบบน)
+    expect(app).toMatch(/ambiguous=\{entityId === ALL_ENTITIES\}/);
   });
   it("ฟอร์มบันทึกกันบิลหมวดรับวัตถุดิบที่ไม่ใช่กิจการบนแถบบน (บอกบนจอ + validate)", () => {
     const entry = stripTs(read("app/(app)/accounting/_components/EntryTab.tsx"));

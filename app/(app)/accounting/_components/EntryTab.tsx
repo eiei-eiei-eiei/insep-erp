@@ -358,7 +358,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
       <Card title="ข้อมูลบิล">
         {ambiguous ? (
           <div className={`mb-3 rounded-lg border p-2 ${errField === "entity" ? "border-crit-line bg-crit-bg" : "border-warn-line bg-warn-bg"}`}>
-            <span className="mb-1 block text-xs font-medium text-warn">ด้านบนเลือก “ทุกกิจการ” — เลือกกิจการที่จะบันทึกเข้าให้ชัดเจนก่อน</span>
+            <span className="mb-1 block text-xs font-medium text-warn">หน้านี้ดู “ทุกกิจการ” อยู่ — เลือกกิจการที่จะบันทึกเข้าให้ชัดเจนก่อน (ตั้งต้น = กิจการบนแถบบน)</span>
             <Select value={effEntity} onChange={(e) => { setPickedEntity(e.target.value); setErrField(null); }}>
               {boot.entities.map((en) => (<option key={en.entity_id} value={en.entity_id}>{en.entity_id} — {en.name}</option>))}
             </Select>

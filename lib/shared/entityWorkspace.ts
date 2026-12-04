@@ -95,11 +95,25 @@ export function staleEntityNotice(
   switchedTo: string | null,
 ): string | null {
   if (!screenEntity || !switchedTo || screenEntity === switchedTo) return null;
-  const label = (id: string) => {
-    const e = entities.find((x) => x.entity_id === id);
-    return e ? `${e.entity_id} · ${e.name}` : id;
-  };
+  const label = (id: string) => entityLabel(entities, id);
   return `อีกแท็บสลับเป็นกิจการ ${label(switchedTo)} แล้ว — หน้านี้ยังเป็นของ ${label(screenEntity)} · ข้อมูลที่เปิดต่อจากนี้อาจไม่ตรงป้าย และการบันทึกจะถูกบล็อก — รีเฟรชก่อนทำงานต่อ`;
+}
+
+/** "EID02 · ชื่อ" · ไม่รู้ชื่อ = รหัสอย่างเดียว */
+export function entityLabel(entities: readonly EntityOption[], entityId: string): string {
+  const e = entities.find((x) => x.entity_id === entityId);
+  return e ? `${e.entity_id} · ${e.name}` : entityId;
+}
+
+/**
+ * D203 — ข้อความบนจอ "กำลังโหลด" ระหว่างสลับกิจการ (ขึ้นทุกหน้า เพราะตัวสลับอยู่บนแถบบนของทุกหน้า)
+ * บอกทั้ง "ไปกิจการไหน" และ "ทำไมต้องรอ" — ทุกหน้าโหลดข้อมูลใหม่ของกิจการนั้น
+ */
+export function switchingEntityText(entities: readonly EntityOption[], target: string): { title: string; detail: string } {
+  return {
+    title: `กำลังสลับไปกิจการ ${entityLabel(entities, target)}`,
+    detail: "กำลังโหลดข้อมูลของกิจการนี้ — รอสักครู่ ทุกหน้าจะแสดงและบันทึกเข้ากิจการนี้",
+  };
 }
 
 /**

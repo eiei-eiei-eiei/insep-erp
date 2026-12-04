@@ -216,7 +216,7 @@ export function TaxDocsTab({
   }
 
   const box = "rounded-lg border border-line bg-card p-4";
-  if (!realEntity) return <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">เลือกกิจการ (ไม่ใช่ &quot;ทุกกิจการ&quot;) ด้านบนก่อนออกเอกสารสรรพากร</div>;
+  if (!realEntity) return <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">กด &quot;เฉพาะกิจการนี้&quot; ที่หัวหน้าบัญชีก่อนออกเอกสารสรรพากร — เอกสารออกให้กิจการบนแถบบน</div>;
 
   return (
     <div className="space-y-4">

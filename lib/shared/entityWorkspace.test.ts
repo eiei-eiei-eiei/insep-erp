@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   ENTITY_COOKIE, ENTITY_HEADER, ENTITY_MISMATCH_HINT, ENTITY_SCOPED_MODULES,
   ENTITY_CHANNEL, entityColorIndex, entityHeadersFromCookie, sanitizeEntityId, showEntitySwitcher, staleEntityNotice,
+  entityLabel, switchingEntityText,
 } from "./entityWorkspace";
 
 /**
@@ -188,5 +189,34 @@ describe("D195 · แท็บอื่นสลับกิจการ → แ
     expect(src.indexOf("postMessage")).toBeGreaterThan(src.indexOf("if (!r.ok)"));
     expect(src).toMatch(/staleEntityNotice\(entities, current, switchedTo\)/);
     expect(src).toMatch(/window\.location\.reload\(\)/);
+  });
+});
+
+describe("D203 — สลับกิจการ: เร็วขึ้น + บอกว่ากำลังโหลด (ทุกหน้า)", () => {
+  const ents = [
+    { entity_id: "EID01", name: "โรงหนึ่ง" },
+    { entity_id: "EID02", name: "โรงสอง" },
+  ];
+  const src = stripTs(read("app/(app)/_components/EntitySwitcher.tsx"));
+
+  it("ข้อความกำลังโหลดบอกกิจการปลายทาง (มีชื่อ) · ไม่รู้ชื่อ = รหัส", () => {
+    expect(switchingEntityText(ents, "EID02").title).toBe("กำลังสลับไปกิจการ EID02 · โรงสอง");
+    expect(switchingEntityText(ents, "EID09").title).toContain("EID09");
+    expect(switchingEntityText(ents, "EID02").detail).toContain("รอสักครู่");
+    expect(entityLabel(ents, "EID01")).toBe("EID01 · โรงหนึ่ง");
+  });
+  it("🚨 ห้าม router.refresh() ต่อท้าย — action เรียก revalidatePath แล้ว (refresh ซ้ำ = server วาดทั้งหน้า 2 รอบ)", () => {
+    expect(src).not.toMatch(/router\.refresh\(/);
+    expect(src).not.toMatch(/useRouter/);
+    const act = stripTs(read("app/(app)/actions.ts"));
+    const fn = act.slice(act.indexOf("export async function switchEntityAction"), act.indexOf("export async function getPdfAssetUrl"));
+    expect(fn).toMatch(/revalidatePath\("\/", "layout"\)/);
+  });
+  it("ระหว่างสลับ: กล่องคลุมทั้งหน้า (role=status) ข้อความจาก lib · กล่องเลือกโชว์ปลายทาง ไม่เด้งกลับค่าเดิม", () => {
+    expect(src).toMatch(/const loading = pending && target \? switchingEntityText\(entities, target\) : null/);
+    expect(src).toMatch(/\{loading && \(/);
+    expect(src).toMatch(/role="status"[^>]*className="fixed inset-0/);
+    expect(src).toMatch(/const shown = pending && target \? target : current/);
+    expect(src).toMatch(/value=\{shown \?\? ""\}/);
   });
 });

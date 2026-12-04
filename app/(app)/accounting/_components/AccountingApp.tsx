@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { Bootstrap } from "./types";
-import { Select, nowMonth } from "./ui";
+import { nowMonth } from "./ui";
+import { ScreenEntityBadge } from "@/lib/shared/screenEntityContext";
 import { EntryTab } from "./EntryTab";
 import { DashboardTab } from "./DashboardTab";
 import { AccountsTab } from "./AccountsTab";
@@ -24,6 +25,9 @@ import { ALL_ENTITIES, accountingDefaultEntity, accountingEntryEntity, accountin
 
 type Tab = string;
 
+/** ปุ่มเลือก "เฉพาะกิจการนี้ / ทุกกิจการ" — ทรงเดียวกับชิปของ PeriodPicker */
+const scopeChip = (on: boolean) =>
+  `rounded-full border px-3 py-1 ${on ? "border-brand-line bg-brand-soft text-brand" : "border-line text-muted hover:bg-raised"}`;
 
 export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; screenEntity?: ScreenEntity | null }) {
   const sp = useSearchParams();
@@ -41,9 +45,14 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
   // 🚨 กันยัดแท็บที่ไม่มีสิทธิ์ผ่าน URL — labelFromSlug คืนชื่อแท็บที่ "มีอยู่จริง"
   //    ไม่ใช่ "ที่คนนี้เปิดได้" จึงต้องกรองซ้ำตรงนี้ (แพตเทิร์นเดียวกับ SalesApp)
   useTabUrl("accounting", tab, (l) => { if (TABS.includes(l)) setTab(l); }, (l) => slugFromLabel("accounting", l));
-  // D193 (ทาง Y เฟส 6 · Q3) — ตั้งต้นตามแถบบน (เดิม = กิจการแรกเสมอ) · ยังเลือกกิจการอื่น/"ทุกกิจการ" ได้ (ดู)
+  /**
+   * D203 — เลือกกิจการที่เดียว = แถบบน (เดิม D193 มีดร็อปดาวน์ของบัญชีอีกตัว → แถบบน EID01 แต่บิลเข้า EID02 ได้
+   *   โดยจอเห็นชัดแค่ EID01) · หน้านี้เหลือแค่ "เฉพาะกิจการนี้ / ทุกกิจการ" (ดูรวม · กรองบนจอ จึงเร็ว)
+   *   ดูกิจการอื่นแบบเจาะจง = สลับที่แถบบน · ไม่มีสิทธิ์กิจการใดเลย (null) = กิจการแรกในลิสต์แบบเดิม
+   */
   const topEntity = screenEntity?.entityId ?? null;
-  const [entityId, setEntityId] = useState(() => accountingDefaultEntity(boot.entities, topEntity));
+  const [viewAll, setViewAll] = useState(false);
+  const entityId = viewAll ? ALL_ENTITIES : accountingDefaultEntity(boot.entities, topEntity);
   // D201 — เดือนของแท็บเอกสารสรรพากรเท่านั้น (แท็บอื่นมีตัวเลือกช่วงเวลาของตัวเอง · ผู้ใช้เลือกข้อ 2ข)
   //   เก็บไว้ที่นี่เพื่อให้สลับแท็บไปมาแล้วเดือนที่เลือกไม่หาย
   const [month, setMonth] = useState(nowMonth());
@@ -68,11 +77,16 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
     <div>
       {/* D184 — หน้าตัวอย่างหัวหน้าจอ + แถบแท็บตัวกลาง (lib/shared/page) */}
       <PageHeader icon={<IconLedger size={24} />} title="บัญชี">
+          {multiEntity && screenEntity && <ScreenEntityBadge entity={screenEntity} />}
           {multiEntity && (
-            <div className="w-48"><Select value={entityId} onChange={(e) => setEntityId(e.target.value)}>
-              <option value={ALL_ENTITIES}>ทุกกิจการ</option>
-              {boot.entities.map((en) => (<option key={en.entity_id} value={en.entity_id}>{en.entity_id} — {en.name}</option>))}
-            </Select></div>
+            <span className="flex items-center gap-1" role="group" aria-label="ขอบเขตข้อมูลที่ดู">
+              <button type="button" onClick={() => setViewAll(false)} aria-pressed={!viewAll} className={scopeChip(!viewAll)}>
+                เฉพาะกิจการนี้
+              </button>
+              <button type="button" onClick={() => setViewAll(true)} aria-pressed={viewAll} className={scopeChip(viewAll)}>
+                ทุกกิจการ
+              </button>
+            </span>
           )}
       </PageHeader>
 
@@ -83,7 +97,7 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
           บทบาท <b>{ROLE_LABEL[role]}</b> — ดูได้อย่างเดียว บันทึก/แก้ไขไม่ได้
         </div>
       )}
-      {/* D193 — ตัวเลือกของหน้าบัญชี ≠ แถบบน: บอกบนจอว่าส่วนไหนยังตามแถบบน (ไม่ใช่ title= · D83) */}
+      {/* D193/D203 — ดู "ทุกกิจการ" อยู่: บอกบนจอว่าส่วนไหนยังตามแถบบน (ไม่ใช่ title= · D83) */}
       {multiEntity && scopeNote && <p className="mb-3 text-xs text-faint">{scopeNote}</p>}
       {boot.entities.length === 0 && <div className="mb-4 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">ยังไม่มีข้อมูลกิจการ (entities) — เพิ่มก่อนใช้งาน</div>}
 
