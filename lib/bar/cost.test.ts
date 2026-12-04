@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { NO_REFS } from "./types";
-import { weightedAvgCost, lineCost, cartCost, grossMargin } from "./cost";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { weightedAvgCost, receiveCost, lineCost, cartCost, grossMargin } from "./cost";
 import type { BarItem, BarMenu, CartLine } from "./types";
 
 /** golden **B3** — ต้นทุนถัวเฉลี่ยถ่วงน้ำหนัก + ต้นทุนต่อบิล (D96) */
@@ -53,6 +55,49 @@ describe("ถัวเฉลี่ยถ่วงน้ำหนักตอน�
 
   it("ปัด 4 ตำแหน่งให้ตรงกับ numeric(14,4) ฝั่ง DB", () => {
     expect(weightedAvgCost({ qty: 3, costPerUnit: 1 }, { qty: 4, costTotal: 2 })).toBe(0.7143);
+  });
+});
+
+/**
+ * D213 — รับของ "ไม่กรอกราคา" = ไม่รู้ราคา ≠ ฟรี ⇒ ทุนคงเดิม (ฝาแฝด fn_bar_receive 0129)
+ * ผู้ใช้เลือก 2026-12-05 · เดิมว่าง = 0 บาท ⇒ ทุนเฉลี่ยถูกดึงลง กำไรบาร์ดูดีเกินจริง
+ */
+describe("receiveCost — ราคาว่าง vs พิมพ์ 0", () => {
+  it("ราคาว่าง (null) → ทุนคงเดิม ไม่ว่ายอดเดิมเท่าไร", () => {
+    expect(receiveCost({ qty: 700, costPerUnit: 2 }, { qty: 700, costTotal: null })).toBe(2);
+    expect(receiveCost({ qty: 0, costPerUnit: 2 }, { qty: 700, costTotal: null })).toBe(2);
+    expect(receiveCost({ qty: -50, costPerUnit: 2 }, { qty: 700, costTotal: null })).toBe(2);
+  });
+  it("ของไม่เคยมีทุน + ราคาว่าง → ยังเป็น 0 (จอเตือน noCost)", () => {
+    expect(receiveCost({ qty: 0, costPerUnit: 0 }, { qty: 10, costTotal: null })).toBe(0);
+  });
+  it("พิมพ์ 0 เอง = ของฟรีจริง → ถัวตามสูตรเดิม (golden B3 ไม่เปลี่ยน)", () => {
+    expect(receiveCost({ qty: 700, costPerUnit: 2 }, { qty: 700, costTotal: 0 })).toBe(1);
+  });
+  it("มีราคา → ผลเท่า weightedAvgCost ทุกกรณี", () => {
+    const cases: [{ qty: number; costPerUnit: number }, { qty: number; costTotal: number }][] = [
+      [{ qty: 1000, costPerUnit: 2 }, { qty: 1000, costTotal: 4000 }],
+      [{ qty: 0, costPerUnit: 5 }, { qty: 700, costTotal: 700 }],
+      [{ qty: -10, costPerUnit: 5 }, { qty: 700, costTotal: 1400 }],
+      [{ qty: 3, costPerUnit: 1 }, { qty: 4, costTotal: 2 }],
+    ];
+    for (const [p, a] of cases) expect(receiveCost(p, a)).toBe(weightedAvgCost(p, a));
+  });
+});
+
+describe("migration 0129 — ฝั่ง DB ต้องตรงกับ receiveCost (อ่าน SQL)", () => {
+  const sql = readFileSync(
+    path.resolve(__dirname, "../../supabase/migrations/20261205000129_bar_receive_blank_cost.sql"), "utf8",
+  ).replace(/\r\n/g, "\n").replace(/--[^\n]*/g, "");
+  it("fn_bar_receive: ราคา null → v_new_cost := ทุนเดิม ก่อนสูตรถัวเฉลี่ย", () => {
+    expect(sql).toMatch(/if p_cost_total is null then\s+v_new_cost := v_prev\.cost_per_unit;\s+elsif v_prev\.qty > 0 then/);
+  });
+  it("fn_bar_receive_batch: ส่ง null ต่อ ไม่ coalesce เป็น 0", () => {
+    expect(sql).toContain("nullif(v_row->>'cost_total', '')::numeric,");
+    expect(sql).not.toMatch(/coalesce\(\(v_row->>'cost_total'\)::numeric, 0\)/);
+  });
+  it("bar_receive.cost_total ยังเก็บ 0 (not null เดิม · ประวัติราคาแสดง 'ไม่ได้กรอกราคา')", () => {
+    expect(sql).toContain("p_item, p_qty_pack, p_qty, coalesce(p_cost_total, 0), p_source, p_note)");
   });
 });
 

@@ -458,6 +458,37 @@ describe("⑤ รับของ + ต้นทุนถัวเฉลี่ย
     expect(cost).toBeGreaterThan(0);
   });
 
+  /**
+   * D213 (0129) — รับของไม่กรอกราคา = ไม่รู้ราคา ≠ ฟรี ⇒ ทุนต่อหน่วยคงเดิม · พิมพ์ 0 = ของฟรีจริง (ถัวตามเดิม)
+   * ผ่าน fn_bar_receive_batch (ทางเดียวที่หน้าจอใช้) · ราคาว่างส่งมาเป็น JSON null
+   */
+  it("D213: รับของราคาว่าง → ทุนคงเดิม · พิมพ์ 0 → ถัวลง (2 ทิศ)", async () => {
+    const db = admin();
+    await db.from("bar_item").insert([
+      { tenant_id: A.tenantId, entity_id: A.entityId, item_id: "T-BLANK", name: "ทดสอบ ราคาว่าง", unit: "ml", qty: 700, cost_per_unit: 2 },
+      { tenant_id: A.tenantId, entity_id: A.entityId, item_id: "T-FREE", name: "ทดสอบ ของฟรี", unit: "ml", qty: 700, cost_per_unit: 2 },
+    ]);
+    const r = await rpc(asA, "fn_bar_receive_batch", {
+      p_entity: E(),
+      p_rows: [
+        { row: 1, item: "T-BLANK", qty: 700, qty_pack: 1, cost_total: null },
+        { row: 2, item: "T-FREE", qty: 700, qty_pack: 1, cost_total: 0 },
+      ],
+      p_date: today, p_source: "ทดสอบ", p_note: null,
+    });
+    expect(r.error, r.error?.message).toBeNull();
+    const { data } = await db.from("bar_item").select("item_id, qty, cost_per_unit")
+      .eq("tenant_id", A.tenantId).in("item_id", ["T-BLANK", "T-FREE"]);
+    const by = Object.fromEntries((data ?? []).map((d) => [d.item_id, d]));
+    expect(Number(by["T-BLANK"].cost_per_unit)).toBe(2);   // ว่าง = ทุนเดิม
+    expect(Number(by["T-FREE"].cost_per_unit)).toBe(1);    // 0 = ฟรีจริง (700×2 + 0) / 1400
+    expect(Number(by["T-BLANK"].qty)).toBe(1400);          // สต็อกเข้าตามปกติ
+    // bar_receive ยังเก็บ 0 (ประวัติราคาแสดง "ไม่ได้กรอกราคา")
+    const { data: rec } = await db.from("bar_receive").select("cost_total")
+      .eq("tenant_id", A.tenantId).eq("item_id", "T-BLANK");
+    expect((rec ?? []).map((x) => Number(x.cost_total))).toEqual([0]);
+  });
+
   it("ปรับยอดตามที่นับได้จริง + จดเหตุผลใน bar_move", async () => {
     const r = await rpc(asA, "fn_bar_adjust", {
       p_entity: E(), p_item: "T-SYR", p_qty_after: 1800,

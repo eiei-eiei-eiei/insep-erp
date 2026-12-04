@@ -26,7 +26,11 @@ const num = (v: number | "") => (v === "" ? null : v);
 /* ── รับของเข้า ─────────────────────────────────────────────────────────── */
 
 export type ReceiveDraft = { itemId: string; qtyPack: number | ""; costTotal: number | "" };
-export type ReceiveRow = { row: number; itemId: string; qtyPack: number; qty: number; costTotal: number };
+/**
+ * `costTotal: null` = ช่องราคาว่าง = **ไม่รู้ราคา ≠ ฟรี** ⇒ ทุนต่อหน่วยคงเดิม (D213 · fn_bar_receive 0129)
+ * · `0` = พิมพ์ 0 มาเอง = ของฟรีจริง (ถัวตามสูตรเดิม golden B3)
+ */
+export type ReceiveRow = { row: number; itemId: string; qtyPack: number; qty: number; costTotal: number | null };
 
 export const blankReceive = (): ReceiveDraft => ({ itemId: "", qtyPack: "", costTotal: "" });
 
@@ -49,9 +53,29 @@ export function planReceive(drafts: readonly ReceiveDraft[], items: readonly Bar
     seen.add(item.itemId);
     if (qtyPack === null || qtyPack <= 0) return void errors.push({ row, text: `${item.name}: จำนวนต้องมากกว่า 0` });
     if (cost !== null && cost < 0) return void errors.push({ row, text: `${item.name}: ราคาติดลบไม่ได้` });
-    rows.push({ row, itemId: item.itemId, qtyPack, qty: packToBase(qtyPack, item.packSize), costTotal: cost ?? 0 });
+    // D213 — ว่างส่ง null (ทุนคงเดิม) · เดิม `cost ?? 0` = นับเป็นของฟรี ทุนเฉลี่ยถูกดึงลงเงียบ ๆ
+    rows.push({ row, itemId: item.itemId, qtyPack, qty: packToBase(qtyPack, item.packSize), costTotal: cost });
   });
   return { rows, errors, skipped };
+}
+
+/**
+ * ประโยคใต้การ์ดรับของ — ตัดสินใน lib (D84/D91) · D213
+ * · `free`  = พิมพ์ 0 เอง ⇒ ทุนเฉลี่ยลดลงจริง (เตือนเดิม)
+ * · `blank` = เว้นว่าง ⇒ ทุนคงเดิม (ไม่รู้ราคา ≠ ฟรี)
+ * · `noCost` = เว้นว่าง และวัตถุดิบยังไม่เคยมีทุน ⇒ ทุนยังเป็น 0 ต่อไป (กำไรดูดีเกินจริงจนกว่าจะรับของที่กรอกราคา)
+ */
+export function receivePriceNotes(
+  rows: readonly ReceiveRow[],
+  items: readonly BarItem[],
+): { free: string[]; blank: string[]; noCost: string[] } {
+  const name = (id: string) => items.find((i) => i.itemId === id)?.name ?? id;
+  const costOf = (id: string) => items.find((i) => i.itemId === id)?.costPerUnit ?? 0;
+  return {
+    free: rows.filter((r) => r.costTotal === 0).map((r) => name(r.itemId)),
+    blank: rows.filter((r) => r.costTotal === null && costOf(r.itemId) > 0).map((r) => name(r.itemId)),
+    noCost: rows.filter((r) => r.costTotal === null && !(costOf(r.itemId) > 0)).map((r) => name(r.itemId)),
+  };
 }
 
 /* ── หน่วยที่กรอก: หน่วยซื้อ (ลูก/ขวด) หรือหน่วยฐาน (ml) · D104 ─────────── */

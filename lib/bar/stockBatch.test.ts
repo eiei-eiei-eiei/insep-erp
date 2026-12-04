@@ -3,7 +3,7 @@ import { NO_REFS } from "./types";
 import type { BarItem } from "./types";
 import type { BarMenu } from "./types";
 import {
-  planReceive, planNewItems, errorsText, blankReceive, blankNewItem,
+  planReceive, receivePriceNotes, planNewItems, errorsText, blankReceive, blankNewItem,
   toBase, unitLabel, countItems, countDrafts, countPreview, planCount,
   lowToDraft, lowToBase, editDrafts, recipeUseCount, unitLockReason, planItemEdits,
   type CountDraft,
@@ -44,8 +44,22 @@ describe("planReceive — B17 รับของหลายแถว", () => {
     expect(planReceive([{ itemId: "I-GIN", qtyPack: "", costTotal: 100 }], items).errors).toHaveLength(1);
     expect(planReceive([{ itemId: "I-GIN", qtyPack: 0, costTotal: 100 }], items).errors).toHaveLength(1);
   });
-  it("ราคาว่าง = 0 (ของฟรี ตามพฤติกรรมเดิม)", () => {
-    expect(planReceive([{ itemId: "I-LIME", qtyPack: 5, costTotal: "" }], items).rows[0].costTotal).toBe(0);
+  it("D213: ราคาว่าง = null (ไม่รู้ราคา ≠ ฟรี → ทุนคงเดิม) · พิมพ์ 0 = 0 (ของฟรีจริง)", () => {
+    expect(planReceive([{ itemId: "I-LIME", qtyPack: 5, costTotal: "" }], items).rows[0].costTotal).toBeNull();
+    expect(planReceive([{ itemId: "I-LIME", qtyPack: 5, costTotal: 0 }], items).rows[0].costTotal).toBe(0);
+  });
+  it("D213: ประโยคใต้การ์ด — 0 = เตือนของฟรี · ว่าง = ทุนคงเดิม · ว่าง + ไม่เคยมีทุน = เตือน", () => {
+    const its = [
+      { ...items[0], itemId: "A", name: "ยิน", costPerUnit: 2 },
+      { ...items[0], itemId: "B", name: "มะนาว", costPerUnit: 0 },
+      { ...items[0], itemId: "C", name: "โทนิก", costPerUnit: 1 },
+    ];
+    const rows = [
+      { row: 1, itemId: "A", qtyPack: 1, qty: 1, costTotal: null },
+      { row: 2, itemId: "B", qtyPack: 1, qty: 1, costTotal: null },
+      { row: 3, itemId: "C", qtyPack: 1, qty: 1, costTotal: 0 },
+    ];
+    expect(receivePriceNotes(rows, its)).toEqual({ free: ["โทนิก"], blank: ["ยิน"], noCost: ["มะนาว"] });
   });
   it("ราคาติดลบ = error", () => {
     expect(planReceive([{ itemId: "I-LIME", qtyPack: 5, costTotal: -1 }], items).errors).toHaveLength(1);

@@ -33,6 +33,20 @@ export function weightedAvgCost(
   return round4(total / (prev.qty + add.qty));
 }
 
+/**
+ * ทุนต่อหน่วยหลัง "รับของเข้าบาร์" — ฝาแฝดของ `fn_bar_receive` (0129 · D213)
+ * · `costTotal: null` (ช่องราคาว่าง) = ไม่รู้ราคา ≠ ฟรี ⇒ **ทุนคงเดิม**
+ *   (เดิมนับเป็น 0 ⇒ ทุนเฉลี่ยถูกดึงลง กำไรบาร์ดูดีเกินจริง · พนักงานที่มองไม่เห็นต้นทุนเว้นว่างโดยไม่รู้ผล)
+ * · ตัวเลข (รวม 0 = ของฟรีจริง) ⇒ `weightedAvgCost` ตามเดิม (golden B3)
+ */
+export function receiveCost(
+  prev: { qty: number; costPerUnit: number },
+  add: { qty: number; costTotal: number | null },
+): number {
+  if (add.costTotal === null) return prev.costPerUnit;
+  return weightedAvgCost(prev, { qty: add.qty, costTotal: add.costTotal });
+}
+
 /** ปัด 4 ตำแหน่งให้ตรงกับ `numeric(14,4)` ฝั่ง DB — ไม่งั้นค่าในแอปกับใน DB ต่างกันทีละนิด */
 const round4 = (v: number) => Math.round(v * 10000) / 10000;
 

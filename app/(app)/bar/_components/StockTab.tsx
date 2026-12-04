@@ -8,7 +8,7 @@ import type { BarItem } from "@/lib/bar/types";
 import { refsOf } from "@/lib/bar/houseSlot";
 import { stockText, isLowStock, packToBase, numText } from "@/lib/bar/units";
 import {
-  planReceive, planNewItems, planCount, planItemEdits, errorsText, ADJUST_REASONS,
+  planReceive, receivePriceNotes, planNewItems, planCount, planItemEdits, errorsText, ADJUST_REASONS,
   blankReceive, blankNewItem, countItems, countDrafts, countPreview, editDrafts,
   recipeUseCount, slotNamesByItem, unitLockReason, unitLabel, lowToBase,
   type ReceiveDraft, type NewItemDraft, type NewItemRow, type CountDraft, type ItemEditDraft, type QtyUnit,
@@ -584,10 +584,9 @@ function ReceiveCard({
   }, [isDirty, onDirty]);
 
   const plan = planReceive(rows, boot.items);
-  const total = plan.rows.reduce((s, r) => s + r.costTotal, 0);
-  const freeNames = plan.rows
-    .filter((r) => r.costTotal === 0)
-    .map((r) => boot.items.find((i) => i.itemId === r.itemId)?.name ?? r.itemId);
+  // D213 — ราคาว่าง (null) ไม่นับในยอดรวม · ไม่ใช่ของฟรี
+  const total = plan.rows.reduce((s, r) => s + (r.costTotal ?? 0), 0);
+  const notes = receivePriceNotes(plan.rows, boot.items);
   const set = (idx: number, patch: Partial<ReceiveDraft>) =>
     setRows((rs) => patchRow(rs, idx, patch, newReceive, (r) => !!r.itemId));
 
@@ -671,10 +670,22 @@ function ReceiveCard({
       </div>
 
       {/* ⚠️ คีย์ 0 = ของฟรี · ถูกตามเลขคณิต แต่จะทำให้กำไรบาร์ดูดีเกินจริง */}
-      {freeNames.length > 0 && (
+      {notes.free.length > 0 && (
         <p className="mt-2 text-xs text-warn">
-          ราคาเป็น 0: {freeNames.join(" · ")} — ต้นทุนเฉลี่ยจะลดลงและกำไรจะดูดีกว่าความจริง
+          ราคาเป็น 0: {notes.free.join(" · ")} — ต้นทุนเฉลี่ยจะลดลงและกำไรจะดูดีกว่าความจริง
           ถ้าโรงกลั่นให้ฟรี แนะนำคีย์ราคาส่งไปเลยแล้วหักกลบหลังบ้าน
+        </p>
+      )}
+      {/* D213 — เว้นว่าง = ไม่รู้ราคา ≠ ฟรี ⇒ ทุนคงเดิม (fn_bar_receive 0129) */}
+      {notes.blank.length > 0 && (
+        <p className="mt-2 text-xs text-muted">
+          ไม่ได้กรอกราคา: {notes.blank.join(" · ")} — ต้นทุนต่อหน่วยคงเดิม (ไม่นับเป็นของฟรี) · ได้ฟรีจริงให้พิมพ์ 0
+        </p>
+      )}
+      {notes.noCost.length > 0 && (
+        <p className="mt-2 text-xs text-warn">
+          ไม่ได้กรอกราคา และยังไม่เคยมีต้นทุน: {notes.noCost.join(" · ")} — ต้นทุนจะยังเป็น 0 (กำไรดูดีเกินจริง)
+          จนกว่าจะรับของที่กรอกราคา · แนะนำกรอกราคาที่จ่ายจริงตอนนี้
         </p>
       )}
       {plan.errors.length > 0 && <p className="mt-2 text-xs text-warn">ยังบันทึกไม่ได้ — {errorsText(plan.errors)}</p>}
