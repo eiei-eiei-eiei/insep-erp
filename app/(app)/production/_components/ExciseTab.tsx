@@ -19,7 +19,7 @@ import {
   closeStatus, monthCloseBadge, closeWarnText, pendingRecomputeText, driftSummary, recomputeResultText,
 } from "@/lib/production/monthClose";
 import { lotsPendingAtMonthEnd, type RedistillLot, type RedistillRound } from "@/lib/production/redistill";
-import { getRedistillLotsAction } from "../actions";
+import { getRedistillLotsAtMonthEndAction } from "../actions";
 import { reminderHintText } from "@/lib/production/exciseReminder";
 import { can, capHolderText, type Role } from "@/lib/shared/roles";
 import { visibleExciseForms } from "@/lib/production/calc";
@@ -160,16 +160,29 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
       .catch((e: unknown) => setMcErr(e instanceof Error ? e.message : "อ่านสถานะปิดเดือนไม่สำเร็จ"));
   }, [month, entityId]);
   useEffect(() => { loadClose(); setMcMsg(null); setMcNote(""); }, [loadClose]);
-  // ★ อ่านครั้งเดียวตอนเปิดแท็บ — ล็อตกลั่นซ้ำเปลี่ยนที่แท็บอื่น สลับแท็บกลับมาก็โหลดใหม่
+  // ★ อ่านตามเดือนที่ดู (ทุกล็อตที่อาจค้าง ณ สิ้นเดือนนั้น — ไม่ใช่ 50 ล็อตล่าสุด) ·
+  //   เปลี่ยนเดือน/สลับแท็บกลับมาก็โหลดใหม่ (ล็อตเปลี่ยนที่แท็บกลั่นซ้ำ)
+  // 🚨 อ่านไม่ได้ต้องฟ้อง (D89) — เดิม catch แล้ว setLots(null) = คำเตือนหายเงียบ ๆ
+  //    ซึ่งหน้าตาเหมือน "ไม่มีล็อตค้าง" ทุกประการ
+  const [lotsErr, setLotsErr] = useState<string | null>(null);
   useEffect(() => {
-    if (!active) return;
-    getRedistillLotsAction()
-      .then((r) => setLots({
-        lots: r.lots as unknown as RedistillLot[],
-        rounds: r.rounds as unknown as RedistillRound[],
-      }))
-      .catch(() => setLots(null));
-  }, [active]);
+    if (!active || !month) return;
+    let alive = true;
+    setLots(null);
+    setLotsErr(null);
+    getRedistillLotsAtMonthEndAction(month)
+      .then((r) => {
+        if (!alive) return;
+        setLots({
+          lots: r.lots as unknown as RedistillLot[],
+          rounds: r.rounds as unknown as RedistillRound[],
+        });
+      })
+      .catch((e: unknown) => {
+        if (alive) setLotsErr(e instanceof Error ? e.message : "อ่านล็อตกลั่นซ้ำไม่สำเร็จ");
+      });
+    return () => { alive = false; };
+  }, [active, month]);
 
   const st = closeStatus(mc?.rows ?? []);
   const badge = monthCloseBadge(st);
@@ -385,6 +398,16 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
 
           {/* D94 — ล็อตกลั่นซ้ำที่ค้างระหว่างทาง ณ สิ้นเดือนนี้ */}
           {(() => {
+            if (lotsErr) {
+              return (
+                <div className="mb-3 rounded-lg border border-warn-line bg-warn-bg px-3 py-2 text-sm text-warn">
+                  <p className="font-medium">ตรวจล็อตกลั่นซ้ำที่ค้างสิ้นเดือนไม่ได้ — อ่านข้อมูลไม่สำเร็จ</p>
+                  <p className="mt-1 text-xs">
+                    {lotsErr} · ยังไม่รู้ว่ามีล็อตที่กลั่นเสร็จแต่ยังไม่ปรับดีกรีหรือไม่ — ลองรีเฟรชหน้าก่อนกดปิดเดือน
+                  </p>
+                </div>
+              );
+            }
             if (!lots) return null;
             const byLot: Record<string, RedistillRound[]> = {};
             for (const r of lots.rounds) (byLot[r.lot_no] = byLot[r.lot_no] ?? []).push(r);

@@ -21,6 +21,7 @@ import {
   getRecentDraws,
   getRemainingFermentedVol,
   getRedistillLots,
+  getRedistillLotsAtMonthEnd,
   getNextLotNumber,
   getRedistillMaterials,
 } from "./data";
@@ -586,6 +587,10 @@ export async function deleteDrawLogAction(entityId: string, id: number): Promise
 //     **ห้ามประกอบข้อความใน SQL หรือในคอมโพเนนต์** (D84/D88)
 // ══════════════════════════════════════════════════════════════════════════════
 export async function getRedistillLotsAction(limit?: number) { return getRedistillLots(limit); }
+/** แท็บรายงานสรรพสามิต — ล็อตที่อาจค้าง ณ สิ้นเดือนที่ดูอยู่ (อ่านครบ ไม่ใช่ N ล่าสุด) */
+export async function getRedistillLotsAtMonthEndAction(month: string) {
+  return getRedistillLotsAtMonthEnd(month);
+}
 export async function getRedistillMaterialsAction(docRefs: string[]) {
   return getRedistillMaterials(docRefs);
 }

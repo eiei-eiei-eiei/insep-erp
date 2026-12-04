@@ -1,7 +1,8 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { mustRead } from "@/lib/shared/dbError";
-import { fetchUpTo } from "@/lib/shared/paginate";
+import { fetchAllRows, fetchUpTo } from "@/lib/shared/paginate";
+import { pendingLotWindow } from "@/lib/production/redistill";
 import { LIST_STEP } from "@/lib/shared/loadMore";
 
 /**
@@ -538,6 +539,40 @@ export async function getRedistillLots(limit: number = LIST_STEP.redistillLots +
         .order("round_no"),
       "รอบกลั่นซ้ำ",
     );
+  }
+  return { lots, rounds };
+}
+
+/**
+ * ล็อตกลั่นซ้ำที่ "อาจค้าง" ณ สิ้นเดือน + รอบของล็อตพวกนั้น — ให้แท็บรายงานสรรพสามิตเตือนก่อนปิดเดือน
+ *
+ * 🪤 เดิมใช้ `getRedistillLots()` (50 ล็อตล่าสุด) แล้วกรองต่อ ⇒ ดูเดือนเก่า/ล็อตเยอะ
+ *    ล็อตที่ค้างจริงอาจอยู่นอก 50 ตัวนั้น = **ไม่เตือนเงียบ ๆ** · ตอนนี้กรองตามเดือนฝั่ง DB
+ *    แล้วอ่านครบทุกแถว (`fetchAllRows`) — ตัวกรองเป็นฝาแฝดกับ `inPendingWindow()`
+ * ★ กิจการ: RLS `log_redistill_sel` กรอง `my_current_entity()` อยู่แล้ว (D189)
+ */
+export async function getRedistillLotsAtMonthEnd(month: string) {
+  const { monthEnd } = pendingLotWindow(month);
+  const supabase = await createClient();
+  const lots = await fetchAllRows<Record<string, unknown>>(async (from, to) => await supabase
+    .from("log_redistill")
+    .select("id, lot_no, product_name, draw_date, draw_vol, draw_abv, dilute_date, water, final_vol, final_abv, note")
+    .lte("draw_date", monthEnd)
+    .or(`dilute_date.is.null,dilute_date.gt.${monthEnd}`)
+    .order("draw_date", { ascending: true })
+    .order("id", { ascending: true })
+    .range(from, to), { label: "ล็อตกลั่นซ้ำ" });
+  const lotNos = lots.map((l) => l.lot_no as string);
+  let rounds: Record<string, unknown>[] = [];
+  if (lotNos.length > 0) {
+    rounds = await fetchAllRows<Record<string, unknown>>(async (from, to) => await supabase
+      .from("log_redistill_round")
+      .select("id, lot_no, round_no, soak_date, distill_date, start_vol, start_abv, end_vol, end_abv, note")
+      .in("lot_no", lotNos)
+      .order("lot_no")
+      .order("round_no")
+      .order("id")
+      .range(from, to), { label: "รอบกลั่นซ้ำ" });
   }
   return { lots, rounds };
 }

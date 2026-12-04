@@ -12,6 +12,7 @@
  *   ห้ามย้ายการตัดสินใจไปอยู่ในคอมโพเนนต์หรือใน SQL (บทเรียน D79/D84/D86/D88)
  */
 import { fmtIsoDMY } from "./reports";
+import { lastDayOfMonth } from "@/lib/shared/periodRange";
 
 // ── types ──────────────────────────────────────────────────────────────────────
 export type RedistillLot = {
@@ -352,4 +353,26 @@ export function lotsPendingAtMonthEnd(
     out.push({ lotNo: lot.lot_no, productName: lot.product_name, vol: s.lastVol, abv: s.lastAbv });
   }
   return out;
+}
+
+/**
+ * ช่วงของล็อตที่ "อาจค้าง" ณ สิ้นเดือน — ตัวกรองที่ server ใช้อ่านจาก DB
+ * (แทนการเอา 50 ล็อตล่าสุดมากรองต่อ ซึ่งดูเดือนเก่า/ล็อตเยอะแล้วเตือนไม่ครบ)
+ *
+ * เงื่อนไข: `draw_date <= monthEnd` และ (`dilute_date` ว่าง หรือ `dilute_date > monthEnd`)
+ * = สองข้อแรกของ `lotsPendingAtMonthEnd()` พอดี ⇒ ล็อตที่ตกตัวกรองนี้ไม่มีทางค้าง
+ * 🪤 ฝาแฝด: `inPendingWindow()` (ใช้ในเทสพิสูจน์ว่ากรองก่อนแล้วผลเท่ากับไม่กรอง)
+ *    กับ query ใน `getRedistillLotsAtMonthEnd()` — แก้ข้างหนึ่งต้องแก้อีกข้าง
+ * 🚨 month ไปต่อเป็น filter string ของ PostgREST → ตรวจรูปแบบที่นี่ (ไม่ใช่เชื่อ client)
+ */
+export function pendingLotWindow(monthStr: string): { monthEnd: string } {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthStr)) throw new Error(`เดือนไม่ถูกรูปแบบ: ${monthStr}`);
+  return { monthEnd: lastDayOfMonth(monthStr) };
+}
+
+export function inPendingWindow(lot: RedistillLot, monthStr: string): boolean {
+  const { monthEnd } = pendingLotWindow(monthStr);
+  const draw = String(lot.draw_date).slice(0, 10);
+  const dilute = lot.dilute_date ? String(lot.dilute_date).slice(0, 10) : null;
+  return draw <= monthEnd && (dilute === null || dilute > monthEnd);
 }

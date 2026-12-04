@@ -11,6 +11,8 @@ import {
   lotNoteText,
   lotBadge,
   lotsPendingAtMonthEnd,
+  pendingLotWindow,
+  inPendingWindow,
   type RedistillLot,
   type RedistillRound,
 } from "./redistill";
@@ -262,6 +264,101 @@ describe("เตือนก่อนปิดเดือน — ล็อต�
   it("ล็อตของเดือนหลัง ไม่โผล่ในเดือนก่อน", () => {
     const nextMonth = { ...LOT, lot_no: "S2/69", draw_date: "2026-11-02" };
     expect(lotsPendingAtMonthEnd([nextMonth], { "S2/69": [] }, "2026-10")).toEqual([]);
+  });
+});
+
+/**
+ * เดิมแท็บรายงานสรรพสามิตเอา 50 ล็อตล่าสุดมากรอง ⇒ ดูเดือนเก่า/ล็อตเยอะ ล็อตที่ค้างจริง
+ * หลุดนอก 50 ตัว = ไม่เตือนเงียบ ๆ · ตอนนี้ server กรองตามเดือนด้วยตัวกรองฝาแฝดของ
+ * `inPendingWindow()` แล้วอ่านครบทุกแถว
+ */
+describe("ตัวกรองล็อตที่อาจค้าง ณ สิ้นเดือน (ฝั่ง server)", () => {
+  it("วันสิ้นเดือนถูก รวมปีอธิกสุรทิน", () => {
+    expect(pendingLotWindow("2026-10").monthEnd).toBe("2026-10-31");
+    expect(pendingLotWindow("2028-02").monthEnd).toBe("2028-02-29");
+    expect(pendingLotWindow("2026-02").monthEnd).toBe("2026-02-28");
+  });
+
+  it("🚨 เดือนผิดรูปแบบ = throw (ค่านี้ไปต่อเป็น filter ของ PostgREST)", () => {
+    for (const bad of ["", "2026-13", "2026-1", "2026-10-01", "2026-10,dilute_date.is.null", "x"]) {
+      expect(() => pendingLotWindow(bad)).toThrow();
+    }
+  });
+
+  it("ขอบวัน: ยกออกวันสุดท้ายของเดือน = อยู่ในช่วง · ยกออกวันแรกเดือนถัดไป = ไม่อยู่", () => {
+    expect(inPendingWindow({ ...LOT, draw_date: "2026-10-31" }, "2026-10")).toBe(true);
+    expect(inPendingWindow({ ...LOT, draw_date: "2026-11-01" }, "2026-10")).toBe(false);
+  });
+
+  it("ขอบวัน: ปรับดีกรีวันสุดท้ายของเดือน = ปิดแล้ว · วันแรกเดือนถัดไป = ยังค้าง", () => {
+    expect(inPendingWindow({ ...LOT, dilute_date: "2026-10-31" }, "2026-10")).toBe(false);
+    expect(inPendingWindow({ ...LOT, dilute_date: "2026-11-01" }, "2026-10")).toBe(true);
+    expect(inPendingWindow({ ...LOT, dilute_date: null }, "2026-10")).toBe(true);
+  });
+
+  it("ล็อตเก่ามากที่ยังไม่ปิด ยังอยู่ในช่วงของทุกเดือนหลังจากนั้น (จุดที่ 50 ล็อตล่าสุดพลาด)", () => {
+    const old = { ...LOT, lot_no: "S1/68", draw_date: "2025-01-05" };
+    expect(inPendingWindow(old, "2026-10")).toBe(true);
+  });
+
+  it("🪤 ฝาแฝด: กรองด้วยช่วงก่อนแล้วผลเตือนเท่ากับไม่กรองเลย — ทุกเดือน ทุกล็อต", () => {
+    // ล็อตหลายแบบ: ยังไม่กลั่น · กลั่นแล้วไม่ปิด · ปิดเดือนเดียวกัน · ปิดเดือนถัดไป · ข้ามปี
+    const lots: RedistillLot[] = [
+      { ...LOT, lot_no: "A", draw_date: "2026-01-10" },
+      { ...LOT, lot_no: "B", draw_date: "2026-02-27", dilute_date: "2026-02-28" },
+      { ...LOT, lot_no: "C", draw_date: "2026-03-30", dilute_date: "2026-05-02" },
+      { ...LOT, lot_no: "D", draw_date: "2026-06-15" },
+      { ...LOT, lot_no: "E", draw_date: "2025-12-31", dilute_date: "2026-01-01" },
+      { ...LOT, lot_no: "F", draw_date: "2026-12-31" },
+    ];
+    const rnd = (lot: string, d: string): RedistillRound => ({ ...R2, lot_no: lot, distill_date: d });
+    const roundsByLot: Record<string, RedistillRound[]> = {
+      A: [rnd("A", "2026-01-20")],
+      B: [rnd("B", "2026-02-28")],
+      C: [rnd("C", "2026-04-02")],
+      D: [],
+      E: [rnd("E", "2025-12-31")],
+      F: [rnd("F", "2026-12-31")],
+    };
+    const months: string[] = [];
+    for (let y = 2025; y <= 2027; y++) for (let m = 1; m <= 12; m++) months.push(`${y}-${String(m).padStart(2, "0")}`);
+    let warned = 0;
+    for (const mo of months) {
+      const all = lotsPendingAtMonthEnd(lots, roundsByLot, mo);
+      const filtered = lotsPendingAtMonthEnd(lots.filter((l) => inPendingWindow(l, mo)), roundsByLot, mo);
+      expect(filtered, mo).toEqual(all);
+      warned += all.length;
+    }
+    expect(warned).toBeGreaterThan(0); // ชุดข้อมูลต้องมีเคสที่เตือนจริง ไม่งั้นเทสผ่านเพราะว่างทั้งคู่
+  });
+});
+
+/**
+ * ตัวกรองฝั่ง server ต้องตรงกับ `inPendingWindow()` และแท็บรายงานต้องไม่กลับไปใช้ N ล่าสุด
+ * (เทสอ่านซอร์ส — ตรวจโค้ดจริง ไม่ใช่คอมเมนต์ · D92/D95)
+ */
+describe("แท็บรายงานสรรพสามิตอ่านล็อตตามเดือน — ไม่ใช่ 50 ล็อตล่าสุด", () => {
+  const ROOT = path.resolve(__dirname, "../..");
+  const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const data = stripComments(readFileSync(path.join(ROOT, "app/(app)/production/data.ts"), "utf8"));
+  const tab = stripComments(readFileSync(path.join(ROOT, "app/(app)/production/_components/ExciseTab.tsx"), "utf8"));
+
+  it("loader กรองฝั่ง DB ตรงกับ inPendingWindow และอ่านครบทุกแถว", () => {
+    const body = data.slice(data.indexOf("export async function getRedistillLotsAtMonthEnd"));
+    const fn = body.slice(0, body.indexOf("\nexport ", 10));
+    expect(fn).toContain('.lte("draw_date", monthEnd)');
+    expect(fn).toContain("`dilute_date.is.null,dilute_date.gt.${monthEnd}`");
+    expect(fn).toContain("pendingLotWindow(month)");
+    expect(fn).toMatch(/fetchAllRows[\s\S]*log_redistill"/);
+    expect(fn).toMatch(/fetchAllRows[\s\S]*log_redistill_round"/);
+    expect(fn).not.toContain("topRows");
+  });
+
+  it("แท็บใช้ตัวอ่านตามเดือน และอ่านไม่ได้ต้องฟ้อง (ไม่ setLots(null) เงียบ ๆ)", () => {
+    expect(tab).toContain("getRedistillLotsAtMonthEndAction(month)");
+    expect(tab).not.toMatch(/getRedistillLotsAction\s*\(/);
+    expect(tab).not.toMatch(/catch\(\s*\(\)\s*=>\s*setLots\(null\)\s*\)/);
+    expect(tab).toContain("setLotsErr(");
   });
 });
 
