@@ -13,7 +13,7 @@ function img(w: number, h: number, bg: [number, number, number, number], r: { x:
   return d;
 }
 
-describe("D207 ตัดขอบว่าง", () => {
+describe("D208 ตัดขอบว่าง", () => {
   it("พื้นโปร่ง: ตัดเหลือตัวโลโก้ + เผื่อ 2 px", () => {
     const d = img(100, 60, [0, 0, 0, 0], { x: 20, y: 10, w: 50, h: 30 });
     expect(hasTransparency(d)).toBe(true);
@@ -35,7 +35,7 @@ describe("D207 ตัดขอบว่าง", () => {
   });
 });
 
-describe("D207 ย่อ", () => {
+describe("D208 ย่อ", () => {
   it("ใหญ่ = ย่อตามสัดส่วนให้อยู่ใน 1200×600", () => {
     expect(fitWithin(4000, 3000)).toEqual({ w: 800, h: 600 });
     expect(fitWithin(4800, 1200)).toEqual({ w: 1200, h: 300 });
@@ -45,7 +45,7 @@ describe("D207 ย่อ", () => {
   });
 });
 
-describe("D207 คำเตือน", () => {
+describe("D208 คำเตือน", () => {
   it("รูปพอดี + พื้นโปร่ง = ไม่มีคำเตือน", () => {
     expect(logoShapeHints(900, 300, true)).toEqual([]);
     expect(logoShapeHints(400, 400, true)).toEqual([]);

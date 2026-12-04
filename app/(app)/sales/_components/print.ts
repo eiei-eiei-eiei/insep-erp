@@ -85,7 +85,7 @@ function companyHeader(c: CompanyInfo, rightTitle: string, rightEng: string, cop
   const sub = [esc(c.address), esc(c.taxLine)].filter(Boolean).join("<br>");
   const nameBlock = `<h1 style="margin:0;font-size:24px;color:#0f172a;font-weight:600;">${title}</h1>
       <p style="margin:5px 0 0 0;font-size:11px;color:#334155;line-height:1.4;">${sub}</p>`;
-  // D207 — โลโก้ตามตำแหน่ง/ขนาดของกิจการ · "" = ไม่มีโลโก้/ไม่แสดง ⇒ ช่องซ้ายเหมือนเดิมทุกตัวอักษร (golden S20)
+  // D208 — โลโก้ตามตำแหน่ง/ขนาดของกิจการ · "" = ไม่มีโลโก้/ไม่แสดง ⇒ ช่องซ้ายเหมือนเดิมทุกตัวอักษร (golden S20)
   const pos = c.logoPosition ?? DEFAULT_DOC_LOGO_POSITION;
   const logo = docLogoImg(c.logoUrl, pos, c.logoSize ?? DEFAULT_DOC_LOGO_SIZE);
   const left = !logo
@@ -102,7 +102,7 @@ function companyHeader(c: CompanyInfo, rightTitle: string, rightEng: string, cop
       ${nameBlock}
       </div></div>
     `;
-  // D207 — มีโลโก้: ช่องขวา (ชื่อเอกสาร · nowrap) กว้างเท่าตัวหนังสือ ช่องซ้ายได้ที่เหลือทั้งหมด
+  // D208 — มีโลโก้: ช่องขวา (ชื่อเอกสาร · nowrap) กว้างเท่าตัวหนังสือ ช่องซ้ายได้ที่เหลือทั้งหมด
   //   (คง 50/50 แล้วโลโก้กว้าง 45 มม. ⇒ ชื่อบริษัทเหลือ ~45 มม. ตัดเป็น 6 บรรทัด — เจอตอนเทสพรีวิว)
   //   ไม่มีโลโก้ = 50/50 เดิมทุกตัวอักษร
   const [lw, rw] = logo ? ["", "width:1%;padding-left:4mm;"] : ["width:50%;", "width:50%;"];

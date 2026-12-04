@@ -15,7 +15,7 @@ import { COMPANY, ITEMS, vatOrder } from "./salesDocHtml.fixtures";
 
 const URL = "https://p.supabase.co/storage/v1/object/public/branding/t/EID01/entity-a.png";
 
-describe("D207 ชุดปิดตำแหน่ง/ขนาด", () => {
+describe("D208 ชุดปิดตำแหน่ง/ขนาด", () => {
   it("ค่าแปลก = ค่าเริ่มต้น (ซ้ายของชื่อ · กลาง)", () => {
     expect(toDocLogoPosition("x")).toBe("left");
     expect(toDocLogoPosition(null)).toBe("left");
@@ -42,7 +42,7 @@ describe("D207 ชุดปิดตำแหน่ง/ขนาด", () => {
   });
 });
 
-describe("D207 docLogoImg", () => {
+describe("D208 docLogoImg", () => {
   it("ไม่มีลิงก์ · ไม่แสดง · ไม่ใช่ http(s) = ไม่วาด", () => {
     expect(docLogoImg("", "left", "m")).toBe("");
     expect(docLogoImg(URL, "none", "m")).toBe("");
@@ -59,7 +59,7 @@ describe("D207 docLogoImg", () => {
   });
 });
 
-describe("D207 หัวเอกสารขาย", () => {
+describe("D208 หัวเอกสารขาย", () => {
   const withLogo = (pos: string, size = "m") =>
     companyFromEntity({ name: "บริษัท ทดสอบ จำกัด", tax_id: "0105558123456", logo_url: URL, doc_logo_position: pos, doc_logo_size: size });
   it("ไม่มีโลโก้ = CompanyInfo ไม่มี key โลโก้ (object เดิม) และหัวไม่มีรูป", () => {
@@ -98,7 +98,7 @@ describe("D207 หัวเอกสารขาย", () => {
   });
 });
 
-describe("D207 บิลบาร์: โลโก้มีเพดานสูงด้วย (เดิมมีแต่กว้าง — โลโก้สี่เหลี่ยม/แนวตั้งสูง 40-80 มม.)", () => {
+describe("D208 บิลบาร์: โลโก้มีเพดานสูงด้วย (เดิมมีแต่กว้าง — โลโก้สี่เหลี่ยม/แนวตั้งสูง 40-80 มม.)", () => {
   it("CSS กระดาษ 80/58 มม. มี max-height ตาม BAR_LOGO_MAX_H_MM + contain", async () => {
     const { receiptCss, BAR_LOGO_MAX_H_MM, barLogoMaxWmm } = await import("@/lib/bar/print80");
     for (const p of [80, 58] as const) {

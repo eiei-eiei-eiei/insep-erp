@@ -77,7 +77,7 @@ export function CompanyCard({
   const logo = useSaver();
   const ent = entities.find((e) => e.entity_id === entityId);
   const savedLogo = ent?.logo_url ?? "";
-  // D207 — ตำแหน่ง/ขนาดบนหัวเอกสารขาย (ชุดปิด · ค่าแปลกจาก DB = ค่าเริ่มต้น)
+  // D208 — ตำแหน่ง/ขนาดบนหัวเอกสารขาย (ชุดปิด · ค่าแปลกจาก DB = ค่าเริ่มต้น)
   const savedPos = toDocLogoPosition(ent?.doc_logo_position);
   const savedSize = toDocLogoSize(ent?.doc_logo_size);
   const [logoUrl, setLogoUrl] = useState(savedLogo);
@@ -107,7 +107,7 @@ export function CompanyCard({
           address: form.address,
           phone: form.phone,
           bank_line: form.bankLine,
-          // D207 — ตัวอย่างหัวกระดาษของข้อมูลกิจการแสดงโลโก้ตามค่าที่ **บันทึกแล้ว** (ปรับที่การ์ดโลโก้)
+          // D208 — ตัวอย่างหัวกระดาษของข้อมูลกิจการแสดงโลโก้ตามค่าที่ **บันทึกแล้ว** (ปรับที่การ์ดโลโก้)
           logo_url: savedLogo,
           doc_logo_position: savedPos,
           doc_logo_size: savedSize,
@@ -281,7 +281,7 @@ export function CompanyCard({
           entityId={entityId}
           emptyText="ไม่มีโลโก้ (ใช้ตัวอักษรแรก)"
         />
-        {/* D207 — ตำแหน่ง/ขนาดบนหัวเอกสารขาย (ชุดปิด — ทุกขนาดทดสอบแล้วว่าไม่ชนชื่อเอกสารฝั่งขวา) */}
+        {/* D208 — ตำแหน่ง/ขนาดบนหัวเอกสารขาย (ชุดปิด — ทุกขนาดทดสอบแล้วว่าไม่ชนชื่อเอกสารฝั่งขวา) */}
         {sections.salesDocs && (
           <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="ตำแหน่งบนหัวเอกสารขาย">

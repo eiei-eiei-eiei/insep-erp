@@ -24,7 +24,7 @@ export type EntityDocRow = {
   bank_line?: string | null;
   /** จดทะเบียน VAT ไหม (4.3) — ไม่จด = ออกใบกำกับภาษีไม่ได้ ตาม ม.86/13 */
   is_vat?: boolean | null;
-  /** D205/D207 — โลโก้ + ตำแหน่ง/ขนาดบนหัวเอกสารขาย */
+  /** D205/D208 — โลโก้ + ตำแหน่ง/ขนาดบนหัวเอกสารขาย */
   logo_url?: string | null;
   doc_logo_position?: string | null;
   doc_logo_size?: string | null;
@@ -53,7 +53,7 @@ export type CompanyInfo = {
    */
   dateFormat?: DateFormat;
   /**
-   * D207 — โลโก้บนหัวเอกสาร (มีเฉพาะเมื่อกิจการตั้งโลโก้ไว้ · ไม่มี key = หัวเอกสารเหมือนเดิมทุกตัวอักษร)
+   * D208 — โลโก้บนหัวเอกสาร (มีเฉพาะเมื่อกิจการตั้งโลโก้ไว้ · ไม่มี key = หัวเอกสารเหมือนเดิมทุกตัวอักษร)
    * ตำแหน่ง/ขนาดเป็นชุดปิด (lib/sales/docLogo)
    */
   logoUrl?: string;
