@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
+import { tabUrlToWrite } from "@/lib/shared/tabUrlSync";
 import { usePathname, useSearchParams } from "next/navigation";
 import { labelFromSlug } from "@/lib/shared/tabs";
 import { WORKSPACES } from "@/lib/shared/workspaces";
@@ -22,8 +23,7 @@ import { usePageTitle } from "@/lib/shared/pageGuardHost";
  * 🪤 และไม่ push เข้า history — ไม่งั้นกดปุ่ม back ของเบราว์เซอร์จะต้องย้อนทีละแท็บ
  *    กว่าจะออกจากหน้าได้
  */
-/** query ที่เป็น "หัวข้อย่อยในแท็บ" — สลับแท็บแล้วต้องทิ้ง (ใช้ซ้ำชื่อเดียวกันหลายแท็บ) */
-export const SUB_PARAMS = ["sec", "view"] as const;
+export { SUB_PARAMS } from "@/lib/shared/tabUrlSync";
 
 export function useTabUrl(
   workspaceKey: string,
@@ -44,9 +44,6 @@ export function useTabUrl(
   // ชื่อแท็บเบราว์เซอร์ = แท็บ · โมดูล (D173 เฟส 5 — เปิดหลายแท็บแล้วแยกออก)
   usePageTitle([labelFromSlug(workspaceKey, toSlug(tab)), WORKSPACES.find((w) => w.key === workspaceKey)?.label]);
 
-  // ★ ต้องจำ slug ล่าสุดที่ "เราเขียนเอง" ไว้ ไม่งั้น effect ทั้งสองจะไล่ตีกันไปมา
-  const written = useRef<string | null>(null);
-
   // 1) URL → state
   useEffect(() => {
     const label = labelFromSlug(workspaceKey, urlSlug);
@@ -56,16 +53,14 @@ export function useTabUrl(
   }, [urlSlug, workspaceKey]);
 
   // 2) state → URL
+  // 🐞 D211 — เทียบกับ URL จริงตอนนี้ (`window.location.search`) เท่านั้น · เดิมจำ slug ที่เขียนเองไว้ใน ref
+  //   แล้วข้ามถ้าตรง ⇒ หลังไปแท็บอื่นผ่านดร็อปดาวน์ กดกลับแท็บเดิมแล้ว URL ไม่ตาม → ดร็อปดาวน์ไปแท็บนั้น
+  //   กลายเป็นลิงก์ URL เดิม = ไม่สลับแท็บ ไม่โหลดใหม่ (ตัดสินใน lib/shared/tabUrlSync · มีเทส)
+  //   ไม่ไล่ตีกันกับข้อ 1: เขียน S → urlSlug เป็น S → setTab(S) = ค่าเดิม ไม่ render ซ้ำ
+  // D195: หัวข้อย่อย (?sec= ?view=) เป็นของแท็บเดิม — tabUrlToWrite ลบให้
   useEffect(() => {
-    const slug = toSlug(tab);
-    if (!slug || slug === urlSlug || slug === written.current) return;
-    written.current = slug;
-    const params = new URLSearchParams(Array.from(sp.entries()));
-    params.set("tab", slug);
-    // D195: หัวข้อย่อยเป็นของแท็บเดิม (ตั้งค่า ?sec= · สต็อกบาร์ ?view=) — ไม่ลบ = ติดไปแท็บใหม่
-    //   (เจอ /bar?tab=stock&sec=money · /payroll?tab=employees&sec=rates) แล้วรีเฟรช/ก๊อปลิงก์ได้หัวข้อผิด
-    for (const k of SUB_PARAMS) params.delete(k);
-    window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
+    const next = tabUrlToWrite(toSlug(tab), window.location.search, pathname);
+    if (next) window.history.replaceState(null, "", next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, pathname]);
 }
