@@ -19,6 +19,7 @@ import {
 import { XYChart, type XYSeries } from "./XYChart";
 import { Card, Help, Select } from "./ui";
 import { CHART_COLORS } from "@/lib/shared/chart";
+import { LoadError } from "@/lib/shared/ui";
 import type { Product } from "./types";
 
 const PAL = CHART_COLORS; // ชุดสีกราฟตาม token (เปลี่ยนตามโหมดสว่าง/มืด)
@@ -53,10 +54,17 @@ export function HistoryTab({ products }: { products: Product[] }) {
     return m;
   }, [products]);
 
-  useEffect(() => { getHistoryBatchesAction().then(setLists); }, []);
+  // D212 — อ่านรายชื่อ batch ไม่ได้ต้องฟ้อง ไม่ใช่รายชื่อว่าง (D89)
+  const [listErr, setListErr] = useState(false);
+  const [listTick, setListTick] = useState(0);
+  useEffect(() => {
+    setListErr(false);
+    getHistoryBatchesAction().then(setLists).catch(() => setListErr(true));
+  }, [listTick]);
 
   return (
     <div className="space-y-6">
+      <LoadError err={listErr} onRetry={() => setListTick((n) => n + 1)} what="รายชื่อ batch" />
       <FermentCompare list={lists.ferment} />
       <DistillCompare list={lists.distill} degreeMap={degreeMap} />
       {/*
@@ -74,12 +82,17 @@ export function HistoryTab({ products }: { products: Product[] }) {
 function FermentCompare({ list }: { list: BatchInfo[] }) {
   const [sel, setSel] = useState<string[]>([]);
   const [data, setData] = useState<Record<string, FermentRead[]>>({});
+  const [err, setErr] = useState(false);
+  const [tick, setTick] = useState(0);
   const startMap = useMemo(() => Object.fromEntries(list.map((b) => [b.batch, b.startDate])), [list]);
 
   useEffect(() => {
     if (sel.length === 0) { setData({}); return; }
-    getFermentMultiAction(sel).then((d) => setData(d as Record<string, FermentRead[]>));
-  }, [sel]);
+    setErr(false);
+    getFermentMultiAction(sel)
+      .then((d) => setData(d as Record<string, FermentRead[]>))
+      .catch(() => setErr(true)); // D212 — อ่านไม่ได้ ≠ ไม่มีค่าวัด
+  }, [sel, tick]);
 
   const toggle = (b: string) => setSel((s) => (s.includes(b) ? s.filter((x) => x !== b) : [...s, b]));
 
@@ -94,6 +107,7 @@ function FermentCompare({ list }: { list: BatchInfo[] }) {
 
   return (
     <Card title="เทียบการหมัก (Brix / pH / อุณหภูมิ) — วันจากเริ่มหมัก">
+      <LoadError err={err} onRetry={() => setTick((n) => n + 1)} what="ค่าติดตามหมัก" />
       <BatchPicker list={list} sel={sel} onToggle={toggle} />
       {sel.length === 0 ? (
         <p className="mt-3 text-sm text-faint">เลือก batch (คลิกได้หลายอัน) เพื่อเทียบกราฟ</p>
@@ -149,6 +163,8 @@ function DistillCompare({ list, degreeMap, redistill = false }: {
 }) {
   const [sel, setSel] = useState<string[]>([]);
   const [data, setData] = useState<Record<string, DistillRead[]>>({});
+  const [err, setErr] = useState(false);
+  const [tick, setTick] = useState(0);
   const [final, setFinal] = useState<Record<string, { vol: number; abv: number }>>({});
   const [metric, setMetric] = useState<"abv20" | "vapor_temp" | "cum_vol">("abv20");
   const [xaxis, setXaxis] = useState<"minute" | "cum">("minute");
@@ -156,11 +172,14 @@ function DistillCompare({ list, degreeMap, redistill = false }: {
 
   useEffect(() => {
     if (sel.length === 0) { setData({}); setFinal({}); return; }
-    getDistillMultiAction(sel, redistill).then((res) => {
-      setData(res.data as Record<string, DistillRead[]>);
-      setFinal(res.final as Record<string, { vol: number; abv: number }>);
-    });
-  }, [sel, redistill]);
+    setErr(false);
+    getDistillMultiAction(sel, redistill)
+      .then((res) => {
+        setData(res.data as Record<string, DistillRead[]>);
+        setFinal(res.final as Record<string, { vol: number; abv: number }>);
+      })
+      .catch(() => setErr(true)); // D212 — อ่านไม่ได้ ≠ ไม่มีค่าที่อ่าน
+  }, [sel, redistill, tick]);
 
   const toggle = (b: string) => setSel((s) => (s.includes(b) ? s.filter((x) => x !== b) : [...s, b]));
 
@@ -193,6 +212,7 @@ function DistillCompare({ list, degreeMap, redistill = false }: {
       title={redistill ? "เทียบการกลั่นซ้ำ (overlay ต่อหม้อ)" : "เทียบการกลั่น (overlay ต่อหม้อ) + สรุปหัวใจ/Yield"}
       help="หัวใจ = ค่าจริงจาก log_distill ถ้าปิด batch แล้ว · Yield = ปริมาณ@ดีกรีเป้าหมาย ÷ น้ำหมักที่กลั่น"
     >
+      <LoadError err={err} onRetry={() => setTick((n) => n + 1)} what="ค่าที่อ่านระหว่างกลั่น" />
       <BatchPicker list={list} sel={sel} onToggle={toggle} />
       {sel.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-3 text-sm">

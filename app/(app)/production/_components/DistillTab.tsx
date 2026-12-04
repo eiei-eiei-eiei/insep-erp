@@ -2,7 +2,7 @@
 
 import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP, splitMore } from "@/lib/shared/loadMore";
-import { Combobox, useConfirm } from "@/lib/shared/ui";
+import { Combobox, LoadError, useConfirm } from "@/lib/shared/ui";
 import { useCallback, useEffect, useState } from "react";
 import { correctAbvTo20C } from "@/lib/abv";
 import { closeBatchSummary } from "@/lib/production/calc";
@@ -96,13 +96,26 @@ export function DistillTab({
     return correctAbvTo20C(abvObs, tempSpirit);
   })();
 
+  const [runsErr, setRunsErr] = useState(false);
   const loadReadings = useCallback(async (b: string) => {
     if (!b) {
+      setRunsErr(false);
       setReadings([]);
       setActiveRun(null);
       return;
     }
-    const rows = (await getDistillRunsAction(b)) as RunRow[];
+    // 🚨 D212 — อ่านไม่ได้เดิม = [] ⇒ จอนึกว่ายังไม่เริ่มหม้อ แล้วผู้ใช้กดเริ่มหม้อซ้ำ
+    //    ตอนนี้ฟ้องแถบแดง + ปิดปุ่มเริ่มหม้อจนกว่าจะอ่านได้
+    let rows: RunRow[];
+    try {
+      rows = (await getDistillRunsAction(b)) as RunRow[];
+      setRunsErr(false);
+    } catch {
+      setRunsErr(true);
+      setReadings([]);
+      setActiveRun(null);
+      return;
+    }
     setReadings(rows);
     // resume: หม้อล่าสุดที่ยังไม่มีแถว "จบหม้อ" = กำลังกลั่นอยู่ → ตั้ง activeRun อัตโนมัติ
     // (กันหม้อ phantom เมื่อรีเฟรช/สลับ browser ระหว่างกลั่น — ใช้ข้อมูลที่มีอยู่ ไม่แตะสูตร P8)
@@ -237,7 +250,7 @@ export function DistillTab({
           )}
           {batch && (
             <div className="flex items-end">
-              <SaveButton pending={pending} onClick={startPot}>
+              <SaveButton pending={pending} onClick={startPot} disabled={runsErr}>
                 + เริ่มหม้อใหม่
               </SaveButton>
               {activeRun && (
@@ -248,6 +261,13 @@ export function DistillTab({
             </div>
           )}
         </div>
+        {batch && runsErr && (
+          <div className="mt-3">
+            {/* D83 — ปุ่มเริ่มหม้อเทาเพราะข้อนี้ (บอกบนจอ ไม่ใช่ใน title=) */}
+            <LoadError err onRetry={() => loadReadings(batch)} what="ค่าที่บันทึกไว้ของ batch นี้" />
+            <p className="text-xs text-crit">ปุ่มเริ่มหม้อใหม่ปิดไว้ก่อน — ยังไม่รู้ว่ามีหม้อที่กลั่นค้างอยู่หรือไม่ (กันเปิดหม้อซ้ำ)</p>
+          </div>
+        )}
         {batch && (
           <p className="mt-2 text-xs text-faint">
             กรอก <b>น้ำหมักที่เข้าหม้อ</b> ก่อนกดเริ่มหม้อ เพื่อให้หน้า <b>ประวัติ/เทียบ</b> คำนวณ Yield ให้ได้

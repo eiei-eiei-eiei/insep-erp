@@ -2,7 +2,7 @@
 
 import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP, splitMore } from "@/lib/shared/loadMore";
-import { Combobox, useConfirm } from "@/lib/shared/ui";
+import { Combobox, LoadError, useConfirm } from "@/lib/shared/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { correctAbvTo20C } from "@/lib/abv";
 import { closeBatchSummary } from "@/lib/production/calc";
@@ -146,9 +146,20 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
     return () => { live = false; };
   }, [productName, lots]);
 
+  const [runsErr, setRunsErr] = useState(false);
   const loadReadings = useCallback(async (l: string) => {
-    if (!l) { setReadings([]); setActiveRun(null); return; }
-    const rows = (await getDistillRunsAction(l, true)) as RunRow[];
+    if (!l) { setRunsErr(false); setReadings([]); setActiveRun(null); return; }
+    // 🚨 D212 — อ่านไม่ได้เดิม = [] ⇒ จอนึกว่ายังไม่เริ่มหม้อ → เปิดหม้อซ้ำ · ฟ้อง + ปิดปุ่มเริ่มหม้อ
+    let rows: RunRow[];
+    try {
+      rows = (await getDistillRunsAction(l, true)) as RunRow[];
+      setRunsErr(false);
+    } catch {
+      setRunsErr(true);
+      setReadings([]);
+      setActiveRun(null);
+      return;
+    }
     setReadings(rows);
     const maxPot = rows.reduce((m, r) => Math.max(m, Number(r.pot_no) || 0), 0);
     if (maxPot > 0) {
@@ -535,12 +546,18 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
 
           {!closed && (
             <Card title={`ค่าระหว่างกลั่นซ้ำ — ล็อต ${lot.lot_no}`}>
+              {runsErr && (
+                <>
+                  <LoadError err onRetry={() => loadReadings(lotNo)} what="ค่าที่บันทึกไว้ของล็อตนี้" />
+                  <p className="mb-3 text-xs text-crit">ปุ่มเริ่มหม้อใหม่ปิดไว้ก่อน — ยังไม่รู้ว่ามีหม้อที่กลั่นค้างอยู่หรือไม่ (กันเปิดหม้อซ้ำ)</p>
+                </>
+              )}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <Field label="ปริมาณที่เข้าหม้อ (ล.) — ไม่บังคับ">
                   <NumInput value={potCharge} onChange={(e) => setPotCharge(e.target.value)} />
                 </Field>
                 <div className="flex items-end">
-                  <SaveButton pending={pending} onClick={startPot}>+ เริ่มหม้อใหม่</SaveButton>
+                  <SaveButton pending={pending} onClick={startPot} disabled={runsErr}>+ เริ่มหม้อใหม่</SaveButton>
                   {activeRun && (
                     <span className="ml-3 self-center text-sm text-ok">● กำลังกลั่นหม้อที่ {activeRun.potNo}</span>
                   )}

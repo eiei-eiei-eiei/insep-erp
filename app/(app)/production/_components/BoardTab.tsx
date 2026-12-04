@@ -9,6 +9,7 @@ import { Card, TextInput } from "./ui";
 import { IconCheck, IconFlame, IconFlask, IconRefresh } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { SkeletonStats } from "@/lib/shared/page";
+import { LoadError } from "@/lib/shared/ui";
 
 const STAGE_STYLE: Record<BatchCard["stage"], string> = {
   "ลงหมัก": "bg-raised text-muted",
@@ -45,9 +46,14 @@ export function BoardTab({
   const [showClosed, setShowClosed] = useState(false);
   const [q, setQ] = useState("");
 
+  const [err, setErr] = useState(false);
   const load = useCallback((lim: number = LIST_STEP.batchBoardRows) => {
     setMore(true);
-    getBatchBoardAction(lim).then((r) => { setRows(r.cards); setHasMore(r.hasMore); setLimitRows(lim); setLoading(false); setMore(false); });
+    setErr(false);
+    getBatchBoardAction(lim)
+      .then((r) => { setRows(r.cards); setHasMore(r.hasMore); setLimitRows(lim); setLoading(false); setMore(false); })
+      // D212 — เดิมไม่มี catch = ค้างโครงร่าง "กำลังโหลด" ตลอดไป · ★ ไม่ล้างการ์ดเดิม (D89)
+      .catch(() => { setErr(true); setLoading(false); setMore(false); });
   }, []);
   useEffect(() => { if (active) load(); }, [active, load]);
 
@@ -70,9 +76,11 @@ export function BoardTab({
         <span className="ml-auto text-xs text-faint">{filtered.length} batch</span>
       </div>
 
+      {/* D212 — อ่านไม่ได้ต้องฟ้อง ไม่ใช่ "ยังไม่มี batch" (D89) */}
+      <LoadError err={err} onRetry={() => load(limitRows)} what="กระดาน batch" />
       {loading ? (
         <SkeletonStats count={6} mdCols={3} what="กระดาน batch" />
-      ) : filtered.length === 0 ? (
+      ) : err && rows.length === 0 ? null : filtered.length === 0 ? (
         <p className="py-8 text-center text-faint">— ยังไม่มี batch —</p>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">

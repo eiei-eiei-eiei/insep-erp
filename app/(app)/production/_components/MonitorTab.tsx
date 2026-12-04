@@ -1,6 +1,6 @@
 "use client";
 
-import { Combobox, useConfirm } from "@/lib/shared/ui";
+import { Combobox, LoadError, useConfirm } from "@/lib/shared/ui";
 import { useCallback, useEffect, useState } from "react";
 import { getFermentMonitorAction, saveFermentMonitorAction, updateFermentMonitorAction, deleteFermentMonitorAction } from "../actions";
 import { Card, Field, MissingHint, NumInput, SaveButton, TextInput, todayISO, useSaver } from "./ui";
@@ -44,14 +44,22 @@ export function MonitorTab({
   const [temp, setTemp] = useState("");
   const [note, setNote] = useState("");
   const [history, setHistory] = useState<MonitorRow[]>([]);
+  const [histErr, setHistErr] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
   const [edit, setEdit] = useState<EditFields>({ measureDate: "", measureTime: "", ph: "", brix: "", temp: "", note: "" });
 
   const productName = batches.find((b) => b.batch === batch)?.productName ?? "";
 
   const load = useCallback(async (b: string) => {
-    if (!b) { setHistory([]); return; }
-    setHistory((await getFermentMonitorAction(b)) as MonitorRow[]);
+    if (!b) { setHistory([]); setHistErr(false); return; }
+    // D212 — อ่านไม่ได้ ≠ "ยังไม่มีค่าวัด" (D89)
+    try {
+      setHistory((await getFermentMonitorAction(b)) as MonitorRow[]);
+      setHistErr(false);
+    } catch {
+      setHistory([]);
+      setHistErr(true);
+    }
   }, []);
 
   useEffect(() => { load(batch); }, [batch, load]);
@@ -130,7 +138,8 @@ export function MonitorTab({
 
       {batch && (
         <Card title={`กราฟแนวโน้มการหมัก — ${batch}`}>
-          {history.length === 0 ? (
+          <LoadError err={histErr} onRetry={() => load(batch)} what="ค่าติดตามหมัก" />
+          {histErr ? null : history.length === 0 ? (
             <p className="text-sm text-faint">ยังไม่มีค่าวัดของ batch นี้</p>
           ) : (
             <>
