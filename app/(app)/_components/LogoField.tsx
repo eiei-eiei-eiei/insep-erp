@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { uploadLogoAction } from "../actions";
 import { Button } from "@/lib/shared/page";
 import { Help, TextInput, useSaver } from "@/lib/shared/ui";
-import { LOGO_MAX_BYTES, LOGO_RULE_TEXT, logoUrlError, logoUrlHint, type LogoPurpose } from "@/lib/shared/logo";
+import { LOGO_MAX_BYTES, logoUrlError, logoUrlHint, type LogoPurpose } from "@/lib/shared/logo";
+import { LOGO_SIZE_ADVICE, prepareLogoFile, type PreparedLogo } from "@/lib/shared/logoImage";
 
 /**
  * ช่องโลโก้ (D205) — ปุ่มอัปโหลดรูป + พรีวิว + ช่องวางลิงก์ (ยังวางลิงก์เองได้)
@@ -13,6 +14,8 @@ import { LOGO_MAX_BYTES, LOGO_RULE_TEXT, logoUrlError, logoUrlHint, type LogoPur
  * ★ อัปโหลดแล้ว **แค่เติมลิงก์ลงช่อง** — ยังไม่บันทึก ผู้ใช้กดบันทึกของการ์ดเอง (ตัวเตือน "ยังไม่ได้บันทึก" ทำงานเหมือนช่องอื่น)
  *   ไฟล์เก่าของช่องนี้ถูกลบตอนบันทึก (ไม่ใช่ตอนอัปโหลด — อัปแล้วไม่บันทึก รูปเดิมต้องยังขึ้น)
  * ★ ไม่ใช้ `<Field>` เพราะนั่นคือ `<label>` — ปุ่มข้างในจะโดนคลิกแทนกันเมื่อแตะป้าย
+ * ★ D207 — ก่อนส่ง: ตัดขอบว่าง + ย่อให้อยู่ใน 1,200×600 (`prepareLogoFile`) แล้วบอกขนาดจริง + คำเตือนรูปทรง (เหลือง ไม่บล็อก)
+ *   ถอดรหัสรูปไม่ได้ = ส่งไฟล์เดิม ให้ server ตอบว่าไม่ใช่รูป (ข้อความเดียวกับเดิม)
  */
 export function LogoField({
   label,
@@ -34,7 +37,9 @@ export function LogoField({
   emptyText?: string;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const { pending, run, setMsg } = useSaver();
+  const { pending, run } = useSaver();
+  // D207 — ผลการเตรียมรูปของลิงก์ที่อัปล่าสุด (โชว์เฉพาะเมื่อช่องยังเป็นลิงก์นั้น — แก้ช่องเอง = หายไป)
+  const [info, setInfo] = useState<{ url: string; p: PreparedLogo } | null>(null);
   const url = value.trim();
   const err = logoUrlError(url);
   const hint = err ? null : logoUrlHint(url);
@@ -43,19 +48,30 @@ export function LogoField({
     const file = e.target.files?.[0];
     e.target.value = ""; // เลือกไฟล์เดิมซ้ำได้ (ไม่งั้น onChange ไม่ยิงรอบสอง)
     if (!file) return;
-    // ตรวจขนาดก่อนส่ง — ไฟล์ใหญ่เกินเพดานของ server action จะได้ error ที่อ่านไม่รู้เรื่อง
-    if (file.size > LOGO_MAX_BYTES) {
-      setMsg({ ok: false, text: `ไฟล์ใหญ่ ${(file.size / 1024 / 1024).toFixed(2)} MB — เกิน 1 MB ย่อรูปก่อน` });
-      return;
-    }
-    const fd = new FormData();
-    fd.set("file", file);
-    fd.set("purpose", purpose);
-    fd.set("entityId", entityId);
-    run(() => uploadLogoAction(fd), "อัปโหลดรูปแล้ว — กดบันทึกของการ์ดนี้เพื่อใช้รูปนี้", (data) => {
-      if (typeof data === "string") onChange(data);
-    });
+    let prepared: PreparedLogo | null = null;
+    run(
+      async () => {
+        prepared = await prepareLogoFile(file, LOGO_MAX_BYTES);
+        const up = prepared?.file ?? file;
+        // ตรวจขนาดก่อนส่ง (หลังย่อแล้ว) — ไฟล์ใหญ่เกินเพดานของ server action จะได้ error ที่อ่านไม่รู้เรื่อง
+        if (up.size > LOGO_MAX_BYTES) {
+          return { ok: false, error: `ไฟล์ใหญ่ ${(up.size / 1024 / 1024).toFixed(2)} MB — เกิน 1 MB ย่อรูปก่อน` };
+        }
+        const fd = new FormData();
+        fd.set("file", up);
+        fd.set("purpose", purpose);
+        fd.set("entityId", entityId);
+        return uploadLogoAction(fd);
+      },
+      "อัปโหลดรูปแล้ว — กดบันทึกของการ์ดนี้เพื่อใช้รูปนี้",
+      (data) => {
+        if (typeof data !== "string") return;
+        onChange(data);
+        setInfo(prepared ? { url: data, p: prepared } : null);
+      },
+    );
   }
+  const shown = info && info.url === url ? info.p : null;
 
   return (
     <div className="text-sm">
@@ -84,7 +100,7 @@ export function LogoField({
               </Button>
             )}
           </div>
-          <span className="block text-xs text-faint">{LOGO_RULE_TEXT}</span>
+          <span className="block max-w-md text-xs text-faint">{LOGO_SIZE_ADVICE}</span>
         </div>
         <input
           ref={fileRef}
@@ -103,6 +119,18 @@ export function LogoField({
         placeholder="หรือวางลิงก์รูป https://…/logo.png"
       />
       {(err || hint) && <span className="mt-1 block text-xs text-warn">{err ?? hint}</span>}
+      {shown && (
+        <div className="mt-1 text-xs">
+          <span className="block text-faint">
+            รูปที่อัป {shown.w}×{shown.h} px
+            {(shown.trimmed || shown.resized) &&
+              ` (${[shown.trimmed && "ตัดขอบว่าง", shown.resized && "ย่อ"].filter(Boolean).join(" + ")}จาก ${shown.origW}×${shown.origH} px)`}
+          </span>
+          {shown.hints.map((h) => (
+            <span key={h} className="block text-warn">⚠ {h}</span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

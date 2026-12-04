@@ -26,6 +26,7 @@ import { revisionLabel, revisionLabelEng } from "@/lib/sales/quotationRevision";
 import { BALANCE_TAG, installmentTag, planDocRows, type PlanDocRow } from "@/lib/sales/planDocTable";
 import type { OrderItem } from "./types";
 import { mountDocViewer, viewerHead } from "@/lib/shared/docViewer";
+import { DEFAULT_DOC_LOGO_POSITION, DEFAULT_DOC_LOGO_SIZE, docLogoImg } from "@/lib/sales/docLogo";
 
 export type { CompanyInfo };
 
@@ -82,12 +83,32 @@ const VIEWER_HEAD = viewerHead(
 function companyHeader(c: CompanyInfo, rightTitle: string, rightEng: string, copyType?: string): string {
   const title = [esc(c.name), esc(c.nameEng)].filter(Boolean).join("<br>");
   const sub = [esc(c.address), esc(c.taxLine)].filter(Boolean).join("<br>");
+  const nameBlock = `<h1 style="margin:0;font-size:24px;color:#0f172a;font-weight:600;">${title}</h1>
+      <p style="margin:5px 0 0 0;font-size:11px;color:#334155;line-height:1.4;">${sub}</p>`;
+  // D207 — โลโก้ตามตำแหน่ง/ขนาดของกิจการ · "" = ไม่มีโลโก้/ไม่แสดง ⇒ ช่องซ้ายเหมือนเดิมทุกตัวอักษร (golden S20)
+  const pos = c.logoPosition ?? DEFAULT_DOC_LOGO_POSITION;
+  const logo = docLogoImg(c.logoUrl, pos, c.logoSize ?? DEFAULT_DOC_LOGO_SIZE);
+  const left = !logo
+    ? `
+      ${nameBlock}
+    `
+    : pos === "above"
+      ? `
+      <div style="margin:0 0 6px 0;">${logo}</div>
+      ${nameBlock}
+    `
+      : `
+      <div style="display:flex;align-items:flex-start;gap:3mm;"><div style="flex:none;">${logo}</div><div style="min-width:0;">
+      ${nameBlock}
+      </div></div>
+    `;
+  // D207 — มีโลโก้: ช่องขวา (ชื่อเอกสาร · nowrap) กว้างเท่าตัวหนังสือ ช่องซ้ายได้ที่เหลือทั้งหมด
+  //   (คง 50/50 แล้วโลโก้กว้าง 45 มม. ⇒ ชื่อบริษัทเหลือ ~45 มม. ตัดเป็น 6 บรรทัด — เจอตอนเทสพรีวิว)
+  //   ไม่มีโลโก้ = 50/50 เดิมทุกตัวอักษร
+  const [lw, rw] = logo ? ["", "width:1%;padding-left:4mm;"] : ["width:50%;", "width:50%;"];
   return `<table style="width:100%;margin-bottom:15px;border-bottom:2px solid #1e293b;padding-bottom:10px;"><tr>
-    <td style="width:50%;vertical-align:top;">
-      <h1 style="margin:0;font-size:24px;color:#0f172a;font-weight:600;">${title}</h1>
-      <p style="margin:5px 0 0 0;font-size:11px;color:#334155;line-height:1.4;">${sub}</p>
-    </td>
-    <td style="width:50%;vertical-align:top;text-align:right;white-space:nowrap;">
+    <td style="${lw}vertical-align:top;">${left}</td>
+    <td style="${rw}vertical-align:top;text-align:right;white-space:nowrap;">
       <h2 style="margin:0;font-size:${copyType ? 20 : 28}px;color:#0f172a;font-weight:600;">${esc(rightTitle)}</h2>
       <p style="margin:0;font-size:${copyType ? 14 : 18}px;font-weight:500;color:#0f172a;letter-spacing:${copyType ? 0.5 : 1}px;">${esc(rightEng)}</p>
       ${copyType ? `<p style="margin:5px 0 0 0;font-size:14px;font-weight:500;color:#64748b;">${esc(copyType)}</p>` : ""}

@@ -15,11 +15,11 @@ const ALL = null;
 
 describe("ตั้งค่า → กิจการ", () => {
   it("ซื้อแค่บัญชี = ไม่มีเลขสรรพสามิต · ไม่มีเลขนายจ้าง สปส. · ไม่มีการ์ดเอกสารการค้า แต่ยังมีวิธียื่นภาษี", () => {
-    expect(companySectionsFor(ACCT_ONLY)).toEqual({ excise: false, filingMethod: true, ssoEmployer: false, salesDocs: false });
+    expect(companySectionsFor(ACCT_ONLY)).toEqual({ excise: false, filingMethod: true, ssoEmployer: false, salesDocs: false, barReceipt: false });
   });
   it("ซื้อครบ / อ่านไม่ได้ = เห็นครบ", () => {
-    expect(companySectionsFor(["production", "accounting", "sales", "payroll", "bar"])).toEqual({ excise: true, filingMethod: true, ssoEmployer: true, salesDocs: true });
-    expect(companySectionsFor(ALL)).toEqual({ excise: true, filingMethod: true, ssoEmployer: true, salesDocs: true });
+    expect(companySectionsFor(["production", "accounting", "sales", "payroll", "bar"])).toEqual({ excise: true, filingMethod: true, ssoEmployer: true, salesDocs: true, barReceipt: true });
+    expect(companySectionsFor(ALL)).toEqual({ excise: true, filingMethod: true, ssoEmployer: true, salesDocs: true, barReceipt: true });
   });
   it("🚨 หน้าจอใช้ธงจริง — ช่องเลขสรรพสามิตอยู่ใต้ sections.excise", () => {
     const src = fs.readFileSync("app/(app)/settings/_components/CompanyCard.tsx", "utf8");

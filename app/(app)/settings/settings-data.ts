@@ -66,6 +66,9 @@ export type SettingsEntity = {
   filing_method: string | null;
   /** D205 — โลโก้ของกิจการ (null = ตัวอักษรแรกของชื่อ) */
   logo_url: string | null;
+  /** D207 — ตำแหน่ง/ขนาดโลโก้บนหัวเอกสารขาย (0128) */
+  doc_logo_position: string | null;
+  doc_logo_size: string | null;
 };
 
 /**
@@ -87,7 +90,7 @@ export async function getCompanySettings(): Promise<{
   const [entities, current, accounts] = await Promise.all([
     supabase
       .from("entities")
-      .select("entity_id, name, excise_id, sso_employer_no, is_vat, name_eng, tax_id, branch, address, phone, bank_line, filing_method, logo_url")
+      .select("entity_id, name, excise_id, sso_employer_no, is_vat, name_eng, tax_id, branch, address, phone, bank_line, filing_method, logo_url, doc_logo_position, doc_logo_size")
       .order("entity_id"),
     readScreenEntity(supabase),
     supabase.from("bank_accounts").select("account_name, entity_ids, active").order("account_name"),

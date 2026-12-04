@@ -11,6 +11,7 @@ import { IMPORT_KINDS, type ImportKind, type ImportResult } from "@/lib/shared/e
 import type { DocNumberCfg, DocNumberPreview, DocType } from "@/lib/shared/docNumbering";
 import { DATE_FORMATS, DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND } from "@/lib/shared/dateFormat";
 import { logoUrlError } from "@/lib/shared/logo";
+import { toDocLogoPosition, toDocLogoSize } from "@/lib/sales/docLogo";
 import { cleanupLogoFiles } from "@/lib/shared/logoStorage";
 
 /**
@@ -74,18 +75,32 @@ export async function saveDateFormatsAction(input: { screen: string; doc: string
 }
 
 /**
- * โลโก้ของกิจการ (D205) — กิจการบนแถบบนเท่านั้น (ด่านเดียวกับ saveEntityInfoAction · D204)
+ * โลโก้ของกิจการ (D205) + ตำแหน่ง/ขนาดบนหัวเอกสารขาย (D207) — กิจการบนแถบบนเท่านั้น (ด่านเดียวกับ saveEntityInfoAction · D204)
+ * ★ ตำแหน่ง/ขนาดผ่านชุดปิด (`toDocLogo*`) ก่อนเขียน · CHECK ใน 0128 กันอีกชั้น
  * ★ แยกจากฟอร์มข้อมูลกิจการ: บันทึกแล้วเก็บกวาดไฟล์เก่าใน bucket ทันที (ต้องรู้ว่าบันทึกสำเร็จก่อนลบ)
  * ★ ลิงก์ตรวจซ้ำกับ CHECK ของ entities.logo_url (ข้อความภาษาคนแทน error ของ DB)
  */
-export async function saveEntityLogoAction(input: { entityId: string; logoUrl: string }): Promise<SaveResult> {
+export async function saveEntityLogoAction(input: {
+  entityId: string;
+  logoUrl: string;
+  position?: string;
+  size?: string;
+}): Promise<SaveResult> {
   const url = input.logoUrl.trim();
   const bad = logoUrlError(url);
   if (bad) return fail(bad);
   const supabase = await createClient();
   const g = await guardScreenEntity(supabase, input.entityId, "admin");
   if (g) return fail(g);
-  const { error } = await supabase.from("entities").update({ logo_url: url || null }).eq("entity_id", input.entityId);
+  const { error } = await supabase
+    .from("entities")
+    .update({
+      logo_url: url || null,
+      // ไม่ส่งมา = คงค่าเดิม (ผู้เรียกรุ่นเก่า/ลูกค้าที่ไม่มีโมดูลขายไม่มีช่องนี้บนจอ)
+      ...(input.position !== undefined ? { doc_logo_position: toDocLogoPosition(input.position) } : {}),
+      ...(input.size !== undefined ? { doc_logo_size: toDocLogoSize(input.size) } : {}),
+    })
+    .eq("entity_id", input.entityId);
   if (error) return fail(mapDbError(error));
   await cleanupLogoFiles(supabase, { entityId: input.entityId, purpose: "entity", keepUrl: url || null });
   revalidatePath("/", "layout"); // แถบเมนูอยู่ใน layout — ต้อง revalidate ทั้ง layout

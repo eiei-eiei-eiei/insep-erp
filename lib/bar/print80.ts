@@ -21,6 +21,13 @@ import type { ReceiptDoc } from "./receipt";
 import { paperMetrics, type BlockKey, type PaperWidth } from "./layout";
 import { mountDocViewer, viewerHead } from "../shared/docViewer";
 
+/**
+ * D207 — เพดานสูงของโลโก้บนบิล (มม.) · เดิมมีแต่เพดานกว้าง ⇒ โลโก้สี่เหลี่ยม/แนวตั้งสูง 40-80 มม. กินกระดาษ
+ * กว้างยังเป็น 55% ของพื้นที่พิมพ์ (80 มม. ≈ 40 มม.) · พรีวิวในตั้งค่า → กิจการ ใช้ค่าชุดเดียวกันนี้
+ */
+export const BAR_LOGO_MAX_H_MM = 20;
+export const barLogoMaxWmm = (paper: PaperWidth = 80) => Math.round(paperMetrics(paper).printable * 0.55);
+
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -58,7 +65,8 @@ td { vertical-align: top; padding: 0.4mm 0; }
 .stamp { border: 1px solid #000; padding: 1mm 2mm; display: inline-block; margin-top: 2mm; }
 /* 🚨 โลโก้บนกระดาษความร้อนเป็นขาวดำล้วน 203dpi — ภาพสีเทาจะออกมาเป็นด่าง
    grayscale + contrast ช่วยได้ระดับหนึ่ง แต่ **ต้องพิมพ์จริงดูด้วยตา** */
-.logo { max-width: ${Math.round(printable * 0.55)}mm; margin: 0 auto 1mm; display: block;
+.logo { max-width: ${barLogoMaxWmm(paper)}mm; max-height: ${BAR_LOGO_MAX_H_MM}mm; width: auto; height: auto;
+        object-fit: contain; margin: 0 auto 1mm; display: block;
         filter: grayscale(1) contrast(2); image-rendering: pixelated; }
 `;
 }

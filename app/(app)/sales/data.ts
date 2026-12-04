@@ -43,7 +43,8 @@ export type CustomerRow = {
   isExport: boolean;
 };
 
-const ENTITY_DOC_COLS = "entity_id, name, name_eng, tax_id, branch, address, phone, bank_line, is_vat";
+// D207 — + โลโก้และตำแหน่ง/ขนาดบนหัวเอกสาร (0128)
+const ENTITY_DOC_COLS = "entity_id, name, name_eng, tax_id, branch, address, phone, bank_line, is_vat, logo_url, doc_logo_position, doc_logo_size";
 
 /**
  * ข้อมูลตั้งต้นหน้าขาย: role + ลูกค้า (contacts) + เมนู (+ live stock) + หัวเอกสาร

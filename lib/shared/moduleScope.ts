@@ -23,6 +23,8 @@ export type CompanySections = {
   ssoEmployer: boolean;
   /** ช่องทางโอนเงิน + ตัวอย่างหัวกระดาษ + ผู้ออกเอกสารการค้า + กิจการ/บัญชีรับรายได้ขาย */
   salesDocs: boolean;
+  /** D207 — พรีวิวโลโก้บนบิลบาร์ ในการ์ดโลโก้ของกิจการ */
+  barReceipt: boolean;
 };
 
 export function companySectionsFor(modules: string[] | null | undefined): CompanySections {
@@ -31,6 +33,7 @@ export function companySectionsFor(modules: string[] | null | undefined): Compan
     filingMethod: hasModule(modules, "accounting"),
     ssoEmployer: hasModule(modules, "payroll"),
     salesDocs: hasModule(modules, "sales"),
+    barReceipt: hasModule(modules, "bar"),
   };
 }
 

@@ -10,6 +10,7 @@
  */
 
 import type { DateFormat } from "../shared/dateFormat";
+import { toDocLogoPosition, toDocLogoSize, type DocLogoPosition, type DocLogoSize } from "./docLogo";
 
 /** แถวจาก `entities` (ชื่อคอลัมน์ตาม DB เพื่อไม่ต้อง map ไป-กลับให้พลาด) */
 export type EntityDocRow = {
@@ -23,6 +24,10 @@ export type EntityDocRow = {
   bank_line?: string | null;
   /** จดทะเบียน VAT ไหม (4.3) — ไม่จด = ออกใบกำกับภาษีไม่ได้ ตาม ม.86/13 */
   is_vat?: boolean | null;
+  /** D205/D207 — โลโก้ + ตำแหน่ง/ขนาดบนหัวเอกสารขาย */
+  logo_url?: string | null;
+  doc_logo_position?: string | null;
+  doc_logo_size?: string | null;
 };
 
 /** ข้อความพร้อมวางบนเอกสาร (ยัง escape HTML ไม่ได้ — ฝั่ง print เป็นคน escape) */
@@ -47,6 +52,13 @@ export type CompanyInfo = {
    * ไม่ระบุ = `DEFAULT_DOC_FORMAT` (`06/11/2569` = เท่ากับ `formatThaiDate` เดิมทุกวัน · golden ใน dateFormat.test)
    */
   dateFormat?: DateFormat;
+  /**
+   * D207 — โลโก้บนหัวเอกสาร (มีเฉพาะเมื่อกิจการตั้งโลโก้ไว้ · ไม่มี key = หัวเอกสารเหมือนเดิมทุกตัวอักษร)
+   * ตำแหน่ง/ขนาดเป็นชุดปิด (lib/sales/docLogo)
+   */
+  logoUrl?: string;
+  logoPosition?: DocLogoPosition;
+  logoSize?: DocLogoSize;
 };
 
 export const EMPTY_COMPANY: CompanyInfo = { name: "", nameEng: "", address: "", taxLine: "", bank: "", isVat: true };
@@ -77,6 +89,10 @@ export function companyFromEntity(e: EntityDocRow | null | undefined): CompanyIn
     taxLine,
     bank: t(e.bank_line),
     isVat: e.is_vat !== false,
+    // ★ ใส่ key เฉพาะเมื่อมีโลโก้ — ไม่มีโลโก้ = object หน้าตาเดิมเป๊ะ (เทส toEqual เดิมไม่ขยับ)
+    ...(t(e.logo_url)
+      ? { logoUrl: t(e.logo_url), logoPosition: toDocLogoPosition(e.doc_logo_position), logoSize: toDocLogoSize(e.doc_logo_size) }
+      : {}),
   };
 }
 

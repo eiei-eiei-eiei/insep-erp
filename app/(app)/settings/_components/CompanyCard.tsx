@@ -5,6 +5,17 @@ import { useRouter } from "next/navigation";
 import { saveEntityInfoAction, saveEntityLogoAction, saveSalesRevenueAction } from "../actions";
 import { LogoField } from "../../_components/LogoField";
 import { logoUrlError } from "@/lib/shared/logo";
+import {
+  DOC_LOGO_POSITIONS,
+  DOC_LOGO_POSITION_LABEL,
+  DOC_LOGO_SIZES,
+  DOC_LOGO_SIZE_LABEL,
+  toDocLogoPosition,
+  toDocLogoSize,
+  type DocLogoPosition,
+  type DocLogoSize,
+} from "@/lib/sales/docLogo";
+import { LogoPreviews } from "./LogoPreviews";
 import type { ScreenEntity } from "@/lib/shared/screenEntity";
 import { ScreenEntityBadge } from "@/lib/shared/screenEntityContext";
 import type { SettingsEntity } from "../settings-data";
@@ -64,9 +75,15 @@ export function CompanyCard({
   const [cashAcc, setCashAcc] = useState(cashAccountName);
   // D205 — โลโก้ต่อกิจการ (การ์ดแยก บันทึกแยก — บันทึกแล้วเก็บกวาดไฟล์เก่า)
   const logo = useSaver();
-  const savedLogo = entities.find((e) => e.entity_id === entityId)?.logo_url ?? "";
+  const ent = entities.find((e) => e.entity_id === entityId);
+  const savedLogo = ent?.logo_url ?? "";
+  // D207 — ตำแหน่ง/ขนาดบนหัวเอกสารขาย (ชุดปิด · ค่าแปลกจาก DB = ค่าเริ่มต้น)
+  const savedPos = toDocLogoPosition(ent?.doc_logo_position);
+  const savedSize = toDocLogoSize(ent?.doc_logo_size);
   const [logoUrl, setLogoUrl] = useState(savedLogo);
-  const logoDirty = logoUrl.trim() !== savedLogo.trim();
+  const [logoPos, setLogoPos] = useState<DocLogoPosition>(savedPos);
+  const [logoSize, setLogoSize] = useState<DocLogoSize>(savedSize);
+  const logoDirty = logoUrl.trim() !== savedLogo.trim() || logoPos !== savedPos || logoSize !== savedSize;
   const logoErr = logoUrlError(logoUrl);
 
   // D173 งานค้าง ข้อ 2 — การ์ดนี้บันทึกแยก 2 ปุ่ม ⇒ ตัวเตือนแยก 2 ตัว
@@ -90,10 +107,16 @@ export function CompanyCard({
           address: form.address,
           phone: form.phone,
           bank_line: form.bankLine,
+          // D207 — ตัวอย่างหัวกระดาษของข้อมูลกิจการแสดงโลโก้ตามค่าที่ **บันทึกแล้ว** (ปรับที่การ์ดโลโก้)
+          logo_url: savedLogo,
+          doc_logo_position: savedPos,
+          doc_logo_size: savedSize,
         }),
       ),
-    [form],
+    [form, savedLogo, savedPos, savedSize],
   );
+  // พรีวิวในการ์ดโลโก้ = ข้อมูลกิจการที่บันทึกแล้ว + โลโก้/ตำแหน่ง/ขนาดที่กำลังเลือก
+  const logoCompany = useMemo(() => companyFromEntity(ent ?? { name: current.name }), [ent, current.name]);
 
   // เลขสรรพสามิตพิมพ์ลงฟอร์มแบบแยกช่อง 13-1-3 (17 ตัวเลข) — ขีดคั่นไม่นับ
   const exciseDigits = form.exciseId.replace(/\D/g, "");
@@ -106,7 +129,7 @@ export function CompanyCard({
   }
   function saveLogo() {
     logo.run(
-      () => saveEntityLogoAction({ entityId, logoUrl }),
+      () => saveEntityLogoAction({ entityId, logoUrl, position: logoPos, size: logoSize }),
       logoUrl.trim() ? "บันทึกโลโก้แล้ว" : "เอาโลโก้ออกแล้ว — แถบเมนูใช้ตัวอักษรแรกของชื่อแทน",
       () => router.refresh(),
     );
@@ -220,7 +243,7 @@ export function CompanyCard({
           <span className="mb-1 block text-xs font-medium tracking-wide text-muted">ตัวอย่างหัวกระดาษจริง</span>
           {/* พื้นขาวตายตัวโดยตั้งใจ (ไม่ใช้ token ธีม) — นี่คือกระดาษ ไม่ใช่หน้าจอแอป */}
           <div className="overflow-x-auto rounded border border-line" style={{ background: "#fff" }}>
-            <div className="min-w-[560px]" dangerouslySetInnerHTML={{ __html: preview }} />
+            <div className="min-w-[190mm]" dangerouslySetInnerHTML={{ __html: preview }} />
           </div>
           <p className="mt-1 text-xs text-faint">
             กล่องนี้พื้นขาวเสมอ (เอกสารพิมพ์ลงกระดาษ ไม่ตามธีมแอป) · ถ้าเห็นสาขาซ้ำสองที่ ให้ลบคำว่าสาขา/สำนักงานใหญ่ออกจากช่องที่อยู่
@@ -245,7 +268,9 @@ export function CompanyCard({
         title={multiEntity ? `โลโก้ของกิจการ — ${current.entityId}` : "โลโก้ของกิจการ"}
         help={<>
           ขึ้นที่แถบเมนูเมื่อเลือกกิจการนี้ · หน้าเข้าสู่ระบบใช้โลโก้ของกิจการหลัก ·
-          บิลบาร์ที่ไม่ได้ใส่โลโก้ของบาร์เองจะใช้โลโก้นี้ · ไม่ใส่ = ใช้ตัวอักษรแรกของชื่อ
+          {sections.salesDocs && " หัวเอกสารขายทุกใบ (ตามตำแหน่ง/ขนาดที่เลือก) ·"}
+          {" "}บิลบาร์ที่ไม่ได้ใส่โลโก้ของบาร์เองจะใช้โลโก้นี้ · ไม่ใส่ = ใช้ตัวอักษรแรกของชื่อ ·
+          รูปย่อตามสัดส่วนให้พอดีกรอบของแต่ละที่ ไม่ตัด ไม่ยืด
         </>}
       >
         <LogoField
@@ -256,12 +281,42 @@ export function CompanyCard({
           entityId={entityId}
           emptyText="ไม่มีโลโก้ (ใช้ตัวอักษรแรก)"
         />
+        {/* D207 — ตำแหน่ง/ขนาดบนหัวเอกสารขาย (ชุดปิด — ทุกขนาดทดสอบแล้วว่าไม่ชนชื่อเอกสารฝั่งขวา) */}
+        {sections.salesDocs && (
+          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="ตำแหน่งบนหัวเอกสารขาย">
+              <Select value={logoPos} onChange={(e) => setLogoPos(toDocLogoPosition(e.target.value))}>
+                {DOC_LOGO_POSITIONS.map((p) => (
+                  <option key={p} value={p}>{DOC_LOGO_POSITION_LABEL[p]}</option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="ขนาดบนหัวเอกสารขาย">
+              <Select value={logoSize} disabled={logoPos === "none"} onChange={(e) => setLogoSize(toDocLogoSize(e.target.value))}>
+                {DOC_LOGO_SIZES.map((s) => (
+                  <option key={s} value={s}>{DOC_LOGO_SIZE_LABEL[s]}</option>
+                ))}
+              </Select>
+              {logoPos === "none" && (
+                <span className="mt-1 block text-xs text-faint">ไม่แสดงบนเอกสาร — ขนาดไม่มีผล</span>
+              )}
+            </Field>
+          </div>
+        )}
+        <LogoPreviews
+          url={logoErr ? "" : logoUrl.trim()}
+          company={logoCompany}
+          position={logoPos}
+          size={logoSize}
+          showDoc={sections.salesDocs}
+          showBar={sections.barReceipt}
+        />
         <div className="mt-4">
           <SaveButton pending={logo.pending} onClick={saveLogo} disabled={!logoDirty || !!logoErr}>
             บันทึกโลโก้
           </SaveButton>
           {logoDirty && !logoErr && (
-            <p className="mt-2 text-xs text-warn">ยังไม่ได้บันทึก — กด บันทึกโลโก้ ก่อน โลโก้จึงจะเปลี่ยน</p>
+            <p className="mt-2 text-xs text-warn">ยังไม่ได้บันทึก — กด บันทึกโลโก้ ก่อน โลโก้/ตำแหน่ง/ขนาดจึงจะเปลี่ยน</p>
           )}
         </div>
       </SettingsCard>

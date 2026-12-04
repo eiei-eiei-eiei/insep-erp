@@ -31,8 +31,6 @@ export const LOGO_TYPES = {
 } as const;
 export type LogoMime = keyof typeof LOGO_TYPES;
 
-/** ข้อความใต้ปุ่มอัปโหลด — บอกข้อจำกัดก่อนผู้ใช้เลือกไฟล์ */
-export const LOGO_RULE_TEXT = "PNG · JPG · WebP ไม่เกิน 1 MB (แนะนำ PNG พื้นโปร่ง)";
 
 /**
  * ดูชนิดไฟล์จาก **ไบต์จริง** ไม่เชื่อนามสกุล/ชนิดที่เบราว์เซอร์บอก
