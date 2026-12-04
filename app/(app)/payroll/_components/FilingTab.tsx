@@ -9,6 +9,7 @@ import {
 } from "@/lib/shared/ui";
 import {
   pnd1Rows, sso110Rows, pnd1kRows, wht50Totals, yearBEfromCE, empDisplayName, countsForFiling,
+  PND1_COUNT_LABEL, PND1_TAXED_LABEL, PND1_COUNT_NOTE,
   type FilingItem, type FilingEmployee,
 } from "@/lib/payroll/filings";
 import {
@@ -259,11 +260,13 @@ function Pnd1View({
   return (
     <>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="ผู้มีเงินได้ทั้งหมด" value={`${r.count} ราย`} />
-        <Stat label="ในนั้นถูกหักภาษี" value={`${r.countWithTax} ราย`} />
+        <Stat label={PND1_COUNT_LABEL} value={`${r.count} ราย`} />
+        <Stat label={PND1_TAXED_LABEL} value={`${r.countWithTax} ราย`} />
         <Stat label="เงินได้รวม" value={fmt(r.totalIncome)} />
         <Stat label="ภาษีนำส่ง" value={fmt(r.totalWht)} tone="green" />
       </div>
+      {/* D215 — บอกบนจอว่าช่องจำนวนรายใช้ค่าไหน (คำเตือนราชการอยู่บนจอ ไม่ใช่ ⓘ · D173) */}
+      <p className="mt-2 text-xs text-muted">{PND1_COUNT_NOTE}</p>
 
       <Card title={`ใบแนบ ภ.ง.ด.1 — ${monthLabel}`}>
         <FallbackNote show={r.usedGrossFallback} />
@@ -378,11 +381,13 @@ function Pnd1kView({
   return (
     <>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat label="ผู้มีเงินได้ทั้งหมด" value={`${r.count} ราย`} />
-        <Stat label="ในนั้นถูกหักภาษี" value={`${r.countWithTax} ราย`} />
+        <Stat label={PND1_COUNT_LABEL} value={`${r.count} ราย`} />
+        <Stat label={PND1_TAXED_LABEL} value={`${r.countWithTax} ราย`} />
         <Stat label="เงินได้ทั้งปี" value={fmt(r.totalIncome)} />
         <Stat label="ภาษีนำส่งทั้งปี" value={fmt(r.totalWht)} tone="green" />
       </div>
+      {/* D215 — บอกบนจอว่าช่องจำนวนรายใช้ค่าไหน (คำเตือนราชการอยู่บนจอ ไม่ใช่ ⓘ · D173) */}
+      <p className="mt-2 text-xs text-muted">{PND1_COUNT_NOTE}</p>
 
       <Card title={`ภ.ง.ด.1ก — ปีภาษี ${yearBE}`}>
         <FallbackNote show={r.usedGrossFallback} />

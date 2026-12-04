@@ -343,3 +343,28 @@ describe("งวดที่นับเข้าเอกสารยื่น 
     expect(only).toEqual(sso110Rows(period("PR-2026-01"), EMPS));
   });
 });
+
+/**
+ * D215 — ช่อง "จำนวนราย" ในแบบ ภ.ง.ด.1/1ก ใช้ "ผู้มีเงินได้ทั้งหมด" (ตรงกับใบแนบที่ใส่ทุกคน)
+ * เทสอ่านซอร์สจอ: ป้าย + คำอธิบายมาจากค่าคงที่ตัวเดียวกัน (ไม่แต่งในคอมโพเนนต์ · D84/D91)
+ */
+describe("D215 จำนวนราย ภ.ง.ด.1/1ก", async () => {
+  const { readFileSync } = await import("node:fs");
+  const m = await import("./filings");
+  it("ป้ายบอกว่าค่าไหนใช้กรอกจำนวนราย · อีกค่าเป็นข้อมูลประกอบ", () => {
+    expect(m.PND1_COUNT_LABEL).toContain("ทั้งหมด");
+    expect(m.PND1_COUNT_LABEL).toContain("จำนวนราย");
+    expect(m.PND1_TAXED_LABEL).toContain("ข้อมูลประกอบ");
+    expect(m.PND1_COUNT_NOTE).toContain("ตรงกับจำนวนคนในใบแนบ");
+  });
+  it("ใบแนบใส่ทุกคนรวมภาษี 0 — count นับทุกแถว ไม่ใช่เฉพาะ wht > 0 (ฐานของคำอธิบาย)", () => {
+    const src = readFileSync("lib/payroll/filings.ts", "utf8");
+    expect(src).toMatch(/count: rows\.length/);
+  });
+  it("หน้าเอกสารยื่น ภงด.1 และ ภงด.1ก ใช้ค่าคงที่ครบทั้ง 2 หน้า", () => {
+    const tab = readFileSync("app/(app)/payroll/_components/FilingTab.tsx", "utf8");
+    expect((tab.match(/label=\{PND1_COUNT_LABEL\}/g) ?? []).length).toBe(2);
+    expect((tab.match(/label=\{PND1_TAXED_LABEL\}/g) ?? []).length).toBe(2);
+    expect((tab.match(/\{PND1_COUNT_NOTE\}/g) ?? []).length).toBe(2);
+  });
+});
