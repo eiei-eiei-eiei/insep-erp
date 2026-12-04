@@ -9,7 +9,7 @@ import { mapDbError } from "@/lib/shared/dbError";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { fetchAllTransactions, statementFor, taxReportBundleFor, missingInvoicesFor } from "@/lib/accounting/reportLoaders";
 import { monthArg, dateArg, matchesAmount, STATEMENT_ROW_CAP, SEARCH_ROW_CAP, money } from "./reports";
-import { checkBill, mismatchText, previewSummary, taxIdValid, normalizeTaxId, CONNECTOR_TYPES, type BillDraft, type BillContext, type CheckResult, type ConnectorType } from "./bill";
+import { checkBill, mismatchText, previewSummary, taxIdValid, normalizeTaxId, CONNECTOR_TYPES, PRICE_MODES, type BillDraft, type BillContext, type CheckResult, type ConnectorType } from "./bill";
 import { categoryChips, type CardContact, type CardData, type ContactCardData } from "./cardView";
 import { newContactRow, findExistingContact, ilikeExact, type ContactRow, type ExistingContact } from "./contact";
 import { rankJobs, newNames, newNameText, trimList, itemCategoryUsed } from "./jobs";
@@ -61,7 +61,9 @@ Workflow for every bill image the user sends:
    preview_bill returns new_names (item categories/jobs never used before): tell the user; one that is close to an existing
    name is probably a slip — suggest the existing name (the card has a button for it).
 6. Call preview_bill with the answers. total_on_bill = the grand total printed on the bill (incl. VAT, before withholding tax),
-   read independently from the lines. price_mode "in" when unit prices include VAT, "ex" when VAT is added below.
+   read independently from the lines. Bill WITH VAT: has_vat = true and price_mode "in" when unit prices include VAT,
+   "ex" when VAT is added below. Bill WITHOUT VAT (no VAT line, or the seller is not VAT-registered): has_vat = false and
+   leave price_mode out — unit_price is the printed price, and the card shows ไม่มี VAT.
    If the bill prints a subtotal before VAT and a VAT amount, ALWAYS send bill_before_vat and bill_vat: the card compares
    them even when the grand total matches (VAT off by a satang = vendor rounding; the user can choose ใช้ VAT ตามบิล).
    A discount printed at the bottom of the bill goes in bill_discount (same VAT basis as the unit prices), not into a line.
@@ -242,7 +244,7 @@ async function createContact({ db }: Ctx, row: ContactRow): Promise<string | { e
 const itemSchema = z.object({
   name: z.string().describe("Item name as printed"),
   quantity: z.number().describe("Quantity (> 0)"),
-  unit_price: z.number().describe("Unit price as printed on the bill (VAT-inclusive or not per price_mode)"),
+  unit_price: z.number().describe("Unit price as printed on the bill (bill with VAT: VAT-inclusive or not per price_mode · bill without VAT: the printed price)"),
   discount_baht: z.number().optional().describe("Line discount in baht, same VAT basis as unit_price"),
   category: z.string().optional().describe("Item category of this line — prefer an existing name from lookup_options.item_categories; a new name only if none fits"),
   job: z.string().optional().describe("Job of this line (existing name from lookup_options or a new name)"),
@@ -266,8 +268,8 @@ const billShape = {
   contact_id: z.string().optional().describe("contact_id from find_contact (exact branch)"),
   new_contact: contactSchema.optional().describe("Seller/customer not found by find_contact — shown in the card and added to the register when the user saves"),
   account_name: z.string().optional().describe("Exact money account name from lookup_options; omit when unpaid"),
-  price_mode: z.enum(["in", "ex"]).describe('"in" = unit prices include VAT, "ex" = VAT added on top'),
-  has_vat: z.boolean().describe("Bill charges 7% VAT"),
+  price_mode: z.enum(PRICE_MODES).optional().describe('Only for bills WITH VAT: "in" = unit prices already include VAT, "ex" = VAT added on top below the lines. Bill without VAT: omit it (or send "none") — the printed prices are the amounts paid.'),
+  has_vat: z.boolean().describe("true = the bill charges 7% VAT. false = no VAT on the bill (price_mode is then ignored)"),
   bill_discount: z.number().optional().describe("Bill-level discount in baht, same VAT basis as prices"),
   wht_rate: z.number().optional().describe("Withholding tax % (usually 0, 1, 3 or 5)"),
   wht_base: z.number().optional().describe("Only when withholding tax applies to PART of the bill (e.g. the bill has labour + delivery and tax is withheld on the labour only): the before-VAT amount the tax is computed on. Omit = whole before-VAT amount. This amount is printed as the paid amount on the 50ทวิ certificate and ภงด.3/53 — ask the user when unsure which lines are subject to withholding."),

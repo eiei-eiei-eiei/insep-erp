@@ -4,7 +4,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { checkBill, type BillDraft, type BillContext } from "./bill";
-import { primaryAction, categoryChips, suspectSet, savedContextText, savedContactText, NEW_CONTACT_SHARED_NOTE, totalStatus, billDiscountLine, type CardData } from "./cardView";
+import { primaryAction, categoryChips, suspectSet, savedContextText, savedContactText, NEW_CONTACT_SHARED_NOTE, totalStatus, billDiscountLine, priceBasisLabel, type CardData } from "./cardView";
 
 const ctx: BillContext = {
   entities: [
@@ -182,5 +182,34 @@ describe("C6 — รอบ 8: การ์ด VAT แยกไม่ตรง + 
     expect(billDiscountLine(base({ draft: { ...base({}).draft, bill_discount: 100 } }))).toEqual({ label: "ส่วนลดท้ายบิล (รวม VAT)", amount: 100 });
     expect(billDiscountLine(base({ draft: { ...base({}).draft, bill_discount: 50, price_mode: "ex" } }))?.label).toBe("ส่วนลดท้ายบิล (ก่อน VAT)");
     expect(billDiscountLine(base({ vat_effective: false, draft: { ...base({}).draft, bill_discount: 50 } }))?.label).toBe("ส่วนลดท้ายบิล");
+  });
+});
+
+describe("D207 — การ์ดบอกฐานราคา: บิลไม่มี VAT ต้องขึ้น ไม่มี VAT", () => {
+  const noVat = (p: Partial<BillDraft> = {}) =>
+    card(draft({ has_vat: false, price_mode: undefined, tax_invoice_no: "", items: [{ name: "Claude", quantity: 1, unit_price: 739.65 }], total_on_bill: 739.65, ...p }));
+
+  it("ไม่มี VAT (ไม่ส่งโหมด / ส่ง in / ส่ง ex / ส่ง none) → ไม่มี VAT · บันทึกได้", () => {
+    for (const m of [undefined, "in", "ex", "none"] as const) {
+      const c = noVat({ price_mode: m });
+      expect(priceBasisLabel(c)).toBe("ไม่มี VAT");
+      expect(primaryAction(c).kind).toBe("save");
+    }
+  });
+
+  it("กิจการไม่จด VAT (บิลมี VAT) → ไม่มี VAT", () => {
+    expect(priceBasisLabel(card(draft({ entity_id: "EID02", items: [{ name: "x", quantity: 1, unit_price: 107 }], total_on_bill: 107 })))).toBe("ไม่มี VAT");
+  });
+
+  it("บิลมี VAT → บอกรวม / ไม่รวม", () => {
+    expect(priceBasisLabel(card(draft()))).toBe("ราคารวม VAT");
+    expect(priceBasisLabel(card(draft({ price_mode: "ex", items: [{ name: "x", quantity: 10, unit_price: 100 }], total_on_bill: 1070 })))).toBe("ราคาไม่รวม VAT (VAT บวกเพิ่ม)");
+  });
+
+  it("🚨 การ์ดวาดป้ายจาก priceBasisLabel (อ่านซอร์ส — ห้ามตัดสินรวม/ไม่รวมจาก price_mode เองอีก)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("lib/connector/card/billCard.ts", "utf8");
+    expect(src).toContain("esc(priceBasisLabel(d))");
+    expect(src).not.toContain('ราคา${d.draft.price_mode');
   });
 });

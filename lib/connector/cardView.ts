@@ -176,6 +176,16 @@ export function billDiscountLine(d: CardData): { label: string; amount: number }
   return { label: `ส่วนลดท้ายบิล${basis}`, amount: x };
 }
 
+/**
+ * D207 — ฐานราคาของรายการในการ์ด
+ * 🪤 เดิมเขียน "ราคา(ไม่)รวม VAT" ตาม price_mode ทุกบิล — บิลไม่มี VAT ที่ Claude ส่ง "in" มาเลยขึ้น "ราคารวม VAT"
+ *    ทั้งที่ VAT = 0 (คนอ่านเข้าใจผิด) · ไม่มี VAT จริง (vat_effective = false) ต้องบอกตรง ๆ ว่า "ไม่มี VAT"
+ */
+export function priceBasisLabel(d: Pick<CardData, "vat_effective" | "draft">): string {
+  if (!d.vat_effective) return "ไม่มี VAT";
+  return d.draft.price_mode === "in" ? "ราคารวม VAT" : "ราคาไม่รวม VAT (VAT บวกเพิ่ม)";
+}
+
 /** แถวที่ต้องไฮไลต์ในรายการ (ขั้น 3) */
 export function suspectSet(d: CardData): Set<number> {
   return new Set(d.mismatch && !d.mismatch.altPriceMode && !d.mismatch.canUseBillAmounts ? d.mismatch.suspectLines : []);

@@ -29,6 +29,10 @@ export const TOTAL_TOLERANCE = 0.01;
  */
 export const ROUNDING_CAP = 1;
 
+/** D207 — โหมดราคาที่ Claude ส่งได้: "none" = บิลไม่มี VAT (ค่าเดียวกับส่ง has_vat = false) */
+export const PRICE_MODES = ["in", "ex", "none"] as const;
+export type PriceMode = (typeof PRICE_MODES)[number];
+
 export type DraftItem = {
   name: string;
   quantity: number;
@@ -55,8 +59,12 @@ export type BillDraft = {
   new_contact?: NewContactInput;
   /** บัญชีเงินที่จ่าย/รับ · ว่างได้เมื่อตั้งค้าง หรือเป็นรายรับ (กติกาเดียวกับฟอร์ม) */
   account_name?: string;
-  /** ราคาบนบิล "รวม VAT แล้ว" หรือ "ยังไม่รวม" — โหมดเป็นของบิล ไม่ใช่ของแถว (D98) */
-  price_mode: VatMode;
+  /**
+   * ราคาบนบิล "รวม VAT แล้ว" หรือ "ยังไม่รวม" — โหมดเป็นของบิล ไม่ใช่ของแถว (D98)
+   * D207 — ใช้เฉพาะบิลที่มี VAT · บิลไม่มี VAT (`has_vat = false`) ไม่ต้องส่ง / ส่ง "none" / ส่ง in-ex มาก็ไม่สน
+   *   (ราคาที่พิมพ์ = ราคาที่จ่ายจริง) · `has_vat = true` + "none" = ขัดกันเอง → error
+   */
+  price_mode?: PriceMode;
   has_vat: boolean;
   /** ส่วนลดท้ายบิล (บาท · หน่วยเดียวกับราคา) */
   bill_discount?: number;
@@ -248,6 +256,9 @@ export function checkBill(d: BillDraft, ctx: BillContext): CheckResult {
 
   // 🚨 ด่าน ม.86/13 (D55) — DB trigger บล็อกอยู่แล้ว แต่ตอบเป็นภาษาไทยก่อนถึงตรงนั้น
   const hasVat = Boolean(d.has_vat) && (ent ? ent.is_vat : true);
+  // D207 — โหมดราคาสำคัญเฉพาะบิลที่มี VAT จริง · ไม่มี VAT = ไม่ถาม ไม่ error (ส่ง in/ex มาก็ไม่สน)
+  const priceModeErr = priceModeError(d, hasVat);
+  if (priceModeErr) errors.push(priceModeErr);
   if (d.has_vat && ent && !ent.is_vat) {
     if (d.type === "รายรับ") errors.push(`กิจการ ${ent.name} ไม่ได้จด VAT — บิลรายรับมี VAT ไม่ได้`);
     else warnings.push(`กิจการ ${ent.name} ไม่ได้จด VAT — ภาษีซื้อขอคืนไม่ได้ จึงบันทึกเป็นต้นทุนเต็มจำนวนแบบไม่มี VAT · ราคาต่อหน่วยต้องเป็นราคารวม VAT (ถ้าใช้ราคาก่อน VAT ยอดจะไม่ตรงบิล และระบบไม่ยอมบันทึก)`);
@@ -258,7 +269,8 @@ export function checkBill(d: BillDraft, ctx: BillContext): CheckResult {
   // ── คิดยอดด้วยสูตรเดิม ──────────────────────────────────────────────────────
   // ★ กิจการไม่จด VAT + ราคารวม VAT: ฟอร์มตกกลับโหมด ex (effectiveVatMode) ⇒ ยอด = ราคาที่พิมพ์ ×
   //   จำนวน ตรงกับเงินที่จ่ายจริง (ต้นทุนรวม VAT) — ส่ง "ex" ให้ entryCalc ตามนั้น
-  const mode: VatMode = hasVat ? d.price_mode : "ex";
+  // D207 — ไม่มี VAT = "ex" (ราคาที่พิมพ์คือยอดจริง) · in_vat ที่บันทึก = ราคาที่พิมพ์ (buildItemInputs ตัดสิน)
+  const mode: VatMode = hasVat && d.price_mode === "in" ? "in" : "ex";
   const billItems = toBillItems(d, mode);
   const calcFor: CalcFor = (m, items = toBillItems(d, m)) =>
     entryCalc({
@@ -372,7 +384,27 @@ export function checkBill(d: BillDraft, ctx: BillContext): CheckResult {
   if (p.forward_material) {
     warnings.push(`หมวด ${p.category} จะรับวัตถุดิบเข้าสต็อกผลิตอัตโนมัติ — ชื่อรายการต้องตรงกับวัตถุดิบในระบบผลิต`);
   }
-  return { errors, warnings, computed, mismatch, usedBillAmounts, payload: { p, items: buildItemInputs(billItems, mode, c.baseAmount) } };
+  return { errors, warnings, computed, mismatch, usedBillAmounts, payload: { p, items: buildItemInputs(billItems, mode, c.baseAmount, hasVat && computed.vat_amount > 0) } };
+}
+
+/**
+ * D207 — ด่าน price_mode
+ * · บิลมี VAT (และกิจการจด VAT) ต้องบอกว่าราคาบนบิลรวม VAT หรือยัง
+ * · has_vat = true คู่กับ "none" = ขัดกันเอง (ไม่เดาว่าข้างไหนผิด)
+ * · has_vat = false → ไม่สนค่า price_mode เลย (ทั้ง in/ex/none/ไม่ส่ง)
+ */
+function priceModeError(d: BillDraft, hasVat: boolean): string | null {
+  const m = d.price_mode;
+  if (m != null && !(PRICE_MODES as readonly string[]).includes(m)) {
+    return `price_mode "${m}" ไม่รู้จัก — ใช้ "in" (ราคารวม VAT) · "ex" (VAT บวกเพิ่ม) · หรือไม่ส่งเลยเมื่อบิลไม่มี VAT`;
+  }
+  if (d.has_vat && m === "none") {
+    return 'ส่ง has_vat = true คู่กับ price_mode = "none" ขัดกันเอง — บิลไม่มี VAT ส่ง has_vat = false · บิลมี VAT ส่ง price_mode "in" หรือ "ex"';
+  }
+  if (hasVat && m !== "in" && m !== "ex") {
+    return 'บิลมี VAT ต้องส่ง price_mode = "in" (ราคาบนบิลรวม VAT แล้ว) หรือ "ex" (VAT บวกเพิ่มท้ายบิล)';
+  }
+  return null;
 }
 
 type CalcFor = (m: VatMode, items?: BillItem[]) => EntryCalcResult;

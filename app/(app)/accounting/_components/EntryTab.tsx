@@ -299,7 +299,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
   function doSave() {
     const err = validate();
     if (err) { setMsg({ ok: false, text: err.text }); flagError(err.field); return; }
-    const itemInputs = buildItemInputs(amt.calcItems, effVatMode, calc.baseAmount); // D188 — ชุดเดียวกับที่คิดยอดบิล
+    const itemInputs = buildItemInputs(amt.calcItems, effVatMode, calc.baseAmount, hasVat && effVat > 0); // D188 — ชุดเดียวกับที่คิดยอดบิล · D207 ไม่มี VAT = in_vat เท่าราคา
 
     if (isInst && !isAdvance) {
       // D179 — งวดคิดหัก ณ ที่จ่ายจากยอดเต็มของแต่ละงวด (splitInstallments) ไม่รู้จักยอดที่กรอกเอง

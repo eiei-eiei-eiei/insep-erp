@@ -12456,3 +12456,31 @@ grant-platform-admin · harness เทส) · ผลข้างเคียง�
 
 **ผล** (tenant ทดสอบ ชื่อยาว + ตัวสลับกิจการ): 1280 = **1 บรรทัด** (แถบ 57px · เดิม 2-6 แถว) · 1024 = 2 บรรทัด (ชื่อหดสุด 6rem แล้ว เนื้อหาไม่พอจริง) · 768 = 3 บรรทัด · มือถือไม่ล้นจอ · ดร็อปดาวน์แท็บย่อยเปิดได้
 **เทส**: `lib/shared/mobileOverflow.test.ts` (อ่านซอร์ส: ชื่อ min-w + `max-w-max flex-1` · เมนู `flex-initial flex-wrap` · ชื่อผู้ใช้มีเพดาน + `md:hidden`) · unit 3401 · lint · build ผ่าน · ไม่มี migration
+
+### D207 — บิลไม่มี VAT: `in_vat` = ราคาที่พิมพ์ (เลิกคูณ 1.07) · connector ไม่บังคับ `price_mode` (2026-12-04)
+
+**ที่มา**: บิลไม่มี VAT ที่บันทึกผ่าน connector `get_bill` คืน `unit_price_in_vat` ที่คูณ 1.07 แล้ว ทั้งที่ VAT = 0
+(TR-20261029-0007: ex 739.65 / in_vat 791.43 · TR-20261029-0008: ex 1,500 / in_vat 1,605) · การ์ดติ๊ก "ราคารวม VAT"
+เพราะ `price_mode` บังคับส่ง in/ex ทุกบิล — คนอ่านสับสน แม้ยอด net/ก่อน VAT/VAT ถูกต้อง
+
+**ต้นเหตุ (ที่เดียว ใช้ร่วม 3 ทาง)**: `buildItemInputs()` (`lib/accounting/itemInputs.ts`) เก็บ `in_vat: it.inVat || inVatFromExVat(exVat)`
+และ `priceFromInput("ex", ราคา)` เติม `inVat = ราคา × 1.07` เสมอ ⇒ ฟอร์มบันทึกบัญชี · ป๊อปอัพแก้บิล · connector ได้ค่าเดียวกันหมด
+· ระบบเดิม GAS ก็ทำแบบนี้ ("Invat คือ price × 1.07 เสมอ" `docs/legacy/accounting/DataMigration.js:94`) ⇒ **เลิกพฤติกรรมเดิมโดยเจตนา** (กติกาข้อ 5)
+· แอปขายไม่โดน (`toAccItem` ไม่จด VAT ⇒ in = ex อยู่แล้ว)
+
+**ตัดสิน**
+1. `in_vat` ตัดสินที่ `inVatForSave(item, mode, hasVat)` ตัวเดียว: ไม่มี VAT → `ex_vat` · มี VAT + ไม่รวม VAT → `ex × 1.07` (คิดใหม่ทุกครั้ง
+   ไม่เชื่อค่าค้างใน state — บิลเก่าไม่มี VAT มาติ๊ก VAT ทีหลัง in_vat ต้องขยับตาม) · มี VAT + รวม VAT → เลขที่พิมพ์
+2. `buildItemInputs(items, mode, baseAmount, hasVat)` — **พารามิเตอร์บังคับ ไม่มีค่าปริยาย** (ลืมส่ง = กลับมาคูณ 1.07) ·
+   ฟอร์มส่ง `hasVat && effVat > 0` · connector ส่ง `hasVat && computed.vat_amount > 0` (= "บิลนี้บันทึก VAT จริงไหม" ตรงกับที่เก็บใน DB)
+3. connector: `price_mode` = `"in" | "ex" | "none"` และ **ไม่บังคับ** · `has_vat = false` ⇒ ไม่สนค่า price_mode เลย (ส่ง in/ex มาก็ไม่ error)
+   · `has_vat = true` (กิจการจด VAT) ไม่ส่ง/ส่ง "none" ⇒ error ภาษาไทยบอกให้ส่ง in/ex · `has_vat = true` + "none" ⇒ error "ขัดกันเอง" (ไม่เดาข้าง)
+4. การ์ด: ป้ายฐานราคาตัดสินใน `priceBasisLabel()` (`cardView.ts` มีเทส) — ไม่มี VAT จริง (`vat_effective = false` รวมกิจการไม่จด VAT) = **"ไม่มี VAT"**
+5. คำอธิบาย tool + server instructions ข้อ 6 บอกวิธีส่งบิลไม่มี VAT (has_vat = false · ไม่ต้องส่ง price_mode)
+
+**ไม่แตะสูตรเงิน**: `entryCalc` อ่านคอลัมน์ของโหมดที่มีผล (ไม่มี VAT = ex เสมอ) · `in_vat` ไม่เข้าสูตรยอดบิล ⇒ golden A3/A4/A21 ผ่านโดยไม่แก้เทส
+· ไม่มี trigger บน `transaction_items` · ไม่มี migration · connector ใช้โค้ดชุดเดียว (`/api/mcp`) ⇒ แก้ครั้งเดียวได้ทั้ง 2 connector
+
+**ยังไม่ทำ (ส่วน B — รอผู้ใช้ยืนยัน)**: ข้อมูลเก่าที่ `vat_amount = 0` แต่ `in_vat ≠ ex_vat` (คาดว่าเยอะ — บิลย้ายจาก GAS + คีย์ในแอปทั้งหมด)
+→ audit อ่านอย่างเดียวทั้ง 2 DB แยกตาม source/กิจการ/เดือน + CSV ให้ผู้ใช้ดูก่อน → แก้ `in_vat = ex_vat` ด้วย UPDATE เดียวหลังสำรองแถว
+· แถว source `sales` ลิสต์แยก ไม่แก้รวม (ฝั่งขายตั้งค่าถูกอยู่แล้ว ไม่เท่ากันแปลว่ามีเหตุอื่น)

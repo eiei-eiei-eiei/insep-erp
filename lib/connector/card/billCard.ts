@@ -11,7 +11,7 @@
 import { App, applyDocumentTheme, applyHostStyleVariables } from "@modelcontextprotocol/ext-apps/app-with-deps";
 import type { McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import {
-  primaryAction, suspectSet, totalStatus, billDiscountLine, savedContextText, savedContactText, NEW_CONTACT_SHARED_NOTE, type SavedContact, INLINE_ITEMS, EDIT_TOTAL_WARN, type CardData,
+  primaryAction, suspectSet, totalStatus, billDiscountLine, priceBasisLabel, savedContextText, savedContactText, NEW_CONTACT_SHARED_NOTE, type SavedContact, INLINE_ITEMS, EDIT_TOTAL_WARN, type CardData,
   contactPrimary, contactDoneText, isContactCard, type ContactCardData,
 } from "../cardView";
 import type { NewContactInput } from "../contact";
@@ -291,7 +291,7 @@ function itemsInlineHtml(d: CardData): string {
     `<div class="li${sus.has(i) ? " sus" : ""}"><span>${esc(it.name)}${tagLine(d, it, i)}</span><span class="num">${it.quantity} × ${baht(it.unit_price)}</span></div>`).join("");
   const more = items.length > INLINE_ITEMS ? `<div class="mu">+ อีก ${items.length - INLINE_ITEMS} รายการ</div>` : "";
   const hidden = [...sus].some((i) => i >= INLINE_ITEMS) ? `<div class="bad">แถวที่น่าจะผิดอยู่ในรายการที่ซ่อนไว้</div>` : "";
-  return `<div class="row"><div class="lab">รายการ ${items.length} รายการ · ราคา${d.draft.price_mode === "in" ? "รวม" : "ไม่รวม"} VAT</div>${rows}${more}${hidden}
+  return `<div class="row"><div class="lab">รายการ ${items.length} รายการ · ${esc(priceBasisLabel(d))}</div>${rows}${more}${hidden}
     <button class="sec wide" data-act="edit"${saved ? " disabled" : ""}>ดู/แก้รายการ</button></div>`;
 }
 

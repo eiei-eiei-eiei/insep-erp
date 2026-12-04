@@ -72,8 +72,26 @@ export function hasContent(it: BillItem, mode: VatMode = "ex"): boolean {
   return Boolean(it.itemName || it.exVat || (mode === "in" && it.inVat));
 }
 
-/** แถวรายการ → payload ที่ RPC รับ (ช่องว่าง = 1 ตอนบันทึก ตามเดิม) */
-export function buildItemInputs(items: BillItem[], mode: VatMode = "ex", baseAmount = 0): TxItemInput[] {
+/**
+ * D207 — ราคา/หน่วยรวม VAT (`in_vat`) ที่เก็บต่อบรรทัด
+ * · บิลไม่มี VAT → เท่าราคาที่พิมพ์ (`ex_vat`) — ไม่มี VAT ให้บวก
+ * · มี VAT + กรอกราคาไม่รวม VAT → ex × 1.07 (คิดใหม่ทุกครั้ง ไม่เชื่อค่าที่ค้างใน state:
+ *   เปิดบิลเก่าที่ไม่มี VAT มาติ๊ก VAT แล้ว in_vat ต้องขยับตาม)
+ * · มี VAT + กรอกราคารวม VAT → เลขที่พิมพ์ (ตามเดิม)
+ * 🪤 ระบบเดิม (GAS) คูณ 1.07 เสมอแม้ไม่มี VAT ⇒ get_bill/ประวัติราคาบอก "ราคารวม VAT" ที่ไม่มีใครจ่าย
+ * 🚨 ช่องนี้ไม่เข้าสูตรยอดบิล (entryCalc อ่านคอลัมน์ของโหมดที่มีผล · ไม่มี VAT = ex เสมอ) ⇒ ยอดเงินไม่ขยับ
+ */
+export function inVatForSave(it: Pick<BillItem, "exVat" | "inVat">, mode: VatMode, hasVat: boolean): number {
+  if (!hasVat) return it.exVat;
+  if (mode === "in") return it.inVat || inVatFromExVat(it.exVat);
+  return inVatFromExVat(it.exVat);
+}
+
+/**
+ * แถวรายการ → payload ที่ RPC รับ (ช่องว่าง = 1 ตอนบันทึก ตามเดิม)
+ * 🚨 `hasVat` บังคับส่ง (D207) — ลืมส่ง = บิลไม่มี VAT ได้ in_vat ×1.07 กลับมาอีก
+ */
+export function buildItemInputs(items: BillItem[], mode: VatMode, baseAmount: number, hasVat: boolean): TxItemInput[] {
   const kept = items.filter((it) => hasContent(it, mode));
   const qtyOf = (it: BillItem) => (it.quantity === "" ? 1 : it.quantity);
   /**
@@ -88,7 +106,7 @@ export function buildItemInputs(items: BillItem[], mode: VatMode = "ex", baseAmo
   return kept.map((it, i) => ({
     item_name: it.itemName,
     quantity: qtyOf(it),
-    in_vat: it.inVat || inVatFromExVat(it.exVat),
+    in_vat: inVatForSave(it, mode, hasVat),
     ex_vat: it.exVat,
     total_price: totals[i] ?? 0,
     discount_pct: it.discPct,

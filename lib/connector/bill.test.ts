@@ -331,3 +331,60 @@ describe("C1 — รอบ 8: ยอดรวมตรง แต่ VAT บน�
     expect(checkBill(split({ entity_id: "EID02" }), ctx).mismatch).toBeNull();
   });
 });
+
+describe("D207 — บิลไม่มี VAT: price_mode ไม่บังคับ · in_vat = ราคาที่พิมพ์", () => {
+  const noVat = (p: Partial<BillDraft> = {}) =>
+    draft({ has_vat: false, price_mode: undefined, tax_invoice_no: "", items: [{ name: "Claude Max", quantity: 1, unit_price: 739.65 }], total_on_bill: 739.65, ...p });
+
+  it("ไม่ส่ง price_mode ได้ · VAT 0 · in_vat = ex_vat = 739.65 (เคส TR-20261029-0007)", () => {
+    const r = checkBill(noVat(), ctx);
+    expect(r.errors).toEqual([]);
+    expect(r.computed).toMatchObject({ amount_after_discount: 739.65, vat_amount: 0, gross_total: 739.65 });
+    expect(r.payload!.items[0]).toMatchObject({ ex_vat: 739.65, in_vat: 739.65, total_price: 739.65 });
+  });
+
+  it('ส่ง "none" ได้ · ยอดเท่ากับไม่ส่ง', () => {
+    const a = checkBill(noVat(), ctx);
+    const b = checkBill(noVat({ price_mode: "none" }), ctx);
+    expect(b.errors).toEqual([]);
+    expect(b.payload!.items).toEqual(a.payload!.items);
+  });
+
+  it('🚨 has_vat = false + "in"/"ex" → ไม่ error · ใช้โหมดไม่มี VAT · ไม่คูณ 1.07 (เคส TR-20261029-0008)', () => {
+    for (const m of ["in", "ex"] as const) {
+      const r = checkBill(noVat({ price_mode: m, items: [{ name: "ค่าทำบัญชี ก.ย.", quantity: 1, unit_price: 1500 }], total_on_bill: 1500 }), ctx);
+      expect(r.errors).toEqual([]);
+      expect(r.computed).toMatchObject({ amount_after_discount: 1500, vat_amount: 0, gross_total: 1500 });
+      expect(r.payload!.items[0]).toMatchObject({ ex_vat: 1500, in_vat: 1500 });
+    }
+  });
+
+  it("กิจการไม่จด VAT แต่บิลมี VAT (has_vat = true) → ไม่มี VAT ในระบบ · in_vat = ราคาที่จ่าย", () => {
+    const r = checkBill(draft({ entity_id: "EID02", price_mode: undefined, items: [{ name: "x", quantity: 2, unit_price: 107 }], total_on_bill: 214 }), ctx);
+    expect(r.errors).toEqual([]);
+    expect(r.computed!.vat_amount).toBe(0);
+    expect(r.payload!.items[0]).toMatchObject({ ex_vat: 107, in_vat: 107 });
+  });
+
+  it("บิลมี VAT ไม่ส่ง price_mode → error บอกให้ส่ง in/ex", () => {
+    const r = checkBill(draft({ price_mode: undefined }), ctx);
+    expect(r.payload).toBeNull();
+    expect(r.errors.join(" ")).toMatch(/บิลมี VAT ต้องส่ง price_mode = "in"/);
+  });
+
+  it('has_vat = true คู่ "none" → error ขัดกันเอง (ไม่เดา)', () => {
+    const r = checkBill(draft({ price_mode: "none" }), ctx);
+    expect(r.payload).toBeNull();
+    expect(r.errors.join(" ")).toMatch(/ขัดกันเอง/);
+  });
+
+  it("บิลมี VAT ราคาไม่รวม VAT: in_vat = ex × 1.07 (เหมือนเดิม)", () => {
+    const r = checkBill(draft({ price_mode: "ex", items: [{ name: "x", quantity: 10, unit_price: 100 }], total_on_bill: 1070 }), ctx);
+    expect(r.payload!.items[0]).toMatchObject({ ex_vat: 100, in_vat: 107, total_price: 1000 });
+  });
+
+  it("บิลมี VAT ราคารวม VAT: in_vat = เลขที่พิมพ์ (เหมือนเดิม)", () => {
+    const r = checkBill(draft(), ctx);
+    expect(r.payload!.items[0]).toMatchObject({ in_vat: 75, ex_vat: 70.09 });
+  });
+});

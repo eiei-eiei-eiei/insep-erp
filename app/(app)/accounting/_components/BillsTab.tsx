@@ -380,7 +380,7 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
     if (!category) { setMsg({ ok: false, text: "เลือกหมวดหมู่" }); return; }
     if (moveErr) { setMsg({ ok: false, text: moveErr }); return; }
     if (items.every((it) => !hasContent(it, effVatMode))) { setMsg({ ok: false, text: "ต้องมีรายการอย่างน้อย 1 รายการ" }); return; }
-    const itemInputs = buildItemInputs(amt.calcItems, effVatMode, calc.baseAmount); // D188 — ชุดเดียวกับที่คิดยอดบิล
+    const itemInputs = buildItemInputs(amt.calcItems, effVatMode, calc.baseAmount, hasVat && effVat > 0); // D188 — ชุดเดียวกับที่คิดยอดบิล · D207 ไม่มี VAT = in_vat เท่าราคา
     run(() => updateTransactionAction(txId, {
       transaction_date: txDate, type, account_name: accountName, category, contact_name: contactName, contact_id: resolvedContactId, description,
       base_amount: calc.baseAmount, discount, amount_after_discount: effAfterDisc, vat_amount: effVat,
