@@ -8,7 +8,7 @@ import type { BarItem } from "@/lib/bar/types";
 import { refsOf } from "@/lib/bar/houseSlot";
 import { stockText, isLowStock, packToBase, numText } from "@/lib/bar/units";
 import {
-  planReceive, receivePriceNotes, planNewItems, planCount, planItemEdits, errorsText, ADJUST_REASONS,
+  planReceive, receivePriceNotes, receiveTotalLabel, planNewItems, planCount, planItemEdits, errorsText, ADJUST_REASONS,
   blankReceive, blankNewItem, countItems, countDrafts, countPreview, editDrafts,
   recipeUseCount, slotNamesByItem, unitLockReason, unitLabel, lowToBase,
   type ReceiveDraft, type NewItemDraft, type NewItemRow, type CountDraft, type ItemEditDraft, type QtyUnit,
@@ -584,8 +584,8 @@ function ReceiveCard({
   }, [isDirty, onDirty]);
 
   const plan = planReceive(rows, boot.items);
-  // D213 — ราคาว่าง (null) ไม่นับในยอดรวม · ไม่ใช่ของฟรี
-  const total = plan.rows.reduce((s, r) => s + (r.costTotal ?? 0), 0);
+  // D213 — ราคาว่าง (null) ไม่นับในยอดรวม · ไม่ใช่ของฟรี (ป้ายตัดสินใน lib)
+  const totalLabel = receiveTotalLabel(plan.rows, fmt);
   const notes = receivePriceNotes(plan.rows, boot.items);
   const set = (idx: number, patch: Partial<ReceiveDraft>) =>
     setRows((rs) => patchRow(rs, idx, patch, newReceive, (r) => !!r.itemId));
@@ -702,7 +702,7 @@ function ReceiveCard({
         tone="primary" className="mt-3"
       >
         {plan.rows.length > 0 ? `รับเข้า ${plan.rows.length} รายการ` : "รับเข้า"}
-        {plan.rows.length > 0 && boot.canSeeCost && ` · รวม ${fmt(total)} บาท`}
+        {totalLabel && boot.canSeeCost && ` · ${totalLabel}`}
       </Button>
       {plan.rows.length === 0 && plan.errors.length === 0 && (
         <p className="mt-1 text-xs text-faint">เลือกวัตถุดิบอย่างน้อย 1 แถว</p>

@@ -78,6 +78,24 @@ export function receivePriceNotes(
   };
 }
 
+/**
+ * ท้ายปุ่ม "รับเข้า N รายการ" (คนที่เห็นต้นทุน) — D213
+ * 🪤 เดิม "รวม 0.00 บาท" ตอนทุกแถวเว้นราคา = อ่านเหมือนได้ของฟรี ทั้งที่ "ไม่รู้ราคา"
+ * · ไม่มีแถว = ""
+ * · ทุกแถวมีราคา = "รวม 1,234.00 บาท"
+ * · บางแถวว่าง = "รวม 500.00 บาท (ไม่นับ 1 รายการที่ไม่ได้กรอกราคา)"
+ * · ทุกแถวว่าง = "ไม่ได้กรอกราคา"
+ */
+export function receiveTotalLabel(rows: readonly ReceiveRow[], fmt: (n: number) => string): string {
+  if (rows.length === 0) return "";
+  const blank = rows.filter((r) => r.costTotal === null).length;
+  if (blank === rows.length) return "ไม่ได้กรอกราคา";
+  const total = rows.reduce((s, r) => s + (r.costTotal ?? 0), 0);
+  return blank > 0
+    ? `รวม ${fmt(total)} บาท (ไม่นับ ${blank} รายการที่ไม่ได้กรอกราคา)`
+    : `รวม ${fmt(total)} บาท`;
+}
+
 /* ── หน่วยที่กรอก: หน่วยซื้อ (ลูก/ขวด) หรือหน่วยฐาน (ml) · D104 ─────────── */
 
 /**

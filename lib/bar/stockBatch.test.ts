@@ -3,7 +3,7 @@ import { NO_REFS } from "./types";
 import type { BarItem } from "./types";
 import type { BarMenu } from "./types";
 import {
-  planReceive, receivePriceNotes, planNewItems, errorsText, blankReceive, blankNewItem,
+  planReceive, receivePriceNotes, receiveTotalLabel, planNewItems, errorsText, blankReceive, blankNewItem,
   toBase, unitLabel, countItems, countDrafts, countPreview, planCount,
   lowToDraft, lowToBase, editDrafts, recipeUseCount, unitLockReason, planItemEdits,
   type CountDraft,
@@ -60,6 +60,15 @@ describe("planReceive — B17 รับของหลายแถว", () => {
       { row: 3, itemId: "C", qtyPack: 1, qty: 1, costTotal: 0 },
     ];
     expect(receivePriceNotes(rows, its)).toEqual({ free: ["โทนิก"], blank: ["ยิน"], noCost: ["มะนาว"] });
+  });
+  it("D213: ป้ายยอดรวมบนปุ่ม — ทุกแถวว่างไม่ขึ้น 'รวม 0.00 บาท' (อ่านเหมือนของฟรี)", () => {
+    const f = (n: number) => n.toFixed(2);
+    const R = (costTotal: number | null, row = 1) => ({ row, itemId: "A", qtyPack: 1, qty: 1, costTotal });
+    expect(receiveTotalLabel([], f)).toBe("");
+    expect(receiveTotalLabel([R(null), R(null, 2)], f)).toBe("ไม่ได้กรอกราคา");
+    expect(receiveTotalLabel([R(500), R(null, 2)], f)).toBe("รวม 500.00 บาท (ไม่นับ 1 รายการที่ไม่ได้กรอกราคา)");
+    expect(receiveTotalLabel([R(500), R(0, 2)], f)).toBe("รวม 500.00 บาท");
+    expect(receiveTotalLabel([R(0)], f)).toBe("รวม 0.00 บาท"); // พิมพ์ 0 เอง = ฟรีจริง (มีแถบเหลืองเตือนอยู่แล้ว)
   });
   it("ราคาติดลบ = error", () => {
     expect(planReceive([{ itemId: "I-LIME", qtyPack: 5, costTotal: -1 }], items).errors).toHaveLength(1);
