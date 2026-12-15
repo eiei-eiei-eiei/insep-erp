@@ -13,7 +13,7 @@ import {
   type FilingItem, type FilingEmployee,
 } from "@/lib/payroll/filings";
 import {
-  pnd1Html, sso110Html, pnd1kHtml, printFilingDoc, toTsv, thaiMonthYear, formatNationalId,
+  pnd1Html, sso110Html, pnd1kHtml, openFilingDoc, toTsv, thaiMonthYear, formatNationalId,
   type FilingEntity,
 } from "@/lib/payroll/filingHtml";
 import { getFilingPeriodAction, getFilingYearAction } from "../read-actions";
@@ -272,8 +272,8 @@ function Pnd1View({
         <FallbackNote show={r.usedGrossFallback} />
         <DocActions>
           <CopyBtn headers={headers} rows={tsvRows} />
-          <RowBtn onClick={() => printFilingDoc(`ภงด1 ${monthLabel}`, pnd1Html(entity, monthLabel, r))}>
-            พิมพ์ / บันทึก PDF
+          <RowBtn onClick={() => openFilingDoc(`ภงด1 ${monthLabel}`, pnd1Html(entity, monthLabel, r))}>
+            เปิดเอกสาร (พิมพ์ · PDF · แชร์)
           </RowBtn>
         </DocActions>
         <div className="overflow-x-auto">
@@ -327,8 +327,8 @@ function Sso110View({
       <Card title={`สปส.1-10 — ${monthLabel}`}>
         <DocActions>
           <CopyBtn headers={headers} rows={tsvRows} />
-          <RowBtn onClick={() => printFilingDoc(`สปส1-10 ${monthLabel}`, sso110Html(entity, monthLabel, r))}>
-            พิมพ์ / บันทึก PDF
+          <RowBtn onClick={() => openFilingDoc(`สปส1-10 ${monthLabel}`, sso110Html(entity, monthLabel, r))}>
+            เปิดเอกสาร (พิมพ์ · PDF · แชร์)
           </RowBtn>
         </DocActions>
         <div className="overflow-x-auto">
@@ -393,8 +393,8 @@ function Pnd1kView({
         <FallbackNote show={r.usedGrossFallback} />
         <DocActions>
           <CopyBtn headers={headers} rows={tsvRows} />
-          <RowBtn onClick={() => printFilingDoc(`ภงด1ก ${yearBE}`, pnd1kHtml(entity, yearBE, r))}>
-            พิมพ์ / บันทึก PDF
+          <RowBtn onClick={() => openFilingDoc(`ภงด1ก ${yearBE}`, pnd1kHtml(entity, yearBE, r))}>
+            เปิดเอกสาร (พิมพ์ · PDF · แชร์)
           </RowBtn>
         </DocActions>
         <div className="overflow-x-auto">

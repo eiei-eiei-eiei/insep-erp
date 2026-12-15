@@ -9,6 +9,7 @@
  *   (ผู้ใช้กรอกตัวเลขในเว็บราชการเอง) → ไม่มีข้อผูกมัดเรื่องพิกัดแบบฟอร์ม ภส./50ทวิ
  */
 import { showToast } from "../shared/toast";
+import { showDocWindow, viewerHead } from "../shared/docViewer";
 import type { Pnd1Result, Sso110Result, Pnd1kResult } from "./filings";
 
 export type FilingEntity = {
@@ -88,8 +89,8 @@ export function pnd1Html(ent: FilingEntity, monthLabel: string, r: Pnd1Result): 
       <td class="right">${money(x.wht)}</td>
     </tr>`).join("");
 
-  return `<div class="page">
-    ${header(ent, `ใบแนบ ภ.ง.ด.1 — ภาษีหัก ณ ที่จ่าย เงินเดือน ประจำเดือน ${esc(monthLabel)}`,
+  return `<div class="page" data-doc-title="ใบแนบ ภงด.1" data-doc-no="${esc(monthLabel)}">
+    ${header(ent, `ใบแนบ ภ.ง.ด.1 —ภาษีหัก ณ ที่จ่าย เงินเดือน ประจำเดือน ${esc(monthLabel)}`,
       ent.taxId ? `เลขประจำตัวผู้เสียภาษี ${esc(formatNationalId(ent.taxId))}` : undefined)}
     <table class="mt8">
       <thead><tr>
@@ -123,8 +124,8 @@ export function sso110Html(ent: FilingEntity, monthLabel: string, r: Sso110Resul
     </tr>`).join("");
 
   const empNo = ent.ssoEmployerNo || ent.taxId || "-";
-  return `<div class="page">
-    ${header(ent, `สปส. 1-10 — แบบรายการแสดงการส่งเงินสมทบ ประจำเดือน ${esc(monthLabel)}`,
+  return `<div class="page" data-doc-title="สปส.1-10" data-doc-no="${esc(monthLabel)}">
+    ${header(ent, `สปส. 1-10 —แบบรายการแสดงการส่งเงินสมทบ ประจำเดือน ${esc(monthLabel)}`,
       `เลขที่บัญชีนายจ้าง: ${esc(empNo)}`)}
     <table class="mt8">
       <thead><tr>
@@ -157,8 +158,8 @@ export function pnd1kHtml(ent: FilingEntity, yearBE: number, r: Pnd1kResult): st
       <td class="right">${money(x.wht)}</td>
     </tr>`).join("");
 
-  return `<div class="page">
-    ${header(ent, `ภ.ง.ด.1ก — สรุปการจ่ายเงินได้ 40(1) และภาษีหัก ณ ที่จ่าย ประจำปีภาษี ${yearBE}`,
+  return `<div class="page" data-doc-title="ภงด.1ก ปีภาษี" data-doc-no="${yearBE}">
+    ${header(ent, `ภ.ง.ด.1ก —สรุปการจ่ายเงินได้ 40(1) และภาษีหัก ณ ที่จ่าย ประจำปีภาษี ${yearBE}`,
       ent.taxId ? `เลขประจำตัวผู้เสียภาษี ${esc(formatNationalId(ent.taxId))}` : undefined)}
     <table class="mt8">
       <thead><tr>
@@ -182,27 +183,32 @@ export function pnd1kHtml(ent: FilingEntity, yearBE: number, r: Pnd1kResult): st
 }
 
 /**
- * เปิดหน้าต่างพิมพ์ — แพตเทิร์นเดียวกับ `printSlips` (รอฟอนต์โหลดก่อนสั่งพิมพ์
- * ไม่งั้นความสูงบรรทัดเพี้ยนตอนวัดหน้า)
+ * แผ่นกระดาษบนจอ (A4 แนวตั้ง · ขอบ 12 มม. เท่า `@page`) — `@media screen` ทั้งก้อน ไม่แตะกระดาษที่พิมพ์
  */
-export function printFilingDoc(title: string, bodyHtml: string): void {
+export const FILING_SHEET_CSS = `@media screen {
+  .dv-sheet { width: 210mm; padding: 12mm; }
+}`;
+
+/** HTML ทั้งหน้าของหน้าต่างเอกสาร — แยกออกมาให้เทสได้ (ไม่แตะ DOM) */
+export function filingDocument(title: string, bodyHtml: string): string {
+  return (
+    `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>${esc(title)}</title>` +
+    `<style>${CSS}</style>${viewerHead(FILING_SHEET_CSS, "width=860")}</head><body>${bodyHtml}</body></html>`
+  );
+}
+
+/**
+ * เปิดหน้าต่างเอกสาร (D219) — แถบ พิมพ์ · คัดลอกเป็นภาพ · แชร์ ตัวเดียวกับสลิป/ขาย/ภพ.30
+ * 🔄 เดิมเด้งกล่องพิมพ์ทันที — กดปิดกล่องแล้วเหลือหน้าเปล่าไม่มีปุ่มอะไร · มือถือแชร์ไม่ได้
+ * 🪤 ต้องเรียกตรงจากการกดปุ่ม (ห้าม await ก่อน `window.open`) ไม่งั้นโดนบล็อก popup
+ */
+export function openFilingDoc(title: string, bodyHtml: string): void {
   const w = window.open("", "_blank", "width=900,height=1200");
   if (!w) {
-    showToast({ ok: false, text: "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — โปรดอนุญาต popup แล้วลองใหม่" });
+    showToast({ ok: false, text: "เบราว์เซอร์บล็อกหน้าต่างเอกสาร — โปรดอนุญาต popup แล้วลองใหม่" });
     return;
   }
-  w.document.open();
-  w.document.write(
-    `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title)}</title>` +
-      `<style>${CSS}</style></head><body>${bodyHtml}</body></html>`,
-  );
-  w.document.close();
-  setTimeout(() => {
-    const fonts = (w.document as Document & { fonts?: FontFaceSet }).fonts;
-    const go = () => { w.focus(); w.print(); };
-    if (fonts?.ready) fonts.ready.then(go).catch(go);
-    else go();
-  }, 150);
+  showDocWindow(w, filingDocument(title, bodyHtml), { pageSelector: ".page" });
 }
 
 /**

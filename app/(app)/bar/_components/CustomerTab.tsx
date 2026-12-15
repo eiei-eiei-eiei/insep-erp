@@ -12,6 +12,8 @@ import { customerNameParts } from "@/lib/bar/customerName";
 import { recipeText, refsOf } from "@/lib/bar/houseSlot";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { bangkokDateISO } from "@/lib/shared/datetime";
+import { downloadXlsx } from "@/lib/shared/tableExport";
+import { consentFileName, consentTable } from "@/lib/bar/consentExport";
 import { SkeletonText } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { LoadMore } from "@/lib/shared/loadMoreButton";
@@ -100,7 +102,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
     return [c.name, c.nickname, c.phone, c.note].some((f) => (f ?? "").toLowerCase().includes(t));
   });
 
-  async function exportCsv() {
+  async function exportConsented() {
     const r = await exportConsentedAction(entityId);
     if (!r.ok) {
       setMsg({ ok: false, text: r.error ?? "ส่งออกไม่สำเร็จ" });
@@ -111,22 +113,14 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
       setMsg({ ok: false, text: "ยังไม่มีลูกค้าที่ยินยอมให้โรงกลั่นติดต่อ" });
       return;
     }
-    const head = ["ชื่อ", "ชื่อเล่น", "เบอร์โทร", "โน้ต", "ยินยอมเมื่อ", "มาล่าสุด", "จำนวนครั้ง"];
-    const body = rows.map((x) =>
-      [x.name, x.nickname, x.phone, x.note, x.consent_at, x.last_seen, x.visits]
-        .map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`)
-        .join(","),
-    );
-    // ﻿ = BOM · ไม่ใส่แล้ว Excel อ่านภาษาไทยเป็นตัวยึกยือ
-    const blob = new Blob(["﻿" + [head.join(","), ...body].join("\n")], {
-      type: "text/csv;charset=utf-8",
-    });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = `ลูกค้าที่ยินยอม-${bangkokDateISO()}.csv`; // ชื่อไฟล์ใช้ ISO เสมอ (D161 ไม่ตามค่าตั้ง) · วันที่ไทย ไม่ใช่ UTC
-    a.click();
-    URL.revokeObjectURL(a.href);
-    setMsg({ ok: true, text: `ส่งออก ${rows.length} รายชื่อแล้ว` });
+    // D219 เฟส 4 — Excel ผ่านตัวช่วยกลาง (เดิม CSV ทำมือ: เบอร์โทรหายเลข 0 เมื่อเปิดใน Excel ·
+    //   revokeObjectURL ทันทีหลัง click ทำให้บางเบราว์เซอร์ยกเลิกการดาวน์โหลด)
+    try {
+      await downloadXlsx(consentTable(rows), consentFileName(bangkokDateISO()), { sheetName: "ลูกค้าที่ยินยอม" });
+      setMsg({ ok: true, text: `ดาวน์โหลด Excel แล้ว ${rows.length} รายชื่อ` });
+    } catch (e) {
+      setMsg({ ok: false, text: e instanceof Error ? e.message : "สร้างไฟล์ Excel ไม่สำเร็จ" });
+    }
   }
 
   if (!data.entityId) return null;
@@ -144,8 +138,8 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
             </button>
           )}
           {data.canConfig && (
-            <button type="button" onClick={exportCsv} className="ml-auto rounded-lg bg-raised px-3 py-1.5 text-sm text-ink">
-              ส่งออกรายชื่อที่ยินยอม (CSV)
+            <button type="button" onClick={exportConsented} className="ml-auto rounded-lg bg-raised px-3 py-1.5 text-sm text-ink">
+              ดาวน์โหลด Excel (รายชื่อที่ยินยอม)
             </button>
           )}
         </div>

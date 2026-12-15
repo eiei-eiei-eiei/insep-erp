@@ -58,3 +58,39 @@ export function shareDisabledReason(support: ShareSupport, selected: number, sta
   if (selected === 0) return "ยังไม่ได้เลือกรูป — ติ๊กหน้าที่จะส่งก่อน";
   return "";
 }
+
+/**
+ * ปุ่ม "ดาวน์โหลด PDF" ในหน้าต่างเอกสาร (D219 เฟส 2) — ประกอบจากภาพชุดเดียวกับปุ่มคัดลอก/แชร์
+ * หลายหน้าบอกจำนวนเสมอ (ติ๊กหน้าออกแล้ว PDF ไม่มีหน้านั้น — ต้องเห็นก่อนกด)
+ */
+export function pdfButtonLabel(selected: number, total: number): string {
+  if (total <= 1) return "ดาวน์โหลด PDF";
+  return `ดาวน์โหลด PDF ${selected} จาก ${total} หน้า`;
+}
+
+/** เหตุผลที่ปุ่ม PDF กดไม่ได้ — "" = กดได้ (ไม่ขึ้นกับการแชร์ของเบราว์เซอร์ · ใช้ได้ทุกเครื่อง) */
+export function pdfDisabledReason(selected: number, state: ImageState): string {
+  if (state === "failed") return IMAGE_FAILED_TEXT;
+  if (state === "loading") return "กำลังเตรียมภาพ…";
+  if (selected === 0) return "ยังไม่ได้เลือกหน้า — ติ๊กหน้าที่จะใส่ใน PDF ก่อน";
+  return "";
+}
+
+/** ชื่อไฟล์ PDF = ชื่อเอกสาร (title ของหน้าต่าง) · ว่าง = ใช้ป้ายหน้าแรก */
+export function docPdfFileName(title: string, firstLabel: string, firstDocNo?: string): string {
+  const t = (title || "").trim();
+  const base = t ? docImageFileName(t, undefined, 0) : docImageFileName(firstLabel, firstDocNo, 0);
+  return base.replace(/\.png$/, ".pdf");
+}
+
+/** หลังดาวน์โหลด — บอกตรง ๆ ว่าเป็นไฟล์ภาพ (ค้นข้อความไม่ได้) และทางที่ได้ไฟล์ตัวหนังสือ */
+export const PDF_DONE_NOTE = "ไฟล์นี้เป็นภาพของเอกสาร (ค้นหาข้อความในไฟล์ไม่ได้) — ถ้าต้องการไฟล์ตัวหนังสือ กด พิมพ์ → บันทึกเป็น PDF";
+
+/**
+ * ขนาดหน้า PDF (หน่วย point) จากภาพ — ภาพกว้าง = ความกว้างแผ่นบนจอ (px CSS) × pixelRatio
+ * 1 px CSS = 0.75 pt ⇒ แผ่น 210 มม. (793.7 px) = 595.3 pt = A4 พอดี · สูงตามสัดส่วนภาพ
+ */
+export function pdfPageSizePt(imgW: number, imgH: number, pixelRatio: number): [number, number] {
+  const w = (imgW / pixelRatio) * 0.75;
+  return [w, (w * imgH) / imgW];
+}

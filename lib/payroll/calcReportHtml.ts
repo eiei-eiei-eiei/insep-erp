@@ -1,6 +1,6 @@
 import { calcCellText, calcReportTitle, type CalcReport } from "./calcReport";
 import { showToast } from "../shared/toast";
-import { mountDocViewer, viewerHead } from "../shared/docViewer";
+import { showDocWindow, viewerHead } from "../shared/docViewer";
 
 /**
  * lib/payroll/calcReportHtml — รายงานการคำนวณเงินเดือนรายงวด เป็นเอกสาร (D196)
@@ -93,19 +93,5 @@ export function printCalcReport(report: CalcReport, meta: CalcDocMeta): void {
     showToast({ ok: false, text: "เบราว์เซอร์บล็อกหน้าต่างรายงาน — โปรดอนุญาต popup แล้วลองใหม่" });
     return;
   }
-  w.document.open();
-  w.document.write(calcReportDocument(report, meta));
-  w.document.close();
-  let mounted = false;
-  const ready = () => {
-    if (mounted) return;
-    mounted = true;
-    mountDocViewer(w, () => { w.focus(); w.print(); }, { pageSelector: ".rep" });
-    w.focus();
-  };
-  setTimeout(() => {
-    const fonts = (w.document as Document & { fonts?: FontFaceSet }).fonts;
-    if (fonts?.ready) fonts.ready.then(ready).catch(ready);
-    else ready();
-  }, 300);
+  showDocWindow(w, calcReportDocument(report, meta), { pageSelector: ".rep" });
 }

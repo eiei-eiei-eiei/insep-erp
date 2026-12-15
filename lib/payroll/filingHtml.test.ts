@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { formatNationalId, thaiMonthYear, toTsv, pnd1Html, sso110Html } from "./filingHtml";
+import { formatNationalId, thaiMonthYear, toTsv, pnd1Html, sso110Html, pnd1kHtml, filingDocument, FILING_SHEET_CSS } from "./filingHtml";
+import { readFileSync } from "node:fs";
 import { pnd1Rows, sso110Rows, type FilingItem, type FilingEmployee } from "./filings";
 
 const ENT = { entityId: "EID01", name: "บริษัท ทดสอบ จำกัด", taxId: "0105558000000", branch: "สำนักงานใหญ่" };
@@ -76,5 +77,26 @@ describe("HTML เอกสารยื่น", () => {
     const html = pnd1Html({ entityId: "EID01", name: 'บ. <script>x</script> "A" & B' }, "พฤษภาคม 2569", pnd1Rows([], []));
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
+  });
+});
+
+describe("D219 ภงด.1 / ภงด.1ก / สปส.1-10 ในหน้าต่างเอกสาร (พิมพ์ · คัดลอกเป็นภาพ · แชร์)", () => {
+  it("ทุกฉบับมีป้ายหน้า + งวด (ป้ายบนจอ + ชื่อไฟล์ภาพ)", () => {
+    expect(pnd1Html(ENT, "พฤษภาคม 2569", pnd1Rows(ITEMS, EMPS))).toContain('data-doc-title="ใบแนบ ภงด.1" data-doc-no="พฤษภาคม 2569"');
+    expect(sso110Html(ENT, "พฤษภาคม 2569", sso110Rows(ITEMS, EMPS))).toContain('data-doc-title="สปส.1-10" data-doc-no="พฤษภาคม 2569"');
+    expect(pnd1kHtml(ENT, 2569, { rows: [], count: 0, countWithTax: 0, totalIncome: 0, totalWht: 0 } as never)).toContain('data-doc-title="ภงด.1ก ปีภาษี" data-doc-no="2569"');
+  });
+  it("🚨 ไม่เด้งกล่องพิมพ์เอง — หน้าเอกสารมีแถบปุ่ม (viewerHead) แทน", () => {
+    const doc = filingDocument("ภงด1 พฤษภาคม 2569", pnd1Html(ENT, "พฤษภาคม 2569", pnd1Rows(ITEMS, EMPS)));
+    expect(doc).toContain('<meta name="viewport" content="width=860">');
+    expect(doc).toContain(".dv-bar {");
+    const src = readFileSync("lib/payroll/filingHtml.ts", "utf8");
+    expect(src).not.toMatch(/\.print\(\)/);
+    expect(src).toMatch(/showDocWindow\(w, filingDocument\(/);
+  });
+  it("🚨 CSS ของแผ่นอยู่ใน @media screen ทั้งก้อน — กระดาษที่พิมพ์ไม่ถูกแตะ", () => {
+    const css = FILING_SHEET_CSS.trim();
+    expect(css.startsWith("@media screen {")).toBe(true);
+    expect(css).not.toContain("@media print");
   });
 });

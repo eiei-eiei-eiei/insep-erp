@@ -4,7 +4,7 @@ import type { FilingEntity } from "./filingHtml";
 import { deductionLabel } from "./calcReport";
 import { branchLabel } from "../sales/company";
 import { showToast } from "../shared/toast";
-import { mountDocViewer, viewerHead } from "../shared/docViewer";
+import { showDocWindow, viewerHead } from "../shared/docViewer";
 
 /**
  * lib/payroll/slip — สลิปเงินเดือน (HTML → หน้าต่างเอกสาร: พิมพ์ · คัดลอกเป็นภาพ · แชร์)
@@ -182,29 +182,7 @@ export function printSlips(slips: SlipData[]): void {
     showToast({ ok: false, text: "เบราว์เซอร์บล็อกหน้าต่างสลิป — โปรดอนุญาต popup แล้วลองใหม่" });
     return;
   }
-  w.document.open();
-  w.document.write(slipsDocument(slips));
-  w.document.close();
-  // รอฟอนต์โหลดก่อนติดตั้งแถบ — ก่อนหน้านั้นภาพที่แปลงจะขาดฟอนต์
-  let mounted = false;
-  const ready = () => {
-    if (mounted) return;
-    mounted = true;
-    mountDocViewer(
-      w,
-      () => {
-        w.focus();
-        w.print();
-      },
-      { pageSelector: ".slip" },
-    );
-    w.focus();
-  };
-  setTimeout(() => {
-    const fonts = (w.document as Document & { fonts?: FontFaceSet }).fonts;
-    if (fonts?.ready) fonts.ready.then(ready).catch(ready);
-    else ready();
-  }, 300);
+  showDocWindow(w, slipsDocument(slips), { pageSelector: ".slip" });
 }
 
 function esc(s: string): string {

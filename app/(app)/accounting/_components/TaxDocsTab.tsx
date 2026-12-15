@@ -5,9 +5,16 @@ import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { showToast } from "@/lib/shared/toast";
 import { useEffect, useRef, useState } from "react";
 import { taxReportHtml, whtReportHtml } from "@/lib/accounting/reportHtml";
+import { showDocWindow } from "@/lib/shared/docViewer";
+
+/** ภพ.30 / ภงด.3/53 — 1 `.page` = 1 หน้ากระดาษ = 1 ภาพ (D219) */
+const REPORT_VIEWER = { pageSelector: ".page" };
 import { isCorporate, missingInvoiceListText } from "@/lib/accounting/calc";
 import { buildWht50PrintData } from "@/lib/accounting/wht";
 import type { Wht50Doc } from "@/lib/pdf/wht50";
+import { showPdfWaiting, showPdfWindow } from "@/lib/shared/pdfViewer";
+import { wht50File } from "@/lib/shared/pdfDoc";
+import { downloadBlob, MIME } from "@/lib/shared/download";
 import { WHT_TEMPLATE_KEY, FONT_KEY } from "@/lib/pdf/keys"; // ค่าคงที่เท่านั้น — ไม่ดึง pdf-lib เข้า bundle
 import {
   getTaxReportBundleAction,
@@ -152,11 +159,12 @@ export function TaxDocsTab({
       const b = await getTaxReportBundleAction(period, realEntity);
       await recordTaxSummaryAction(period, realEntity, b.taxReport);
       const mark = await markReportRunAction("phor_por_30", period, realEntity);
-      if (w) { w.document.write(taxReportHtml(period, b.entity, b.taxReport)); w.document.close(); }
+      // D219 — หน้าต่างเอกสารกลาง: พิมพ์ · คัดลอกเป็นภาพ · แชร์ (เดิมปุ่มพิมพ์ฝังในหน้า มือถือแชร์ไม่ได้)
+      if (w) showDocWindow(w, taxReportHtml(period, b.entity, b.taxReport), REPORT_VIEWER);
       setMsg(mark.ok
         // สำเร็จบางส่วน (บันทึกแล้วแต่ไม่ได้หน้าพิมพ์) = เหลือง ไม่ใช่เขียว (D79) · เทสเบราว์เซอร์ 2026-12-01
         ? w
-          ? { ok: true, text: "สร้าง ภพ.30 แล้ว (บันทึกยอดยกไป — สร้างซ้ำเดือนเดิมจะทับของเดิม ไม่ซ้ำ)" }
+          ? { ok: true, text: "สร้าง ภพ.30 แล้ว — พิมพ์ · ดาวน์โหลด PDF · แชร์ ได้จากแถบบนแท็บใหม่ (สร้างซ้ำเดือนเดิมจะทับยอดยกไปของเดิม ไม่ซ้ำ)" }
           : { ok: false, warn: true, text: "บันทึกยอด ภพ.30 แล้ว แต่เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาต popup แล้วกดสร้างใหม่เพื่อพิมพ์" }
         : { ok: false, warn: true, text: `บันทึกยอด ภพ.30 แล้ว แต่ติ๊กเช็กลิสต์ไม่สำเร็จ — ${mark.error ?? ""} (ปุ่มบันทึกจ่ายจะยังกดไม่ได้จนกว่าจะติ๊กผ่าน)` });
       reload();
@@ -170,10 +178,10 @@ export function TaxDocsTab({
     try {
       const b = await getTaxReportBundleAction(period, realEntity);
       const mark = await markReportRunAction("pnd_3_53", period, realEntity);
-      if (w) { w.document.write(whtReportHtml(period, b.entity, b.whtReport)); w.document.close(); }
+      if (w) showDocWindow(w, whtReportHtml(period, b.entity, b.whtReport), REPORT_VIEWER);
       setMsg(mark.ok
         ? w
-          ? { ok: true, text: "สร้าง ภงด.3/53 แล้ว — พิมพ์/บันทึก PDF จากแท็บใหม่" }
+          ? { ok: true, text: "สร้าง ภงด.3/53 แล้ว — พิมพ์ · ดาวน์โหลด PDF · แชร์ ได้จากแถบบนแท็บใหม่" }
           : { ok: false, warn: true, text: "ติ๊กเช็กลิสต์ ภงด.3/53 แล้ว แต่เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาต popup แล้วกดสร้างใหม่เพื่อพิมพ์" }
         : { ok: false, warn: true, text: `ออกรายงาน ภงด.3/53 แล้ว แต่ติ๊กเช็กลิสต์ไม่สำเร็จ — ${mark.error ?? ""} (ปุ่มบันทึกจ่ายจะยังกดไม่ได้จนกว่าจะติ๊กผ่าน)` });
       // 🪤 ห้ามติ๊กเช็กลิสต์เองฝั่ง client — เคยเขียน setRuns() ตรง ๆ แล้วเช็กลิสต์ขึ้นว่า
@@ -185,17 +193,21 @@ export function TaxDocsTab({
     setBusy(false);
   }
 
+  // D219 เฟส 3 — เปิดในหน้าต่างไฟล์ PDF (ดูตัวอย่าง · ดาวน์โหลด · พิมพ์ · แชร์) แทนการพาแท็บไปที่ blob เปล่า ๆ
+  //   (มือถือ: แท็บ blob ไม่มีปุ่มอะไรเลย · ไฟล์ไม่มีชื่อ) · ไบต์ที่ดาวน์โหลด/พิมพ์ = ตัวเดียวกับที่ pdf-lib สร้าง
   async function buildAndOpenWht(doc: Wht50Doc, target?: Window | null) {
     const win = target ?? window.open("", "_blank");
+    if (win) showPdfWaiting(win, "กำลังสร้าง 50ทวิ…");
     const [{ buildWht50Pdf }, tpl, font] = await Promise.all([
       import("@/lib/pdf/wht50"), // โหลด pdf-lib เฉพาะตอนกดพิมพ์ (code-split ออกจาก bundle หน้าบัญชี)
       fetchAsset(WHT_TEMPLATE_KEY),
       fetchAsset(FONT_KEY),
     ]);
     const bytes = await buildWht50Pdf([doc], tpl, font);
-    const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "application/pdf" }));
-    if (win) win.location.href = url; else window.open(url, "_blank");
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    const file = wht50File(doc.docNo, bytes);
+    // หน้าต่างถูกบล็อก = ดาวน์โหลดไฟล์ให้ตรง ๆ (ไม่ทิ้งผู้ใช้ไว้มือเปล่า)
+    if (win) showPdfWindow(win, `50ทวิ ${doc.docNo}`, [file]);
+    else downloadBlob(bytes as BlobPart, file.fileName, MIME.pdf);
   }
 
   async function reprint(h: History) {

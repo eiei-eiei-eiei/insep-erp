@@ -15,7 +15,7 @@
 - Pattern: client component (UI) + **Server Actions** ใน `actions.ts` ต่อโดเมน — แทน `google.script.run` เดิม
 - **ไม่มี webhook ระหว่างแอปแล้ว** — integration ทุกจุดคือ DB transaction / Postgres RPC ใน Supabase เดียวกัน · idempotency ด้วย unique index (`transactions.idempotency_key`, `integration_log(action, idempotency_key)`)
 - Auth: Supabase Auth + ตาราง `profiles` (role: `main`/`viewer`/`sale`/`warehouse`, `allowed_entity_ids`) — **สิทธิ์ enforce ด้วย RLS ฝั่ง DB** ไม่ใช่แค่ UI
-- PDF ราชการ: **client-side pdf-lib** (npm ไม่ใช่ CDN) — template/font ใน Supabase Storage bucket `pdf-templates` · 3 กลไก: coordinate overlay (ภส.), AcroForm 89 fields (50ทวิ), html2canvas+jsPDF (ภพ.30/ภงด.)
+- PDF ราชการ: **client-side pdf-lib** (npm ไม่ใช่ CDN) — template/font ใน Supabase Storage bucket `pdf-templates` · 2 กลไก: coordinate overlay (ภส.), AcroForm 89 fields (50ทวิ) · ภพ.30/ภงด. เป็น HTML → หน้าต่างเอกสาร (D19/D219 — ไม่ใช่ html2canvas+jsPDF ตามแผนเดิม)
 - LINE notify: `lib/line.ts` server-side, silent fail เสมอ · **ค่าอยู่ใน `app_settings` ต่อ tenant ไม่ใช่ env** (0033/D51) — tenant มาจาก session เสมอ · **ห้ามใส่ fallback ไป env** (= ยิงเข้ากลุ่มลูกค้าคนอื่น)
 
 ## กติกาเหล็ก (business-critical)
@@ -244,6 +244,7 @@
 | — | **ช่อง "จำนวนราย" ภ.ง.ด.1/1ก = ผู้มีเงินได้ทั้งหมด (ตรงกับใบแนบ · ปิดเรื่องค้าง D69)** (D215) | ✅ (2026-12-05) · **ไม่มี migration** · ⏳ ดูบนจอ (ต้องมีงวดที่ลงบัญชีแล้ว) · ชุดเทส TESTING ส่วนที่ **160** |
 | — | **บาร์รับของไม่กรอกราคา = ทุนต่อหน่วยคงเดิม (ไม่รู้ราคา ≠ ฟรี · พิมพ์ 0 = ฟรีจริง)** (D213) | ✅ (2026-12-05) · migration **0129 ลงครบ 2 DB แล้ว** (audit + test:tenant 991 ผ่าน) · ✔️ เทสเบราว์เซอร์แล้ว · ชุดเทส TESTING ส่วนที่ **159** |
 | — | **ยุบแท็บ "เช็คราคา" เข้าหน้าบันทึกเป็นประเภทหนึ่ง + แก้ใบเช็คราคาได้** (D218) | ✅ (2026-12-15) · **ไม่มี migration** · ✔️ เทสเบราว์เซอร์แล้ว (161.2-161.6 · จอมือถือ+คอม) · ชุดเทส TESTING ส่วนที่ **161** |
+| — | **ออกเอกสารแบบเดียวกันทั้งแอป ครบ 4 เฟส — รายงานยื่นเข้าหน้าต่างเอกสาร · ดาวน์โหลด PDF ทุกเอกสาร · พรีวิว 50ทวิ/ภส. ก่อนดาวน์โหลด · ป้ายปุ่ม + Excel บาร์** (D219) | ✅ (2026-12-15) · **ไม่มี migration** · ✔️ เทสเบราว์เซอร์แล้ว · ⏳ มือถือจริง (แชร์ไฟล์/พิมพ์) + พิมพ์ ภพ.30 2 หน้า + 50ทวิ บนจอ · ชุดเทส TESTING ส่วนที่ **162** |
 
 ### กติกาที่เคยอยู่ในตาราง — ต้องจำทุกครั้ง (รายละเอียดค้น D ใน `docs/PROGRESS_LOG.md`)
 
@@ -290,6 +291,8 @@
 - มือถือ: `grid` ต้องบอกคอลัมน์จอเล็ก + `minmax(0,1fr)` · ตารางอยู่ในกรอบ `overflow-x-auto` · ห้าม `overflow-x: hidden` ทั้งหน้า (D165)
 - แถบบน: ชื่อ = `flex-1 max-w-max min-w-[6rem]` · เมนู = `flex-initial flex-wrap` (ห้าม flex-1 — ได้แค่ที่เหลือจากชื่อเต็ม ⇒ ตกเป็นแนวตั้ง) · ห้ามใช้ shrink-[มาก] แทน (เมนูหดเศษพิกเซล = ตกบรรทัด) · ของใหม่ฝั่งขวาต้องมีเพดานกว้าง — แถบกว้างสุด 1152px ทุกจอ (D206)
 - หน้าตั้งค่า = แบบ ก · คำอธิบายใช้ `<Help>` · คำเตือนเงิน/ภาษี/ราชการอยู่บนจอ (D173 · `docs/DESIGN_SYSTEM.md`)
+- เอกสารทุกชิ้นเปิดผ่าน "หน้าต่างเอกสาร" `showDocWindow()` (`lib/shared/docViewer.ts`) — ห้าม `document.write` + `w.print()` เอง · ห้ามปุ่มพิมพ์ฝังในหน้า · 1 หน้ากระดาษ = 1 ธาตุที่มี `data-doc-title`/`data-doc-no` · CSS แผ่นบนจออยู่ `@media screen` เท่านั้น (เทส `print80View.test.ts` คุม · D219)
+- ไฟล์ PDF ตัวจริง (ฟอร์มราชการจาก pdf-lib) เปิดผ่าน `showPdfWindow()` (`lib/shared/pdfViewer.ts`) — ดาวน์โหลด/แชร์/พิมพ์ = ไบต์ตัวจริงเสมอ พรีวิว pdf.js มีไว้ดูอย่างเดียว · ส่ง `.slice()` ให้ pdf.js · ปุ่มเปิดเอกสารต้องมีตัวหนังสือ (ห้ามไอคอนเปล่า) · ตารางส่งออกเป็น Excel ผ่าน `downloadXlsx` ไม่ทำ CSV เอง (D219)
 
 **วิธีทำงาน**
 - build/lint/test ผ่าน ≠ ใช้งานได้ — ดูบนจอจริง และพิสูจน์ **2 ทิศทาง** (ทำได้เมื่อควรได้ · ไม่ได้เมื่อไม่ควร) (D85/D93)

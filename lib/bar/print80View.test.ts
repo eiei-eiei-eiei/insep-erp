@@ -56,4 +56,31 @@ describe("🚨 ตัวแสดงเอกสารมีชุดเดี�
     const slip = readFileSync("lib/payroll/slip.ts", "utf8");
     expect(slip).toMatch(/from "\.\.\/shared\/docViewer"/);
   });
+
+  /**
+   * D219 — เคยมี 3 แบบในแอป (เด้งกล่องพิมพ์เอง · ปุ่มพิมพ์ฝังในหน้า · แถบปุ่ม) → ภงด.53 บนมือถือแชร์/ดาวน์โหลดไม่ได้
+   * เอกสารใหม่ต้องเปิดผ่าน `showDocWindow` — เขียนหน้าต่างเองได้เฉพาะไฟล์ที่ต้องทำงานเพิ่มก่อนติดแถบ
+   * (ขาย: ย่อให้พอดี A4 · บาร์: ผังกระดาษม้วน) และทั้งคู่เรียก mountDocViewer อยู่แล้ว
+   * + `pdfViewer` = หน้าต่างของไฟล์ PDF ตัวจริง (50ทวิ · ภส. · เฟส 3)
+   */
+  it("🚨 เขียนหน้าต่างเอกสารเอง (document.write) ได้เฉพาะ docViewer / pdfViewer / ขาย / บาร์", () => {
+    const root = process.cwd();
+    const hits = [...walk(path.join(root, "app")), ...walk(path.join(root, "lib"))]
+      .filter((f) => /document\.write\(/.test(readFileSync(f, "utf8")))
+      .map((f) => path.relative(root, f).replace(/\\/g, "/"))
+      .sort();
+    expect(hits).toEqual([
+      "app/(app)/sales/_components/print.ts",
+      "lib/bar/print80.ts",
+      "lib/shared/docViewer.ts",
+      "lib/shared/pdfViewer.ts",
+    ]);
+  });
+  it("🚨 ไม่มีปุ่มพิมพ์ฝังในหน้าเอกสาร (onclick=window.print) อีก", () => {
+    const root = process.cwd();
+    const hits = [...walk(path.join(root, "app")), ...walk(path.join(root, "lib"))].filter((f) =>
+      /onclick=\\?"window\.print\(\)/.test(readFileSync(f, "utf8")),
+    );
+    expect(hits).toEqual([]);
+  });
 });

@@ -7,6 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 //    (ตอนอยู่ /reports ต้นทุนนี้ถูกกักไว้หน้าเดียว) → โหลดตอนกดสร้าง PDF เท่านั้น
 import { EXCISE_TEMPLATE_KEY, FONT_KEY, type ExciseKind } from "@/lib/pdf/keys";
 import { downloadBlob, MIME } from "@/lib/shared/download";
+import { showPdfWaiting, showPdfWindow } from "@/lib/shared/pdfViewer";
+import { pdfBatchResult, type PdfFile } from "@/lib/shared/pdfDoc";
 import { getPdfAssetUrl } from "../../actions";
 import {
   getExciseOptionsAction, getExciseReportData, getExciseReportRunsAction, markExciseRunAction,
@@ -101,7 +103,7 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
   const [month, setMonth] = useState(nowMonth());
   const [busy, setBusy] = useState(false);
   // D134 — ผลการทำรายการขึ้นเป็นป้ายลอย (showToast) ไม่มีแถบในหน้าแล้ว
-  const setMsg = (m: { ok: boolean; text: string } | null) => { if (m) showToast(m); };
+  const setMsg = (m: { ok: boolean; text: string; warn?: boolean } | null) => { if (m) showToast(m); };
 
   // เลือกรายการต่อฟอร์ม (default เลือกทั้งหมด — เติมให้ตอนตัวเลือกโหลดเสร็จ)
   const [sel0701, setSel0701] = useState<string[]>([]);
@@ -236,9 +238,27 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
     set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
   }
 
+  /**
+   * D219 เฟส 3 — สร้างทุกฟอร์มที่เลือก แล้วเปิดในหน้าต่างไฟล์ PDF (ดูตัวอย่างก่อน · ดาวน์โหลด · พิมพ์ · แชร์)
+   * เดิมดาวน์โหลดเงียบทีละไฟล์ ไม่ได้เห็นก่อน · ฟอร์มที่ 3 ล้ม = ป้ายแดงทั้งที่ 2 ไฟล์แรกได้ไปแล้ว
+   * 🚨 ไบต์ที่ดาวน์โหลด/พิมพ์ = ตัวที่ fillExciseForm สร้าง (ชื่อไฟล์เดิม) — พรีวิวเป็นแค่ภาพดู
+   * 🪤 เปิดหน้าต่างก่อน await ใด ๆ (popup blocker) · ตรวจสิ่งที่ไม่ต้องรอ server ก่อนเปิด (ไม่ทิ้งแท็บเปล่า)
+   */
   async function generate() {
     if (!month) { setMsg({ ok: false, text: "เลือกเดือนก่อน" }); return; }
     if (!entityId) { setMsg({ ok: false, text: "เลือกกิจการก่อน" }); return; }
+    const jobs: { kind: ExciseKind; ids: string[]; file: string; label: string }[] = [];
+    if (en["0701"]) jobs.push({ kind: "0701", ids: sel0701, file: "ภส07-01_วัตถุดิบ", label: "ภส.07-01 วัตถุดิบ" });
+    if (en["0702_1"] && options.productNamesDistilled.length > 0) jobs.push({ kind: "0702_1", ids: sel0702_1, file: "ภส07-02-1_ผลิตสุรากลั่น", label: "ภส.07-02/1 ผลิตสุรากลั่น" });
+    if (en["0702_1_chae"] && options.productNamesFermented.length > 0) jobs.push({ kind: "0702_1_chae", ids: sel0702_1_chae, file: "ภส07-02-1_ผลิตสุราแช่", label: "ภส.07-02/1 ผลิตสุราแช่" });
+    if (en["0702_2"]) jobs.push({ kind: "0702_2", ids: sel0702_2, file: "ภส07-02-2_สุราขวด", label: "ภส.07-02/2 สุราขวด" });
+    if (en["0704"]) jobs.push({ kind: "0704", ids: [""], file: "ภส07-04_งบเดือน", label: "ภส.07-04 งบเดือน" });
+    if (jobs.length === 0) { setMsg({ ok: false, text: "ยังไม่ได้เลือกฟอร์ม" }); return; }
+    const empty = jobs.find((j) => j.kind !== "0704" && j.ids.length === 0);
+    if (empty) { setMsg({ ok: false, text: `ฟอร์ม ${empty.file} ยังไม่ได้เลือกรายการ` }); return; }
+
+    const w = window.open("", "_blank");
+    if (w) showPdfWaiting(w, "กำลังสร้างฟอร์ม ภส.…");
     setBusy(true);
     setMsg(null);
     try {
@@ -248,33 +268,41 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
         import("@/lib/pdf/excise"),
       ]);
       const font = await fetchAsset(FONT_KEY);
-      const jobs: { kind: ExciseKind; ids: string[]; file: string }[] = [];
-      if (en["0701"]) jobs.push({ kind: "0701", ids: sel0701, file: "ภส07-01_วัตถุดิบ" });
-      if (en["0702_1"] && options.productNamesDistilled.length > 0) jobs.push({ kind: "0702_1", ids: sel0702_1, file: "ภส07-02-1_ผลิตสุรากลั่น" });
-      if (en["0702_1_chae"] && options.productNamesFermented.length > 0) jobs.push({ kind: "0702_1_chae", ids: sel0702_1_chae, file: "ภส07-02-1_ผลิตสุราแช่" });
-      if (en["0702_2"]) jobs.push({ kind: "0702_2", ids: sel0702_2, file: "ภส07-02-2_สุราขวด" });
-      if (en["0704"]) jobs.push({ kind: "0704", ids: [""], file: "ภส07-04_งบเดือน" });
 
-      if (jobs.length === 0) { setMsg({ ok: false, text: "ยังไม่ได้เลือกฟอร์ม" }); setBusy(false); return; }
-      for (const j of jobs) if (j.kind !== "0704" && j.ids.length === 0) throw new Error(`ฟอร์ม ${j.file} ยังไม่ได้เลือกรายการ`);
-
-      let count = 0;
+      const done: PdfFile[] = [];
+      const failed: { name: string; error: string }[] = [];
       for (const j of jobs) {
-        const tpl = await fetchAsset(EXCISE_TEMPLATE_KEY[j.kind]);
-        const parts: Uint8Array[] = [];
-        for (const id of j.ids) {
-          const data = await getExciseReportData(j.kind, month, id, entityId);
-          parts.push(await fillExciseForm(j.kind, data, tpl, font));
+        try {
+          const tpl = await fetchAsset(EXCISE_TEMPLATE_KEY[j.kind]);
+          const parts: Uint8Array[] = [];
+          for (const id of j.ids) {
+            const data = await getExciseReportData(j.kind, month, id, entityId);
+            parts.push(await fillExciseForm(j.kind, data, tpl, font));
+          }
+          const bytes = await mergePdfs(PDFDocument, parts);
+          await markExciseRunAction(RUN_KEY[j.kind], month, entityId); // ติ๊ก checklist (ไม่กระทบตัว PDF)
+          done.push({ label: j.label, fileName: `${j.file}_${month}.pdf`, bytes });
+        } catch (e) {
+          // ฟอร์มหนึ่งล้มไม่ลากฟอร์มที่ได้แล้วลงไปด้วย — ได้เท่าไหร่ให้เท่านั้น แล้วบอกตัวที่ล้ม (D79)
+          failed.push({ name: j.file, error: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" });
         }
-        const bytes = await mergePdfs(PDFDocument, parts);
-        download(bytes, `${j.file}_${month}.pdf`);
-        await markExciseRunAction(RUN_KEY[j.kind], month, entityId); // ติ๊ก checklist (ไม่กระทบตัว PDF)
-        count++;
-        await new Promise((r) => setTimeout(r, 400));
       }
-      setMsg({ ok: true, text: `สร้างรายงานสำเร็จ ${count} ไฟล์ (ดูในโฟลเดอร์ดาวน์โหลด)` });
+
+      if (done.length > 0 && w && !w.closed) {
+        showPdfWindow(w, `ฟอร์ม ภส. ${df.month(month)}`, done);
+      } else {
+        w?.close();
+        // หน้าต่างถูกบล็อก/ถูกปิด = ดาวน์โหลดตรง ๆ แบบเดิม (ไม่ทิ้งไฟล์ที่สร้างเสร็จแล้ว)
+        for (const f of done) {
+          download(f.bytes, f.fileName);
+          await new Promise((r) => setTimeout(r, 400));
+        }
+      }
+      const r = pdfBatchResult(done.map((f) => f.fileName), failed, !!w && !w.closed);
+      setMsg({ ok: r.tone !== "err", warn: r.tone === "warn", text: r.text });
       loadRuns();
     } catch (e) {
+      w?.close();
       setMsg({ ok: false, text: e instanceof Error ? e.message : "เกิดข้อผิดพลาด" });
     } finally {
       setBusy(false);
