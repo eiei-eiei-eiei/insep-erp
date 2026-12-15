@@ -391,14 +391,12 @@ function RecipeCard({
             ลองรอบใหม่
           </Button>
           {latest && recipe.status !== "เลิกลอง" && (
-            <button
+            <Button tone="secondary"
               type="button"
               disabled={busy}
-              onClick={() => onPromote(roundToDraft(latest, refsOf(boot)))}
-              className="min-h-[44px] rounded-lg border border-line bg-card px-3 py-1.5 text-sm text-ink disabled:opacity-50 sm:min-h-0"
-            >
+              onClick={() => onPromote(roundToDraft(latest, refsOf(boot)))}>
               {recipe.status === "ขึ้นเมนูแล้ว" ? "ส่งขึ้นเมนูอีกตัว" : "ส่งขึ้นเมนูขาย (รอบล่าสุด)"}
-            </button>
+            </Button>
           )}
           {recipe.status === "เลิกลอง" ? (
             <button type="button" disabled={busy} onClick={() => setStatus("กำลังลอง")} className="text-sm text-muted underline">
@@ -639,14 +637,13 @@ function UseView({
                     </option>
                   ))}
                 </Select>
-                <button
+                <Button tone="secondary" size="sm"
                   type="button"
                   onClick={() => setNewCat("")}
-                  className="shrink-0 rounded-lg border border-line bg-card px-2 text-xs text-muted"
-                  title="เพิ่มหมวดใหม่"
-                >
+                  className="shrink-0"
+                  title="เพิ่มหมวดใหม่">
                   ＋ หมวดใหม่
-                </button>
+                </Button>
               </div>
             ) : (
               <div className="flex gap-1">

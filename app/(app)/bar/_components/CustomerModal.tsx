@@ -59,14 +59,13 @@ export function CustomerModal({
         <>
           {/* ปุ่มลบแยกไปชิดซ้าย — ห่างจากปุ่มบันทึก กันกดพลาด (DESIGN_SYSTEM: ปุ่ม danger แยกระยะจากปุ่มอื่น) */}
           {cur && boot.canConfig && onDelete && (
-            <button
+            <Button tone="danger"
               type="button"
               disabled={busy}
               onClick={() => onDelete(cur.customerId)}
-              className="mr-auto rounded-lg bg-raised px-3 py-2 text-sm text-crit disabled:opacity-50"
-            >
+              className="mr-auto">
               ลบ
-            </button>
+            </Button>
           )}
           <ModalCancel onClick={onClose} />
           <Button

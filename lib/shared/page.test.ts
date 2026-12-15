@@ -69,6 +69,27 @@ describe("D184 ไล่ทั้งแอป — ทุกโมดูลใช
   });
 });
 
+describe("D221 — ปุ่มไม่จม ตามโทนสีธีม", () => {
+  it("ปุ่มรอง = กรอบสีธีม 60% + ตัวหนังสือดำ (ผู้ใช้เลือกจากหน้าตัวอย่าง · 32% จางเหมือนกรอบเทาเดิม)", () => {
+    const sec = BTN_TONE.secondary.split(" ");
+    expect(sec).toContain("border-brand/60");
+    expect(sec).toContain("text-ink");
+    expect(sec).not.toContain("border-line");
+  });
+  it("🪤 RowBtn tone=\"brand\" ออกมาเป็นปุ่มเทา — ห้ามใช้ใหม่ ปุ่มหลักใช้ tone=\"primary\"", () => {
+    const bad: string[] = [];
+    const walk = (d: string) => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const q = `${d}/${e.name}`;
+        if (e.isDirectory()) walk(q);
+        else if (q.endsWith(".tsx") && /<RowBtn\b[^>]*\btone="brand"/.test(code(q))) bad.push(q);
+      }
+    };
+    walk("app");
+    expect(bad).toEqual([]);
+  });
+});
+
 describe("หน้าตัวอย่าง (บัญชี) ใช้ตัวกลางจริง", () => {
   it("หัวหน้าจอ + แถบแท็บ", () => {
     const s = code("app/(app)/accounting/_components/AccountingApp.tsx");

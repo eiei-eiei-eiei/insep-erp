@@ -159,7 +159,9 @@ export const BTN_SIZE: Record<"md" | "sm", string> = {
 };
 export const BTN_TONE: Record<"primary" | "secondary" | "danger", string> = {
   primary: "border-brand bg-brand font-semibold text-on-brand hover:opacity-90",
-  secondary: "border-line bg-card text-ink hover:bg-raised",
+  // D221 — กรอบสีธีม 60% · ตัวหนังสือยังดำ ⇒ ตามธีมแต่ไม่แย่งปุ่มหลัก (ผู้ใช้เลือกจากหน้าตัวอย่าง 3 แบบ ·
+  //   32% = brand-line จางจนเหมือนกรอบเทาเดิม · 100% + ตัวหนังสือสีธีม = แถวตารางสีเต็มจอ)
+  secondary: "border-brand/60 bg-card text-ink hover:bg-brand-soft",
   danger: "border-crit-line bg-card text-crit hover:bg-crit-bg",
 };
 

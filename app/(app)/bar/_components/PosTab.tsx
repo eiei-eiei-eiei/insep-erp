@@ -601,13 +601,12 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                 </div>
               )}
               {canWrite && (
-                <button
+                <Button tone="secondary"
                   type="button"
                   onClick={() => setNewMenu(true)}
-                  className="ml-auto flex items-center gap-1 rounded-lg border border-line bg-card px-3 py-1.5 text-sm text-ink"
-                >
+                  className="ml-auto">
                   <IconPlus size={15} /> เมนูใหม่
-                </button>
+                </Button>
               )}
             </div>
 
@@ -1318,14 +1317,13 @@ function PayScreen({
         )}
 
         {!booth && sale && (
-          <button
+          <Button tone="secondary"
             type="button"
             disabled={busy}
             onClick={() => onPrintBill(method)}
-            className="mb-2 flex w-full items-center justify-center gap-2 rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink disabled:opacity-50"
-          >
+            className="mb-2 w-full">
             <IconPrint size={16} /> พิมพ์ใบแจ้งรายการ{ppError ? "" : " + QR"}
-          </button>
+          </Button>
         )}
 
         {dayChoice && (
@@ -1401,25 +1399,21 @@ function ClosedPanel({
         )}
       </div>
       <div className="flex flex-wrap gap-2">
-        <button
+        <Button tone="secondary"
           type="button"
           disabled={busy}
-          onClick={onPrint}
-          className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-sm text-ink disabled:opacity-50"
-        >
+          onClick={onPrint}>
           <IconPrint size={15} /> พิมพ์ซ้ำ
-        </button>
+        </Button>
         {/* ★ กิจการจด VAT ได้เลขมาแล้วตั้งแต่ปิดบิล — ปุ่มนี้จึงไม่มีอะไรให้ "ขอ" อีก
             🚨 ปล่อยปุ่มไว้ให้กดแล้วไม่มีอะไรเกิด = ผู้ใช้จะกดซ้ำแล้วสงสัยว่าพัง */}
         {!(isVat && info.rcptNo) && (
-          <button
+          <Button tone="secondary"
             type="button"
             disabled={busy || !canWrite}
-            onClick={onIssue}
-            className="flex items-center gap-1.5 rounded-lg border border-line bg-card px-3 py-1.5 text-sm text-ink disabled:opacity-50"
-          >
+            onClick={onIssue}>
             <IconPrint size={15} /> ลูกค้าขอใบเสร็จรับเงิน
-          </button>
+          </Button>
         )}
         <button type="button" onClick={onClose} className="ml-auto text-sm text-muted underline">
           ปิด
@@ -1471,14 +1465,12 @@ function NewTabButton({
   const [cust, setCust] = useState("");
   if (!open) {
     return (
-      <button
+      <Button tone="secondary"
         type="button"
         disabled={disabled}
-        onClick={() => setOpen(true)}
-        className="flex items-center gap-1 rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink disabled:opacity-50"
-      >
+        onClick={() => setOpen(true)}>
         <IconPlus size={15} /> เปิดบิลใหม่
-      </button>
+      </Button>
     );
   }
   return (

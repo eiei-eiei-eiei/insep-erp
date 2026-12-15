@@ -94,7 +94,7 @@ function SecretPanel({
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <RowBtn type="button" tone="brand" onClick={copy}>
+            <RowBtn type="button" tone="primary" onClick={copy}>
               คัดลอกทั้งชุด
             </RowBtn>
             <RowBtn type="button" onClick={onClose}>
@@ -570,7 +570,7 @@ export function PlatformManager({ tenants }: { tenants: TenantRow[] }) {
             {tenants.length} ราย · รับลูกค้าใหม่ · เปลี่ยนแพ็กเกจ · รีเซ็ตรหัส — ไม่ต้องเปิด terminal
           </p>
         </div>
-        <RowBtn type="button" tone="brand" onClick={() => setShowNew((v) => !v)}>
+        <RowBtn type="button" tone="primary" onClick={() => setShowNew((v) => !v)}>
           <span className="inline-flex items-center gap-1">
             <IconPlus size={14} />
             {showNew ? "ปิดฟอร์ม" : "รับลูกค้าใหม่"}

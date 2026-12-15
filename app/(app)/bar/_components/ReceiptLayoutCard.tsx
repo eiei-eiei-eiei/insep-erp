@@ -24,6 +24,7 @@ import { Field, Help, TextInput, Select, useConfirm } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
 import { LogoField } from "../../_components/LogoField";
 
+import { Button } from "@/lib/shared/page";
 /** ตัวอย่างที่ใช้พรีวิว — ★ ตั้งใจให้มีครบทุกอย่างที่บล็อกต่าง ๆ ต้องใช้ */
 const SAMPLE_LINES = [
   { menuId: "x1", menuName: "Negroni", qty: 2, price: 260, lineDiscount: 52, lineDiscountPct: 10 },
@@ -329,13 +330,11 @@ export function ReceiptLayoutCard({
 
           {/* ★ วางไว้ท้ายสุดของคอลัมน์ตั้งค่า — ปุ่มล้างค่าไม่ควรอยู่ใกล้ปุ่มที่กดบ่อย */}
           <div className="mt-4 flex items-center gap-1.5">
-            <button
+            <Button tone="secondary"
               type="button"
-              onClick={resetAll}
-              className="rounded-lg border border-line bg-card px-3 py-1.5 text-sm text-ink hover:bg-raised"
-            >
+              onClick={resetAll}>
               คืนค่าเริ่มต้น
-            </button>
+            </Button>
             <Help>
               คืนทุกอย่างในการ์ดนี้กลับเป็นค่าเริ่มต้น — ยังไม่มีผลจนกว่าจะกด
               <b> บันทึกการตั้งค่า</b>

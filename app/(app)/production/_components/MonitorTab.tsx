@@ -1,6 +1,6 @@
 "use client";
 
-import { Combobox, LoadError, useConfirm } from "@/lib/shared/ui";
+import { Combobox, LoadError, RowBtn, useConfirm } from "@/lib/shared/ui";
 import { useCallback, useEffect, useState } from "react";
 import { getFermentMonitorAction, saveFermentMonitorAction, updateFermentMonitorAction, deleteFermentMonitorAction } from "../actions";
 import { Card, Field, MissingHint, NumInput, SaveButton, TextInput, todayISO, useSaver } from "./ui";
@@ -166,7 +166,7 @@ export function MonitorTab({
                           <td><NumInput value={edit.brix} onChange={(e) => setEdit({ ...edit, brix: e.target.value })} className="w-16" /></td>
                           <td><NumInput value={edit.temp} onChange={(e) => setEdit({ ...edit, temp: e.target.value })} className="w-16" /></td>
                           <td><TextInput value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></td>
-                          <td className="whitespace-nowrap"><button onClick={saveEdit} disabled={pending} className="rounded border border-ok-line px-2 py-1 text-xs text-ok hover:bg-ok-bg">บันทึก</button><button onClick={() => setEditId(null)} className="ml-1 rounded border border-line px-2 py-1 text-xs text-muted hover:bg-raised">ยกเลิก</button></td>
+                          <td className="whitespace-nowrap"><RowBtn tone="green" onClick={saveEdit} disabled={pending}>บันทึก</RowBtn><RowBtn onClick={() => setEditId(null)} className="ml-1">ยกเลิก</RowBtn></td>
                         </tr>
                       ) : (
                         <tr key={r.id}>

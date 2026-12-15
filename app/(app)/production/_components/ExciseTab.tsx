@@ -512,14 +512,12 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
               />
             </div>
             {st.closed ? (
-              <button
+              <Button tone="secondary"
                 type="button"
                 disabled={!mayClose || mcBusy}
-                onClick={() => runClose(() => reopenExciseMonthAction(month, entityId, mcNote), "ถอนปิดเดือนแล้ว")}
-                className="rounded-lg border border-line bg-card px-4 py-2 text-sm font-medium text-muted hover:bg-raised disabled:opacity-50"
-              >
+                onClick={() => runClose(() => reopenExciseMonthAction(month, entityId, mcNote), "ถอนปิดเดือนแล้ว")}>
                 ถอนปิดเดือน
-              </button>
+              </Button>
             ) : (
               <>
                 <Button
@@ -530,15 +528,14 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
                 >
                   ปิดเดือน
                 </Button>
-                <button
+                <Button tone="secondary"
                   type="button"
                   disabled={!mayClose || mcBusy || pendingN === 0}
                   onClick={() => runClose(() => recomputeExciseHiddenAction(month, entityId), "คำนวณใหม่แล้ว")}
-                  className="rounded-lg border border-line bg-card px-4 py-2 text-sm font-medium text-muted hover:bg-raised disabled:opacity-50"
-                  title={pendingN === 0 ? "ไม่มีคู่ จ่าย/รับ ที่ต้องปรับ" : undefined}
-                >
+                  
+                  title={pendingN === 0 ? "ไม่มีคู่ จ่าย/รับ ที่ต้องปรับ" : undefined}>
                   คำนวณใหม่ตามจริง
-                </button>
+                </Button>
               </>
             )}
           </div>

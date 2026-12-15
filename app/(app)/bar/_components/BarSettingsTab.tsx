@@ -195,13 +195,12 @@ export function BarSettingsTab({ boot, onReload }: { boot: BarBoot; onReload: ()
           <p className="mt-1 text-xs text-warn">{ppErr}</p>
         ) : (
           <>
-            <button
+            <Button tone="secondary"
               type="button"
               onClick={showPreview}
-              className="mt-2 rounded-lg bg-raised px-3 py-1.5 text-sm text-ink"
-            >
+              className="mt-2">
               ทดสอบ — สร้าง QR 1 บาท
-            </button>
+            </Button>
             <p className="mt-1 text-xs text-warn">
               🚨 <b>สแกนด้วยแอปธนาคารจริงหนึ่งครั้ง แล้วอ่านชื่อบัญชีปลายทางด้วยตา</b> —
               เลขผิดจะไม่มีอะไรในระบบฟ้องเลย เงินจะเข้าบัญชีคนอื่นเงียบ ๆ

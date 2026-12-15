@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { SLOW_LOAD_MS, SLOW_LOAD_TEXT } from "@/lib/shared/slowLoad";
 import { signOut } from "../actions";
 
+import { Button } from "@/lib/shared/page";
 /**
  * ป้ายบนโครงหน้า "กำลังโหลด…" ที่ค้างเกิน SLOW_LOAD_MS (D135)
  * โครงหน้าถูกแทนที่เมื่อหน้าโหลดเสร็จ ⇒ ป้ายหายไปเองพร้อมกัน ไม่ต้องจัดการ
@@ -20,17 +21,15 @@ export function SlowLoadNotice() {
       <div className="font-semibold">⚠️ {SLOW_LOAD_TEXT.title}</div>
       <p className="mt-1">{SLOW_LOAD_TEXT.body}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <button
+        <Button tone="secondary" size="sm"
           type="button"
-          onClick={() => window.location.reload()}
-          className="rounded-lg border border-line bg-card px-3 py-1.5 text-ink hover:bg-raised"
-        >
+          onClick={() => window.location.reload()}>
           {SLOW_LOAD_TEXT.reload}
-        </button>
+        </Button>
         <form action={signOut}>
-          <button type="submit" className="rounded-lg border border-line bg-card px-3 py-1.5 text-ink hover:bg-raised">
+          <Button tone="secondary" size="sm" type="submit">
             {SLOW_LOAD_TEXT.signOut}
-          </button>
+          </Button>
         </form>
       </div>
     </div>

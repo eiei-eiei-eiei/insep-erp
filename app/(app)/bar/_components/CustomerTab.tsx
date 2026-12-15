@@ -14,7 +14,7 @@ import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { downloadXlsx } from "@/lib/shared/tableExport";
 import { consentFileName, consentTable } from "@/lib/bar/consentExport";
-import { SkeletonText } from "@/lib/shared/page";
+import { SkeletonText, Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
@@ -133,14 +133,14 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นชื่อ · ชื่อเล่น · เบอร์ · โน้ต" className="max-w-xs" />
           {canWrite && (
-            <button type="button" onClick={() => setEdit("new")} className="rounded-lg bg-raised px-3 py-1.5 text-sm text-ink">
+            <Button tone="primary" type="button" onClick={() => setEdit("new")}>
               ＋ เพิ่มลูกค้า
-            </button>
+            </Button>
           )}
           {data.canConfig && (
-            <button type="button" onClick={exportConsented} className="ml-auto rounded-lg bg-raised px-3 py-1.5 text-sm text-ink">
+            <Button tone="secondary" type="button" onClick={exportConsented} className="ml-auto">
               ดาวน์โหลด Excel (รายชื่อที่ยินยอม)
-            </button>
+            </Button>
           )}
         </div>
 

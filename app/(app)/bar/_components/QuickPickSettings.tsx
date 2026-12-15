@@ -82,14 +82,12 @@ export function QuickPickSettings({ boot, onReload }: { boot: BarBoot; onReload:
 /** ปุ่ม + เพิ่ม ที่หัวการ์ด (หน้าตาเดียวกับการ์ดตั้งค่าอื่น) */
 function AddBtn({ onClick, disabled, children }: { onClick: () => void; disabled: boolean; children: React.ReactNode }) {
   return (
-    <button
+    <Button tone="secondary"
       type="button"
       disabled={disabled}
-      onClick={onClick}
-      className="min-h-[44px] rounded border border-line px-3 py-1.5 text-sm text-ink transition hover:bg-raised disabled:opacity-50 sm:min-h-0"
-    >
+      onClick={onClick}>
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -411,17 +409,15 @@ function PinCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Reload; 
             ]}
           />
         </div>
-        <button
+        <Button tone="primary"
           type="button"
           disabled={busy || !adding}
           onClick={() => {
             setOrder((p) => [...p, adding]);
             setAdding("");
-          }}
-          className="rounded-lg bg-raised px-3 py-1.5 text-sm text-ink disabled:opacity-50"
-        >
+          }}>
           ปักหมุด
-        </button>
+        </Button>
       </div>
       <SaveRow
         busy={busy}

@@ -524,14 +524,12 @@ function BatchModal({
       footer={
         <>
           <ModalCancel onClick={onClose} />
-          <button
+          <Button tone="secondary"
             type="button"
             disabled={busy || errSoak !== ""}
-            onClick={() => onSubmit({ multiplier: mult as number, inputs, yieldQty: null, note })}
-            className="min-h-[44px] rounded-lg border border-line bg-card px-3 py-2 text-sm text-ink disabled:opacity-50 sm:min-h-0"
-          >
+            onClick={() => onSubmit({ multiplier: mult as number, inputs, yieldQty: null, note })}>
             เริ่มแช่ — ยังไม่ได้ของ
-          </button>
+          </Button>
           <Button
             type="button"
             disabled={busy || errNow !== ""}

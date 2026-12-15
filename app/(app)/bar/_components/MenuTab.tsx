@@ -165,37 +165,30 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
             </Select>
           </div>
           {inactiveToggleLabel(inactiveCount, showInactive) && (
-            <button
+            <Button tone="secondary"
               type="button"
-              onClick={() => setShowInactive((v) => !v)}
-              className="rounded-lg bg-raised px-3 py-1.5 text-sm text-muted"
-            >
+              onClick={() => setShowInactive((v) => !v)}>
               {inactiveToggleLabel(inactiveCount, showInactive)}
-            </button>
+            </Button>
           )}
           {canWrite && (
             <>
-              <button
+              <Button tone="primary"
                 type="button"
-                onClick={() => setEdit("new")}
-                className="rounded-lg bg-raised px-3 py-1.5 text-sm text-ink"
-              >
+                onClick={() => setEdit("new")}>
                 ＋ เมนูใหม่
-              </button>
-              <button
+              </Button>
+              <Button tone="secondary"
                 type="button"
                 onClick={() => setShowCats((v) => !v)}
-                className="ml-auto rounded-lg bg-raised px-3 py-1.5 text-sm text-ink"
-              >
+                className="ml-auto">
                 จัดการหมวด
-              </button>
-              <button
+              </Button>
+              <Button tone="secondary"
                 type="button"
-                onClick={() => setShowOrder((v) => !v)}
-                className="rounded-lg bg-raised px-3 py-1.5 text-sm text-ink"
-              >
+                onClick={() => setShowOrder((v) => !v)}>
                 จัดลำดับบนหน้าขาย
-              </button>
+              </Button>
             </>
           )}
         </div>

@@ -518,7 +518,7 @@ function Wht50View({
                     {cert ? (
                       <span className="text-xs text-faint">ออกแล้ว</span>
                     ) : (
-                      <RowBtn tone="brand" onClick={() => openIssue(empId, name)}>ออก 50ทวิ</RowBtn>
+                      <RowBtn onClick={() => openIssue(empId, name)}>ออก 50ทวิ</RowBtn>
                     )}
                   </td>
                 </tr>

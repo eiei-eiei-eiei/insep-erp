@@ -219,8 +219,8 @@ function CrudSection({
                   <td className="whitespace-nowrap num">
                     {editing ? (
                       <>
-                        <button disabled={pending} onClick={save} className="mr-1 rounded border border-ok-line px-2 py-1 text-ok hover:bg-ok-bg">บันทึก</button>
-                        <button onClick={() => setEditPk(null)} className="rounded border border-line px-2 py-1 text-faint hover:bg-raised">ยกเลิก</button>
+                        <Button tone="primary" size="sm" disabled={pending} onClick={save} className="mr-1">บันทึก</Button>
+                        <Button tone="secondary" size="sm" onClick={() => setEditPk(null)}>ยกเลิก</Button>
                       </>
                     ) : (
                       <>

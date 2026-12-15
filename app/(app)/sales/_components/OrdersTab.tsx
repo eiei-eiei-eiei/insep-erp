@@ -358,9 +358,9 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
           <IconSearch size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
           <TextInput placeholder="QU / Order / ลูกค้า" value={search} onChange={(e) => setSearch(e.target.value)} className="w-56 pl-8" />
         </div>
-        <button onClick={refresh} title="โหลดข้อมูลใหม่" className="flex items-center gap-1.5 rounded border border-line px-2.5 py-2 text-sm text-muted transition hover:bg-raised hover:text-ink">
+        <Button tone="secondary" onClick={refresh} title="โหลดข้อมูลใหม่">
           <IconRefresh size={15} />รีโหลด
-        </button>
+        </Button>
         <span className="ml-auto text-xs text-faint">พบ {filtered.length} รายการ</span>
       </div>
       {tab === "closed" && (
@@ -399,7 +399,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
                     <td className="whitespace-nowrap font-medium text-ink">
                       <div className="flex items-center gap-1">
                         {o.quNo}
-                        <button onClick={() => doReprintQuotation(o, undefined, o.status === "ยกเลิก")} aria-label="พิมพ์ใบเสนอราคาซ้ำ" className="flex items-center gap-1 whitespace-nowrap rounded border border-line px-1.5 py-0.5 text-xs font-normal text-muted hover:text-warn"><IconPrint size={14} />พิมพ์ซ้ำ</button>
+                        <Button tone="secondary" size="sm" onClick={() => doReprintQuotation(o, undefined, o.status === "ยกเลิก")} aria-label="พิมพ์ใบเสนอราคาซ้ำ"><IconPrint size={14} />พิมพ์ซ้ำ</Button>
                       </div>
                       <div className="text-[10px] text-faint">{o.orderNo}{o.quRev > 0 && <span className="ml-1 text-warn">· {revisionLabel(o.quRev)}</span>}</div>
                     </td>
@@ -428,7 +428,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
                   <div className="min-w-0">
                     <div className="flex items-center gap-1 font-medium text-ink">
                       {o.quNo}
-                      <button onClick={() => doReprintQuotation(o, undefined, o.status === "ยกเลิก")} aria-label="พิมพ์ใบเสนอราคาซ้ำ" className="flex items-center gap-1 whitespace-nowrap rounded border border-line px-1.5 py-0.5 text-xs font-normal text-muted hover:text-warn"><IconPrint size={14} />พิมพ์ซ้ำ</button>
+                      <Button tone="secondary" size="sm" onClick={() => doReprintQuotation(o, undefined, o.status === "ยกเลิก")} aria-label="พิมพ์ใบเสนอราคาซ้ำ"><IconPrint size={14} />พิมพ์ซ้ำ</Button>
                     </div>
                     <div className="text-[10px] text-faint">{o.orderNo} · {d.date(o.createdOn)}{o.quRev > 0 && <span className="ml-1 text-warn">· {revisionLabel(o.quRev)}</span>}</div>
                     <div className="mt-0.5 truncate text-sm text-muted">{o.customerName}</div>

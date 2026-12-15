@@ -1,5 +1,6 @@
 import { signOut } from "@/app/(app)/actions";
 
+import { Button } from "@/lib/shared/page";
 /**
  * หน้าที่ลูกค้าเห็นเมื่อกิจการถูกระงับการใช้งาน (`tenants.is_active = false` — 0037)
  *
@@ -32,12 +33,11 @@ export default function SuspendedPage() {
         </p>
 
         <form action={signOut} className="mt-6">
-          <button
+          <Button tone="secondary"
             type="submit"
-            className="min-h-[44px] w-full rounded border border-line text-sm font-medium text-muted transition hover:bg-raised hover:text-ink sm:py-2"
-          >
+            className="w-full">
             ออกจากระบบ
-          </button>
+          </Button>
         </form>
       </div>
     </main>

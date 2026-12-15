@@ -27,7 +27,7 @@ import { getPeriodDetailAction } from "../read-actions";
 import type { EmployeeRow, ItemRow, PeriodRow } from "../data";
 import type { PayrollConfig } from "./PayrollApp";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
-import { SkeletonTable } from "@/lib/shared/page";
+import { SkeletonTable, Button } from "@/lib/shared/page";
 
 /**
  * แท็บงวดจ่าย
@@ -577,10 +577,9 @@ export function PeriodTab({
               <SaveButton pending={pending} onClick={doSave} disabled={locked || !rates || items.length === 0}>
                 คำนวณ &amp; บันทึก
               </SaveButton>
-              <button onClick={() => doPrint()} disabled={items.length === 0}
-                className="rounded-lg border border-line px-4 py-2 text-sm text-muted hover:bg-raised disabled:opacity-50">
+              <Button tone="secondary" onClick={() => doPrint()} disabled={items.length === 0}>
                 พิมพ์สลิปทั้งงวด
-              </button>
+              </Button>
               <span className="text-xs text-faint">{tableCaption(locked)}</span>
             </div>
           </Card>
