@@ -56,7 +56,7 @@ export const ACCOUNTING_TABS: SubTab[] = [
   { slug: "bills", label: "ค้นบิล" },
   { slug: "installments", label: "แบ่งงวด" },
   { slug: "price-history", label: "ประวัติราคา" },
-  { slug: "price-check", label: "เช็คราคา" },
+  // D218 — "เช็คราคา" (price-check) ยุบเข้าหน้าบันทึกเป็นประเภทหนึ่ง · ลิงก์เก่า AccountingApp พามาหน้าบันทึก
   { slug: "tax-docs", label: "เอกสารสรรพากร" },
   { slug: "settings", label: "ตั้งค่า", cap: "acct.config" },
 ];

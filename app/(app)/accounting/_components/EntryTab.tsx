@@ -37,10 +37,14 @@ import { Modal, ModalCancel, SuggestInput, Combobox } from "@/lib/shared/ui";
 import { IconTrash } from "@/lib/shared/icons";
 import { forwardEntityError, isForwardCat } from "@/lib/accounting/forwardCats";
 import { ADVANCE_TYPE, advanceTargets } from "@/lib/accounting/advance";
+import { PRICE_CHECK_TYPE, PRICE_CHECK_OPTION_LABEL, PRICE_CHECK_NOTE, priceCheckHeader, priceCheckItems, priceCheckHint } from "@/lib/accounting/priceCheck";
 
 type Item = BillItem;
-/** D119 — สำรองจ่าย = จ่ายเงินของกิจการนี้ (มักเป็นเงินส่วนตัว) แทนกิจการอื่นไปก่อน แล้วค่อยเบิกคืน */
-type EntryType = "รายรับ" | "รายจ่าย" | typeof ADVANCE_TYPE;
+/**
+ * D119 — สำรองจ่าย = จ่ายเงินของกิจการนี้ (มักเป็นเงินส่วนตัว) แทนกิจการอื่นไปก่อน แล้วค่อยเบิกคืน
+ * D218 — เช็คราคา = จดราคาไว้ดูในประวัติราคา (เดิมเป็นแท็บแยก) · ยอดเงิน 0 ทุกช่อง
+ */
+type EntryType = "รายรับ" | "รายจ่าย" | typeof ADVANCE_TYPE | typeof PRICE_CHECK_TYPE;
 type Inst = { percent: number; dueDate: string };
 type RecentBill = Awaited<ReturnType<typeof getRecentBillsByContactAction>>[number];
 type ItemHist = Awaited<ReturnType<typeof getItemHistoryAction>>;
@@ -60,12 +64,14 @@ type Draft = {
   advanceFor?: string;
 };
 
-export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
+export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, startPriceCheck = false }: {
   boot: Bootstrap;
   entityId: string;
   ambiguous: boolean;
   /** D193 — กิจการบนแถบบน (รายชื่อวัตถุดิบเป็นของกิจการนี้ · รับวัตถุดิบได้เฉพาะบิลของกิจการนี้) */
   screenEntityId?: string | null;
+  /** D218 — เข้ามาจากลิงก์แท็บเช็คราคาเดิม (?tab=price-check) → เลือกประเภทเช็คราคาไว้ให้ */
+  startPriceCheck?: boolean;
 }) {
   const { pending, run, setMsg } = useSaver();
   const d = useDateFmt();
@@ -76,6 +82,8 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
   const [type, setType] = useState<EntryType>("รายจ่าย");
   // D119 — สำรองจ่าย: บิลอยู่ในกิจการของคนจ่าย (effEntity) · advanceFor = กิจการที่ซื้อให้
   const isAdvance = type === ADVANCE_TYPE;
+  // D218 — ใบเช็คราคา: ซ่อนช่องเงิน/ภาษีทั้งหมด · หัวบิลประกอบที่ priceCheckHeader (ยอด 0 เสมอ)
+  const isPC = type === PRICE_CHECK_TYPE;
   const [advanceFor, setAdvanceFor] = useState("");
   const targetOptions = advanceTargets(boot.entities, effEntity);
   // กิจการเดียวในระบบ = ไม่มีใครให้สำรองจ่ายให้ → ไม่เสนอตัวเลือกนี้เลย (D51: ไม่โชว์ทางเลือกที่ไม่มีจริง)
@@ -114,7 +122,17 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
   // ยอดของบิล: ปกติคำนวณอัตโนมัติ · โหมด "แก้ยอดเอง" ล็อกไว้ ต้องกดปลดล็อกก่อนแก้ (กันเผลอ)
   // ตรรกะร่วมกับฟอร์มแก้บิล (billItems.ts) — สูตรจริงยังอยู่ lib/accounting/calc
   // D179 — แบ่งงวดคิดหักจากยอดเต็มของแต่ละงวด ⇒ สรุปยอดต้องไม่ใช้ฐานที่กรอกไว้ (ไม่งั้นการ์ดโชว์ 300 แต่งวดรวมกันได้ 315)
-  const amt = useBillAmounts({ items, discount, hasVat: effHasVat, hasWht, whtRate, ignoreWhtBase: isInst && !isAdvance });
+  // D218 — ใบเช็คราคา: แถวมีชื่อ + ไม่มีส่วนลด · ปุ่ม รวม/ไม่รวม VAT มีผลเสมอ (ราคาที่ร้านเสนอ ไม่ขึ้นกับติ๊ก VAT)
+  //   ยอดบนหัวบิลไม่ใช้ (priceCheckHeader = 0) — คิดผ่าน useBillAmounts เพื่อให้รายการเก็บด้วยสูตรเดียวกับบิลจริง
+  const pcItems = useMemo(() => (isPC ? priceCheckItems(items) : items), [isPC, items]);
+  const amt = useBillAmounts({
+    items: pcItems,
+    discount: isPC ? 0 : discount,
+    hasVat: isPC ? true : effHasVat,
+    hasWht: isPC ? false : hasWht,
+    whtRate,
+    ignoreWhtBase: isInst && !isAdvance,
+  });
   const {
     calc, manualAmt, setManualAmt, ovAfterDisc, setOvAfterDisc, ovVat, setOvVat, ovWht, setOvWht,
     whtBaseInput, setWhtBaseInput, whtBaseSave, whtWarns,
@@ -186,6 +204,8 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
         if (d.whtBaseInput != null) setWhtBaseInput(d.whtBaseInput);
       }
     } catch { /* ignore */ }
+    // D218 — มาจากลิงก์แท็บเช็คราคาเดิม: เลือกประเภทนี้ทับร่าง (ร่างที่กรอกไว้ยังอยู่ครบ)
+    if (startPriceCheck) { setType(PRICE_CHECK_TYPE); setIsApAr(false); setIsInst(false); }
     setHydrated(true);
     // กู้ร่างครั้งเดียวตอน mount · setter จาก useBillAmounts เสถียร (useState) ไม่ต้องใส่ deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -282,6 +302,8 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
   type ErrField = "entity" | "category" | "account" | "items" | "advance";
   function validate(): { text: string; field: ErrField } | null {
     if (!effEntity) return { text: "เลือกกิจการก่อน", field: "entity" };
+    // D218 — ใบเช็คราคาไม่มีหมวด/บัญชี · ต้องมีแถวที่มีชื่อรายการ (แถวไม่มีชื่อไม่ถูกบันทึก)
+    if (isPC) return pcItems.length === 0 ? { text: "พิมพ์ชื่อรายการอย่างน้อย 1 รายการ", field: "items" } : null;
     if (isAdvance && !effAdvanceFor) return { text: "เลือกว่าสำรองจ่ายให้กิจการไหน", field: "advance" };
     if (!category) return { text: "เลือกหมวดหมู่", field: "category" };
     if (forwardErr) return { text: forwardErr, field: "category" };
@@ -299,6 +321,18 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
   function doSave() {
     const err = validate();
     if (err) { setMsg({ ok: false, text: err.text }); flagError(err.field); return; }
+    if (isPC) {
+      // D218 — รายการจากชุดเดียวกับที่คิดยอด (amt.calcItems = pcItems) · ราคารวม VAT = ×1.07 แบบแท็บเช็คราคาเดิม
+      const pcInputs = buildItemInputs(amt.calcItems, effVatMode, calc.baseAmount, true);
+      run(
+        () => saveTransactionAction(priceCheckHeader({
+          transaction_date: txDate, contact_name: contactName, contact_id: resolvedContactId, description, entity_id: effEntity,
+        }), pcInputs),
+        "บันทึกเช็คราคาเรียบร้อย (ไม่กระทบบัญชี/ภาษี) — ดูได้ที่แท็บประวัติราคา",
+        () => { resetItems(); refreshItemHist(); emitDataChanged("accounting"); },
+      );
+      return;
+    }
     const itemInputs = buildItemInputs(amt.calcItems, effVatMode, calc.baseAmount, hasVat && effVat > 0); // D188 — ชุดเดียวกับที่คิดยอดบิล · D207 ไม่มี VAT = in_vat เท่าราคา
 
     if (isInst && !isAdvance) {
@@ -371,18 +405,20 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
             — ตอนเคลียระบบจะสร้างบิลรายจ่ายของกิจการนั้น (ลงวันที่เคลีย) และรับเงินคืนเข้าบัญชีของคุณ
           </p>
         )}
+        {isPC && <p className="mb-3 rounded-lg border border-warn-line bg-warn-bg p-2 text-xs text-warn">{PRICE_CHECK_NOTE}</p>}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           <Field label="ประเภท">
             <Select value={type} onChange={(e) => {
               const v = e.target.value as EntryType;
               // หมวดของรายรับกับรายจ่ายเป็นคนละชุด — ล้างเมื่อข้ามฝั่งเท่านั้น (สำรองจ่ายใช้หมวดรายจ่าย)
               if ((v === "รายรับ") !== (type === "รายรับ")) setCategory("");
-              if (v === ADVANCE_TYPE) { setIsApAr(false); setIsInst(false); }
+              if (v === ADVANCE_TYPE || v === PRICE_CHECK_TYPE) { setIsApAr(false); setIsInst(false); }
               setType(v);
             }}>
               <option value="รายจ่าย">รายจ่าย</option>
               <option value="รายรับ">รายรับ</option>
               {(canAdvance || isAdvance) && <option value={ADVANCE_TYPE}>สำรองจ่าย (จ่ายแทนกิจการอื่นไปก่อน)</option>}
+              <option value={PRICE_CHECK_TYPE}>{PRICE_CHECK_OPTION_LABEL}</option>
             </Select>
           </Field>
           {isAdvance && (
@@ -393,20 +429,20 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
               </Select>
             </Field>
           )}
-          <Field label="หมวดหมู่">
+          {!isPC && <Field label="หมวดหมู่">
             <input ref={catRef} list="bill-cat-list" value={category} onChange={(e) => { setCategory(e.target.value); setErrField(null); }} placeholder="พิมพ์เพื่อค้นหา / เลือก" className={`w-full rounded-lg border px-3 py-2 text-ink outline-none focus:ring-2 ${errField === "category" ? "border-crit-line ring-2 ring-crit-line" : "border-line focus:border-brand focus:ring-brand-soft"}`} />
             <datalist id="bill-cat-list">
               {cats.map((c) => (<option key={c} value={c} />))}
               {extraCats.map((c) => (<option key={c} value={c} />))}
             </datalist>
-          </Field>
-          <Field label={isAdvance ? "จ่ายจากบัญชี (ของคนจ่าย)" : "บัญชี"}>
+          </Field>}
+          {!isPC && <Field label={isAdvance ? "จ่ายจากบัญชี (ของคนจ่าย)" : "บัญชี"}>
             <Select value={accountName} onChange={(e) => { setAccountName(e.target.value); setErrField(null); }} disabled={(isApAr || isInst) && !isAdvance} className={errField === "account" ? "border-crit-line ring-2 ring-crit-line" : ""}>
               <option value="">{(isApAr || isInst) && !isAdvance ? "(ตั้งค้าง — เติมตอนชำระ)" : "— เลือก —"}</option>
               {accountOptions.map((a) => (<option key={a.account_name} value={a.account_name}>{a.account_name}</option>))}
             </Select>
-          </Field>
-          <Field label="คู่ค้า">
+          </Field>}
+          <Field label={isPC ? "คู่ค้า/ร้าน" : "คู่ค้า"}>
             <div className="flex gap-1">
               <TextInput list="contact-list" value={contactName} onChange={(e) => setContactName(e.target.value)} />
               <button type="button" onClick={() => setShowContactModal(true)} title="เพิ่มคู่ค้าใหม่" className="rounded-lg border border-line px-2 text-muted hover:bg-raised">＋</button>
@@ -426,9 +462,9 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
             )}
           </Field>
           <Field label="วันที่รายการ"><TextInput type="date" value={txDate} onChange={(e) => { setTaxInvoiceDate(taxDateOnTxDateChange(taxInvoiceNo, taxInvoiceDate, txDate, e.target.value)); setTxDate(e.target.value); }} /></Field>
-          <Field label="เลขที่ใบกำกับภาษี"><TextInput value={taxInvoiceNo} onChange={(e) => { setTaxInvoiceNo(e.target.value); setHasVat(e.target.value.trim() !== ""); setTaxInvoiceDate(taxDateOnNoChange(e.target.value, taxInvoiceDate, txDate)); }} placeholder="มีเลข = ติ๊ก VAT อัตโนมัติ" /></Field>
-          <Field label="วันที่ใบกำกับ"><TextInput type="date" value={taxInvoiceDate} onChange={(e) => setTaxInvoiceDate(e.target.value)} /></Field>
-          <div className="col-span-2 md:col-span-3"><Field label="รายละเอียด"><TextInput value={description} onChange={(e) => setDescription(e.target.value)} /></Field></div>
+          {!isPC && <Field label="เลขที่ใบกำกับภาษี"><TextInput value={taxInvoiceNo} onChange={(e) => { setTaxInvoiceNo(e.target.value); setHasVat(e.target.value.trim() !== ""); setTaxInvoiceDate(taxDateOnNoChange(e.target.value, taxInvoiceDate, txDate)); }} placeholder="มีเลข = ติ๊ก VAT อัตโนมัติ" /></Field>}
+          {!isPC && <Field label="วันที่ใบกำกับ"><TextInput type="date" value={taxInvoiceDate} onChange={(e) => setTaxInvoiceDate(e.target.value)} /></Field>}
+          <div className="col-span-2 md:col-span-3"><Field label={isPC ? "หมายเหตุ" : "รายละเอียด"}><TextInput value={description} onChange={(e) => setDescription(e.target.value)} /></Field></div>
         </div>
 
         {showRecent && recentBills.length > 0 && (
@@ -461,7 +497,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
 
       <div ref={itemsCardRef} onKeyDown={onItemsKeyDown}>
       <Card title="รายการสินค้า" help={ITEM_KEYS_HINT}>
-        <VatModeCard mode={vatMode} effMode={effVatMode} hasVat={effHasVat} onChange={changeVatMode} />
+        <VatModeCard mode={vatMode} effMode={effVatMode} hasVat={isPC || effHasVat} onChange={changeVatMode} />
         {/* Desktop: ตาราง */}
         <div className="hidden overflow-x-auto md:block">
           <table className="tbl">
@@ -472,8 +508,8 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
                 <th className="w-24">งาน</th>
                 <th className="w-16">จำนวน</th>
                 <th className="w-32">{unitPriceHeader(vatMode)}</th>
-                <th className="w-16">ลด %</th>
-                <th className="w-24">ลด บาท</th>
+                {!isPC && <th className="w-16">ลด %</th>}
+                {!isPC && <th className="w-24">ลด บาท</th>}
                 <th className="w-28 num">{lineTotalHeader(effVatMode)}</th>
                 <th className="w-8"></th>
               </tr>
@@ -493,9 +529,9 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
                   <td><SuggestInput options={itemJobOptions} value={it.itemJob} onChange={(v) => setItem(i, { itemJob: v })} placeholder="งาน" aria-label="งาน" /></td>
                   <td><NumBox value={it.quantity} onChange={(v) => onQty(i, v)} /></td>
                   <td><NumBox value={priceOf(it)} blankZero onChange={(v) => onPrice(i, v === "" ? 0 : v)} /></td>
-                  <td><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></td>
-                  <td><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></td>
-                  <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), priceOf(it), it.discBaht))}</td>
+                  {!isPC && <td><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></td>}
+                  {!isPC && <td><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></td>}
+                  <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), priceOf(it), isPC ? 0 : it.discBaht))}</td>
                   <td><button type="button" onClick={() => removeItem(i)} title="ลบรายการนี้" className="text-crit hover:text-crit">✕</button></td>
                 </tr>
               ))}
@@ -523,20 +559,27 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
                 <label className="block"><span className="mb-0.5 block text-faint">{unitPriceHeader(vatMode)}</span><NumBox value={priceOf(it)} blankZero onChange={(v) => onPrice(i, v === "" ? 0 : v)} /></label>
                 <label className="block"><span className="mb-0.5 block text-faint">หมวดหมู่</span><SuggestInput options={itemCatOptions} value={it.itemCategory} onChange={(v) => setItem(i, { itemCategory: v })} /></label>
                 <label className="block"><span className="mb-0.5 block text-faint">งาน</span><SuggestInput options={itemJobOptions} value={it.itemJob} onChange={(v) => setItem(i, { itemJob: v })} /></label>
-                <label className="block"><span className="mb-0.5 block text-faint">ลด %</span><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></label>
-                <label className="block"><span className="mb-0.5 block text-faint">ลด บาท</span><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></label>
+                {!isPC && <label className="block"><span className="mb-0.5 block text-faint">ลด %</span><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></label>}
+                {!isPC && <label className="block"><span className="mb-0.5 block text-faint">ลด บาท</span><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></label>}
               </div>
-              <div className="mt-2 text-right text-sm font-medium text-muted">{lineTotalHeader(effVatMode)} ฿{fmt(itemTotal(qn(it.quantity), priceOf(it), it.discBaht))}</div>
+              <div className="mt-2 text-right text-sm font-medium text-muted">{lineTotalHeader(effVatMode)} ฿{fmt(itemTotal(qn(it.quantity), priceOf(it), isPC ? 0 : it.discBaht))}</div>
             </div>
           ))}
         </div>
 
         <button type="button" onClick={addItem} className="mt-2 text-sm text-muted hover:text-ink">+ เพิ่มรายการ</button>
-        <p className="mt-1 text-xs text-faint">{itemsHintText(effVatMode)}</p>
+        <p className="mt-1 text-xs text-faint">{isPC ? priceCheckHint(effVatMode) : itemsHintText(effVatMode)}</p>
       </Card>
       </div>
 
-      {/* สรุป + ออปชัน (ย้ายมาไว้ล่าง เพื่อให้ตารางรายการสินค้าเต็มความกว้าง) */}
+      {/* D218 — ใบเช็คราคาไม่มียอดเงิน/ภาษี/ตั้งค้าง ⇒ เหลือแค่ปุ่มบันทึก */}
+      {isPC ? (
+        <Card title="บันทึกเช็คราคา">
+          <p className="text-xs text-faint">{PRICE_CHECK_NOTE}</p>
+          <div className="mt-3"><SaveButton pending={pending} onClick={doSave}>บันทึกเช็คราคา</SaveButton><span className="ml-2 text-xs text-faint">หรือกด Ctrl+Enter</span></div>
+        </Card>
+      ) : (
+      /* สรุป + ออปชัน (ย้ายมาไว้ล่าง เพื่อให้ตารางรายการสินค้าเต็มความกว้าง) */
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card title="สรุปยอด">
           <div className="grid grid-cols-2 gap-2">
@@ -626,6 +669,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null }: {
           <dl className="mt-2 space-y-1 text-sm"><Row k="ยอดก่อนหัก (ฐาน)" v={fmt(rev.base)} /><Row k="ภาษีหัก" v={fmt(rev.wht)} /></dl>
         </Card>
       </div>
+      )}
 
       {showContactModal && (
         <ContactModal

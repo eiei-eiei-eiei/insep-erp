@@ -21,6 +21,7 @@ import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { can, toRole } from "@/lib/shared/roles";
 import { ADVANCE_TYPE, ADVANCE_REFUND_TYPE, advanceStatusLabel } from "@/lib/accounting/advance";
+import { PRICE_CHECK_TYPE, PRICE_CHECK_NOTE, isPriceCheck, priceCheckHeader, priceCheckItems, priceCheckHint } from "@/lib/accounting/priceCheck";
 import { entityMoveBlock, entityMoveError, entityMoveWarnings, entityMoveSavedText, type MoveTx } from "@/lib/accounting/entityMove";
 import { whtIssuedEditNote } from "@/lib/accounting/whtCancel";
 import { SkeletonTable, SkeletonText } from "@/lib/shared/page";
@@ -34,9 +35,10 @@ type BillRow = Bills["rows"][number] & {
 };
 
 // D119 — สำรองจ่ายแก้ได้ระหว่างรอเบิกคืน (เคลียแล้วต้องถอนก่อน — DB บล็อกด้วย trigger advance_guard)
+// D218 — ใบเช็คราคาแก้ได้ (เดิมได้แค่ยกเลิก · ขัดกติกา "ทุกอย่างที่บันทึกต้องแก้ได้")
 const canEdit = (r: BillRow) =>
   r.status !== "ยกเลิก" && !r.po_group_id && !r.transfer_id &&
-  (r.type === "รายรับ" || r.type === "รายจ่าย" || (r.type === ADVANCE_TYPE && r.advance_status === "รอเบิกคืน"));
+  (r.type === "รายรับ" || r.type === "รายจ่าย" || isPriceCheck(r.type) || (r.type === ADVANCE_TYPE && r.advance_status === "รอเบิกคืน"));
 /** ยกเลิกทีละใบไม่ได้: สำรองจ่ายที่เคลียแล้ว · รายการรับคืน · บิลที่เกิดจากการเคลีย (ใช้ถอนการเคลียแทน) */
 const canVoid = (r: BillRow) =>
   r.status !== "ยกเลิก" && !r.advance_clear_id && r.type !== ADVANCE_REFUND_TYPE;
@@ -248,7 +250,9 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
   const { pending, run, setMsg } = useSaver();
   const [loading, setLoading] = useState(true);
   // D119 — บิลสำรองจ่ายแก้ได้ แต่เปลี่ยนประเภทไม่ได้ (DB บล็อกด้วย)
-  const [type, setType] = useState<"รายรับ" | "รายจ่าย" | typeof ADVANCE_TYPE>("รายจ่าย");
+  const [type, setType] = useState<"รายรับ" | "รายจ่าย" | typeof ADVANCE_TYPE | typeof PRICE_CHECK_TYPE>("รายจ่าย");
+  // D218 — ใบเช็คราคา: แก้ได้เฉพาะวันที่/คู่ค้า/หมายเหตุ/รายการ · ยอดเงิน 0 เสมอ (priceCheckHeader)
+  const isPC = isPriceCheck(type);
   const [category, setCategory] = useState("");
   const [accountName, setAccountName] = useState("");
   const [contactName, setContactName] = useState("");
@@ -270,7 +274,9 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
   const [itemHist, setItemHist] = useState<{ itemNames: string[]; itemCategories: string[]; itemJobs: string[] }>({ itemNames: [], itemCategories: [], itemJobs: [] });
   const [bulkCat, setBulkCat] = useState("");
   const [bulkJob, setBulkJob] = useState("");
-  const amt = useBillAmounts({ items, discount, hasVat, hasWht, whtRate });
+  // D218 — ตรรกะเดียวกับฟอร์มบันทึก (EntryTab): แถวมีชื่อ + ไม่มีส่วนลด · ปุ่ม รวม/ไม่รวม VAT มีผลเสมอ
+  const pcItems = useMemo(() => (isPC ? priceCheckItems(items) : items), [isPC, items]);
+  const amt = useBillAmounts({ items: pcItems, discount: isPC ? 0 : discount, hasVat: isPC ? true : hasVat, hasWht: isPC ? false : hasWht, whtRate });
   const { calc, manualAmt, vatMode, setVatMode, effVatMode, effAfterDisc, effVat, effWht, effNet, unlockAmounts, lockAmounts } = amt;
   // setter ล่าสุดสำหรับใช้ใน effect โหลดบิล (ไม่ต้องใส่ทุกตัวใน deps)
   const amtRef = useRef(amt);
@@ -281,7 +287,7 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
     getBillDetailAction(txId).then((d) => {
       if (!alive || !d.tx) { if (alive) { setLoading(false); setMsg({ ok: false, text: "ไม่พบบิล" }); } return; }
       const tx = d.tx as unknown as Record<string, unknown>;
-      setType((tx.type as "รายรับ" | "รายจ่าย" | typeof ADVANCE_TYPE) ?? "รายจ่าย");
+      setType((tx.type as "รายรับ" | "รายจ่าย" | typeof ADVANCE_TYPE | typeof PRICE_CHECK_TYPE) ?? "รายจ่าย");
       setCategory((tx.category as string) ?? "");
       setAccountName((tx.account_name as string) ?? "");
       setContactName((tx.contact_name as string) ?? "");
@@ -317,6 +323,13 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
       // D179 — ยอดที่ใช้คิดหัก ณ ที่จ่าย (null = ตามยอดบิล) · ต้องเข้า calcIn ด้วย ไม่งั้นบิลที่ตั้งฐานเองถูกมองว่า "ยอดไม่ตรงสูตร"
       const sBase = tx.wht_base == null || tx.wht_base === "" ? null : Number(tx.wht_base);
       amtRef.current.setWhtBaseInput(sBase ?? "");
+      // D218 — ใบเช็คราคาไม่มียอดให้เดาโหมด (ยอด 0 ทุกช่อง) · ex_vat คือราคาที่เก็บ ⇒ เปิดเป็น "ไม่รวม VAT"
+      if (isPriceCheck(tx.type as string)) {
+        amtRef.current.setVatMode("ex");
+        amtRef.current.setManualAmt(false);
+        setLoading(false);
+        return;
+      }
       /**
        * D98 — บิลนี้ถูกกรอกด้วยโหมดไหน: ถามว่า "โหมดไหนคำนวณแล้วได้ยอดที่บันทึกไว้"
        * 🚨 ไม่เดาและไม่ต้องมีคอลัมน์ใหม่ · เสมอกัน/ไม่เข้าเลย → "ex" (พฤติกรรมเดิม)
@@ -377,6 +390,15 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
   function fillAll(patch: Partial<BillItem>) { setItems((p) => p.map((it) => ({ ...it, ...patch }))); }
 
   function save() {
+    if (isPC) {
+      if (moveErr) { setMsg({ ok: false, text: moveErr }); return; }
+      if (pcItems.length === 0) { setMsg({ ok: false, text: "ต้องมีรายการที่มีชื่ออย่างน้อย 1 รายการ" }); return; }
+      const pcInputs = buildItemInputs(amt.calcItems, effVatMode, calc.baseAmount, true);
+      run(() => updateTransactionAction(txId, priceCheckHeader({
+        transaction_date: txDate, contact_name: contactName, contact_id: resolvedContactId, description, entity_id: entId,
+      }), pcInputs), entityMoveSavedText(entId !== origEnt, entName(entId)), onSaved);
+      return;
+    }
     if (!category) { setMsg({ ok: false, text: "เลือกหมวดหมู่" }); return; }
     if (moveErr) { setMsg({ ok: false, text: moveErr }); return; }
     if (items.every((it) => !hasContent(it, effVatMode))) { setMsg({ ok: false, text: "ต้องมีรายการอย่างน้อย 1 รายการ" }); return; }
@@ -420,15 +442,19 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
                   {moveWarns.map((w) => (<p key={w} className="mt-1 text-xs text-warn">⚠️ {w}</p>))}
                 </div>
               )}
+              {isPC && <p className="col-span-2 rounded-lg border border-warn-line bg-warn-bg p-2 text-xs text-warn md:col-span-3">{PRICE_CHECK_NOTE}</p>}
               <Field label="ประเภท">{type === ADVANCE_TYPE
                 ? <Select value={type} disabled title="บิลสำรองจ่ายเปลี่ยนประเภทไม่ได้ — ใช้ปุ่ม เคลีย / ตัดเป็นส่วนตัว ในแท็บลูกหนี้-เจ้าหนี้"><option value={ADVANCE_TYPE}>{ADVANCE_TYPE}</option></Select>
-                : <Select value={type} onChange={(e) => setType(e.target.value as "รายรับ" | "รายจ่าย")}><option value="รายจ่าย">รายจ่าย</option><option value="รายรับ">รายรับ</option></Select>}</Field>
-              <Field label="หมวดหมู่">
+                : isPC
+                  // D218 — ใบเช็คราคาไม่ใช่เงินจริง เปลี่ยนเป็นรายจ่ายไม่ได้ (ไม่มีบัญชี/หมวด/ยอด) — ซื้อจริงให้บันทึกบิลใหม่ (D83 บอกบนจอ)
+                  ? <><Select value={type} disabled><option value={PRICE_CHECK_TYPE}>{PRICE_CHECK_TYPE}</option></Select><p className="mt-0.5 text-xs text-faint">เปลี่ยนประเภทไม่ได้ — ซื้อจริงให้บันทึกบิลรายจ่ายใหม่</p></>
+                  : <Select value={type} onChange={(e) => setType(e.target.value as "รายรับ" | "รายจ่าย")}><option value="รายจ่าย">รายจ่าย</option><option value="รายรับ">รายรับ</option></Select>}</Field>
+              {!isPC && <Field label="หมวดหมู่">
                 <TextInput list="edit-cat-list" value={category} onChange={(e) => setCategory(e.target.value)} />
                 <datalist id="edit-cat-list">{cats.map((c) => (<option key={c} value={c} />))}{type === "รายจ่าย" && boot.forwardCats.filter((c) => !cats.includes(c)).map((c) => (<option key={c} value={c} />))}</datalist>
-              </Field>
-              <Field label="บัญชี"><Select value={accountName} onChange={(e) => setAccountName(e.target.value)}><option value="">— เลือก —</option>{accountOptions.map((a) => (<option key={a.account_name} value={a.account_name}>{a.account_name}</option>))}</Select></Field>
-              <Field label="คู่ค้า">
+              </Field>}
+              {!isPC && <Field label="บัญชี"><Select value={accountName} onChange={(e) => setAccountName(e.target.value)}><option value="">— เลือก —</option>{accountOptions.map((a) => (<option key={a.account_name} value={a.account_name}>{a.account_name}</option>))}</Select></Field>}
+              <Field label={isPC ? "คู่ค้า/ร้าน" : "คู่ค้า"}>
                 <TextInput list="edit-contact-list" value={contactName} onChange={(e) => setContactName(e.target.value)} />
                 <datalist id="edit-contact-list">{boot.contacts.map((c) => (<option key={c.contact_id} value={c.name} />))}</datalist>
                 {multiBranch && (
@@ -438,17 +464,17 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
                 )}
               </Field>
               <Field label="วันที่รายการ"><TextInput type="date" value={txDate} onChange={(e) => { setTaxInvoiceDate(taxDateOnTxDateChange(taxInvoiceNo, taxInvoiceDate, txDate, e.target.value)); setTxDate(e.target.value); }} /></Field>
-              <Field label="เลขที่ใบกำกับภาษี"><TextInput value={taxInvoiceNo} onChange={(e) => { setTaxInvoiceNo(e.target.value); setHasVat(e.target.value.trim() !== ""); setTaxInvoiceDate(taxDateOnNoChange(e.target.value, taxInvoiceDate, txDate)); }} /></Field>
-              <Field label="วันที่ใบกำกับ"><TextInput type="date" value={taxInvoiceDate} onChange={(e) => setTaxInvoiceDate(e.target.value)} /></Field>
-              <div className="col-span-2 md:col-span-3"><Field label="รายละเอียด"><TextInput value={description} onChange={(e) => setDescription(e.target.value)} /></Field></div>
+              {!isPC && <Field label="เลขที่ใบกำกับภาษี"><TextInput value={taxInvoiceNo} onChange={(e) => { setTaxInvoiceNo(e.target.value); setHasVat(e.target.value.trim() !== ""); setTaxInvoiceDate(taxDateOnNoChange(e.target.value, taxInvoiceDate, txDate)); }} /></Field>}
+              {!isPC && <Field label="วันที่ใบกำกับ"><TextInput type="date" value={taxInvoiceDate} onChange={(e) => setTaxInvoiceDate(e.target.value)} /></Field>}
+              <div className="col-span-2 md:col-span-3"><Field label={isPC ? "หมายเหตุ" : "รายละเอียด"}><TextInput value={description} onChange={(e) => setDescription(e.target.value)} /></Field></div>
             </div>
 
             <div className="mt-3">
-              <VatModeCard mode={vatMode} effMode={effVatMode} hasVat={hasVat} onChange={changeVatMode} />
+              <VatModeCard mode={vatMode} effMode={effVatMode} hasVat={isPC || hasVat} onChange={changeVatMode} />
             </div>
             <div className="overflow-x-auto">
               <table className="tbl">
-                <thead><tr className="text-left text-faint"><th>ชื่อรายการ</th><th className="w-28">หมวดหมู่</th><th className="w-24">งาน</th><th className="w-16">จำนวน</th><th className="w-32">{unitPriceHeader(vatMode)}</th><th className="w-16">ลด %</th><th className="w-24">ลด บาท</th><th className="w-28 num">{lineTotalHeader(effVatMode)}</th><th className="w-8"></th></tr></thead>
+                <thead><tr className="text-left text-faint"><th>ชื่อรายการ</th><th className="w-28">หมวดหมู่</th><th className="w-24">งาน</th><th className="w-16">จำนวน</th><th className="w-32">{unitPriceHeader(vatMode)}</th>{!isPC && <th className="w-16">ลด %</th>}{!isPC && <th className="w-24">ลด บาท</th>}<th className="w-28 num">{lineTotalHeader(effVatMode)}</th><th className="w-8"></th></tr></thead>
                 <tbody>
                   {items.map((it, i) => (
                     <tr key={i}>
@@ -457,9 +483,9 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
                       <td><SuggestInput options={itemJobOptions} value={it.itemJob} onChange={(v) => setItem(i, { itemJob: v })} placeholder="งาน" aria-label="งาน" /></td>
                       <td><NumBox value={it.quantity} onChange={(v) => onQty(i, v)} /></td>
                       <td><NumBox value={priceOf(it)} blankZero onChange={(v) => onPrice(i, v === "" ? 0 : v)} /></td>
-                      <td><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></td>
-                      <td><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></td>
-                      <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), priceOf(it), it.discBaht))}</td>
+                      {!isPC && <td><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></td>}
+                      {!isPC && <td><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></td>}
+                      <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), priceOf(it), isPC ? 0 : it.discBaht))}</td>
                       <td><button type="button" onClick={() => removeItem(i)} title="ลบรายการนี้" className="text-crit hover:text-crit">✕</button></td>
                     </tr>
                   ))}
@@ -480,6 +506,9 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
               </div>
             </div>
 
+            {isPC ? (
+              <p className="mt-2 text-xs text-faint">{priceCheckHint(effVatMode)}</p>
+            ) : (<>
             <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
               <Field label="ส่วนลดบิล"><NumBox value={discount} blankZero onChange={(v) => setDiscount(v === "" ? 0 : v)} /></Field>
               <label className="flex items-end gap-2 pb-2 text-sm"><input type="checkbox" checked={hasVat} onChange={(e) => setHasVat(e.target.checked)} /> มี VAT 7%</label>
@@ -521,6 +550,7 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
             {/* 🪤 ของเดิมเขียนว่า "บันทึกใน edit_log" ซึ่งเป็นชื่อตารางใน DB ที่ผู้ใช้เปิดดูไม่ได้เลย
                 — บอกว่าเก็บไว้แต่ไม่บอกว่าดูที่ไหน · ตอนนี้มีหน้าให้ดูจริงแล้ว (D80) */}
             <p className="mt-2 text-xs text-faint">{itemsHintText(effVatMode)}</p>
+            </>)}
             <p className="mt-1 text-xs text-faint">
               * คงสถานะชำระ (AP/AR) และกลุ่มงวด/โอนไว้เดิม · ดูย้อนหลังได้ที่ <b>ตั้งค่า → ประวัติการแก้ไข</b>
             </p>
