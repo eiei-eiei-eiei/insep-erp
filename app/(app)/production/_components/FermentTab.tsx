@@ -12,6 +12,7 @@ import { IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
+import { Button } from "@/lib/shared/page";
 type MatRow = { material_id: string; amount: string };
 type RecentFerment = Awaited<ReturnType<typeof getRecentFermentsAction>>[number];
 
@@ -161,13 +162,11 @@ export function FermentTab({
           <span className="text-sm font-medium text-muted">
             วัตถุดิบที่ใช้ <span className="text-xs text-faint">(แถวแรก = วัตถุดิบหลัก = ฐานคิดส่า)</span>
           </span>
-          <button
+          <Button tone="secondary"
             type="button"
-            onClick={() => setRows([...rows, { material_id: "", amount: "" }])}
-            className="rounded-lg border border-line px-3 py-1 text-sm text-muted hover:bg-raised"
-          >
+            onClick={() => setRows([...rows, { material_id: "", amount: "" }])}>
             + เพิ่มวัตถุดิบ
-          </button>
+          </Button>
         </div>
         <div className="space-y-2">
           {rows.map((r, i) => (
@@ -196,13 +195,11 @@ export function FermentTab({
                 />
               </div>
               {rows.length > 1 && (
-                <button
+                <Button tone="danger"
                   type="button"
-                  onClick={() => setRows(rows.filter((_, j) => j !== i))}
-                  className="rounded-lg border border-crit-line px-3 text-crit hover:bg-crit-bg"
-                >
+                  onClick={() => setRows(rows.filter((_, j) => j !== i))}>
                   ลบ
-                </button>
+                </Button>
               )}
             </div>
           ))}

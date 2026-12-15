@@ -178,8 +178,8 @@ export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entity
               </span>
               <span className="ml-auto flex flex-wrap gap-2">
                 {pickedShown.length > 0 && <RowBtn type="button" onClick={() => setPicked(new Set())}>ล้างที่เลือก</RowBtn>}
-                <RowBtn type="button" tone="brand" onClick={doExcel} disabled={exporting}>{exporting ? "กำลังสร้างไฟล์…" : `ดาวน์โหลด Excel (${exportWhat})`}</RowBtn>
-                <RowBtn type="button" tone="brand" onClick={doCopy}>{`คัดลอกตาราง (${exportWhat})`}</RowBtn>
+                <RowBtn type="button" tone="primary" onClick={doExcel} disabled={exporting}>{exporting ? "กำลังสร้างไฟล์…" : `ดาวน์โหลด Excel (${exportWhat})`}</RowBtn>
+                <RowBtn type="button" onClick={doCopy}>{`คัดลอกตาราง (${exportWhat})`}</RowBtn>
               </span>
             </div>
 

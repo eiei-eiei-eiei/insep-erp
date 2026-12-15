@@ -7,6 +7,7 @@ import {
   type AmountBasis, type PlanRowInput, type VatCtx,
 } from "@/lib/sales/installments";
 
+import { Button } from "@/lib/shared/page";
 /**
  * ตัวแก้แผนงวด (D146) — ใช้ทั้งในใบเสนอราคา (เฟส 3b) และป๊อปอัพปรับงวดของออเดอร์ (เฟส 3c)
  *
@@ -176,7 +177,7 @@ export function InstallmentEditor({
         </table>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button type="button" onClick={add} className="rounded border border-line px-2 py-1 text-muted hover:bg-raised hover:text-ink">+ เพิ่มงวด</button>
+        <Button tone="secondary" size="sm" type="button" onClick={add}>+ เพิ่มงวด</Button>
         {/* ส่วนที่ขาด/เกินบอกในบรรทัดเหลืองด้านล่าง (planError) — ไม่พูดซ้ำตรงนี้ */}
         <span className={sum.ok ? "text-faint" : "font-semibold text-warn"}>
           รวม {sum.sumPct}%{sum.fixed ? ` · ลูกค้าจ่าย ฿${fmt(sum.intended)}` : ""}

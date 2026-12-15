@@ -169,9 +169,9 @@ function PendingOrders({ canWrite, company, active, txt }: { canWrite: boolean; 
             </table>
           </div>
           <div className="mt-3 flex gap-2">
-            <button onClick={() => printDoc(o)} className="rounded border border-line px-3 py-1.5 text-sm text-muted hover:bg-raised">
+            <Button tone="secondary" onClick={() => printDoc(o)}>
               พิมพ์เอกสาร
-            </button>
+            </Button>
             {canWrite && (
               <Button onClick={() => openConfirm(o)} disabled={busy === o.quNo} tone="primary">
                 {busy === o.quNo ? "กำลังตัดสต็อก…" : "ยืนยันจัดส่ง & ตัดสต็อก"}

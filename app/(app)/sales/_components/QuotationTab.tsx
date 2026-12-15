@@ -210,8 +210,8 @@ export function QuotationTab({
         <Card>
           <div className="mb-2 flex items-center justify-between">
             <h2 className="font-semibold text-ink">เลือกลูกค้า</h2>
-            <button onClick={() => setShowAddCust(true)} className="rounded border border-brand-line bg-brand-soft px-2 py-1 text-xs text-brand hover:bg-brand-soft"><IconPlus size={15} className="mr-1 inline align-[-2px]" />เพิ่มลูกค้าใหม่
-            </button>
+            <Button tone="secondary" size="sm" onClick={() => setShowAddCust(true)}><IconPlus size={15} className="mr-1 inline align-[-2px]" />เพิ่มลูกค้าใหม่
+            </Button>
           </div>
           <Combobox
             value={selCustId}
@@ -387,9 +387,9 @@ export function QuotationTab({
             ]}
           />
           {editOrder && (
-            <button onClick={reset} className="w-full rounded-lg border border-line py-2 text-sm text-muted hover:bg-raised">
+            <Button tone="secondary" onClick={reset} className="w-full">
               ✕ ยกเลิกการแก้ไข
-            </button>
+            </Button>
           )}
         </div>
       </Card>

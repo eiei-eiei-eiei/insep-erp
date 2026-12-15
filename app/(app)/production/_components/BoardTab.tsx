@@ -8,7 +8,7 @@ import type { BatchCard } from "../data";
 import { Card, TextInput } from "./ui";
 import { IconCheck, IconFlame, IconFlask, IconRefresh } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
-import { SkeletonStats } from "@/lib/shared/page";
+import { SkeletonStats, Button } from "@/lib/shared/page";
 import { LoadError } from "@/lib/shared/ui";
 
 const STAGE_STYLE: Record<BatchCard["stage"], string> = {
@@ -72,7 +72,7 @@ export function BoardTab({
           <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />
           แสดง batch ที่จบแล้วด้วย (ปิด batch / รินน้ำสุราแล้ว)
         </label>
-        <button onClick={() => load(limitRows)} className="min-h-[44px] rounded border border-line px-3 text-sm text-muted hover:bg-raised sm:min-h-0 sm:py-1.5"><IconRefresh size={15} className="mr-1 inline align-[-2px]" />รีโหลด</button>
+        <Button tone="secondary" onClick={() => load(limitRows)}><IconRefresh size={15} className="mr-1 inline align-[-2px]" />รีโหลด</Button>
         <span className="ml-auto text-xs text-faint">{filtered.length} batch</span>
       </div>
 
@@ -124,19 +124,16 @@ export function BoardTab({
                 </div>
 
                 <div className="mt-3 flex flex-wrap gap-1.5">
-                  <button
+                  <Button tone="primary"
                     onClick={() => onOpen(b.batch, next.tab)}
-                    className="min-h-[44px] flex-1 rounded-lg bg-brand px-3 text-sm font-medium text-on-brand hover:opacity-90 sm:min-h-0 sm:py-2"
-                  >
+                    className="flex-1">
                     {next.label}
-                  </button>
+                  </Button>
                   {!b.closed && !b.drawn && b.stage !== "ลงหมัก" && (
-                    <button
-                      onClick={() => onOpen(b.batch, b.fermented ? "รินน้ำสุราแช่" : b.stage === "กำลังกลั่น" ? "ติดตามหมัก" : "กลั่น")}
-                      className="min-h-[44px] rounded-lg border border-line px-3 text-sm text-muted hover:bg-raised sm:min-h-0 sm:py-2"
-                    >
+                    <Button tone="secondary"
+                      onClick={() => onOpen(b.batch, b.fermented ? "รินน้ำสุราแช่" : b.stage === "กำลังกลั่น" ? "ติดตามหมัก" : "กลั่น")}>
                       {b.fermented ? "ไปรินน้ำสุรา" : b.stage === "กำลังกลั่น" ? "ค่าหมัก" : "ไปกลั่น"}
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>

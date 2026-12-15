@@ -6,7 +6,7 @@ import { Card, LoadError } from "./ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { getSyncHistoryAction } from "../actions";
 import { IconRefresh } from "@/lib/shared/icons";
-import { SkeletonTable } from "@/lib/shared/page";
+import { SkeletonTable, Button } from "@/lib/shared/page";
 import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
 
@@ -59,8 +59,8 @@ export function SyncHistoryTab({ active }: { active: boolean }) {
       help="การรับเงิน/จัดส่ง = ลงบัญชี/ตัดสต็อกทันทีใน DB เดียวกัน (ไม่มีคิวให้ยิงเองอีก) — หน้านี้ไว้ตรวจย้อนหลัง"
     >
       <div className="mb-3 flex items-center gap-2">
-        <button onClick={() => refresh()} className="rounded border border-line px-2.5 py-1.5 text-sm text-muted hover:bg-raised"><IconRefresh size={15} className="mr-1 inline align-[-2px]" />รีเฟรช
-        </button>
+        <Button tone="secondary" onClick={() => refresh()}><IconRefresh size={15} className="mr-1 inline align-[-2px]" />รีเฟรช
+        </Button>
       </div>
       {loading ? (
         <SkeletonTable rows={5} cols={5} what="ประวัติ" />

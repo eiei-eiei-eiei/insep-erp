@@ -23,6 +23,7 @@ import { IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
+import { Button } from "@/lib/shared/page";
 type RunRow = {
   id: number;
   run_id: string;
@@ -395,13 +396,11 @@ export function DistillTab({
               <NumInput value={closeAbv} onChange={(e) => setCloseAbv(e.target.value)} />
             </Field>
             <div className="flex items-end">
-              <button
+              <Button tone="secondary"
                 type="button"
-                onClick={prefillClose}
-                className="rounded-lg border border-line px-3 py-2 text-sm text-muted hover:bg-raised"
-              >
+                onClick={prefillClose}>
                 ใช้ค่าสรุป
-              </button>
+              </Button>
             </div>
           </div>
           <div className="mt-4">
@@ -490,13 +489,11 @@ function ReopenCard({ onDone }: { onDone: (batch: string) => void }) {
     <Card title="แก้ batch ที่ปิดไปแล้ว">
       {confirmNode}
       {!open ? (
-        <button
+        <Button tone="secondary"
           type="button"
-          onClick={() => setOpen(true)}
-          className="rounded-lg border border-line px-3 py-1.5 text-sm text-muted hover:border-brand"
-        >
+          onClick={() => setOpen(true)}>
           กรอกค่ากลั่นผิด? — ถอนการปิด batch
-        </button>
+        </Button>
       ) : (
         <>
           <p className="mb-2 text-xs text-muted">
@@ -529,14 +526,12 @@ function ReopenCard({ onDone }: { onDone: (batch: string) => void }) {
                       <td className="num">{r.vol.toLocaleString()}</td>
                       <td className="num">{r.abv}</td>
                       <td>
-                        <button
+                        <Button tone="secondary" size="sm"
                           type="button"
                           disabled={pending}
-                          onClick={() => doReopen(r)}
-                          className="rounded border border-line px-2 py-1 text-xs text-muted hover:border-brand disabled:opacity-50"
-                        >
+                          onClick={() => doReopen(r)}>
                           ถอนการปิด
-                        </button>
+                        </Button>
                       </td>
                     </tr>
                   ))}

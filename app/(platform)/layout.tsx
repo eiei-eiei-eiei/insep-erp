@@ -5,6 +5,7 @@ import { PRODUCT_NAME } from "@/lib/shared/branding";
 import { IconLogout } from "@/lib/shared/icons";
 import { PlatformTabs } from "./_components/platform-tabs";
 
+import { Button } from "@/lib/shared/page";
 /**
  * Layout ของแอปจัดการหลังบ้าน — **แยกจาก (app) โดยตั้งใจ**
  *
@@ -24,13 +25,11 @@ export default async function PlatformLayout({ children }: { children: React.Rea
             <div className="text-xs text-faint">{PRODUCT_NAME} · เจ้าของระบบเท่านั้น</div>
           </div>
           <form action={signOut}>
-            <button
-              type="submit"
-              className="flex min-h-[44px] items-center gap-1.5 rounded border border-line px-3 text-xs font-medium text-muted transition hover:bg-raised hover:text-ink sm:min-h-0 sm:py-2"
-            >
+            <Button tone="secondary" size="sm"
+              type="submit">
               <IconLogout size={14} />
               ออกจากระบบ
-            </button>
+            </Button>
           </form>
         </div>
         <div className="mx-auto max-w-6xl px-4 pb-2">

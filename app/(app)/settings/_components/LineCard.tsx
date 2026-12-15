@@ -9,6 +9,7 @@ import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { ScreenEntityBadge } from "@/lib/shared/screenEntityContext";
 import type { ScreenEntity } from "@/lib/shared/screenEntity";
 
+import { Button } from "@/lib/shared/page";
 /**
  * แจ้งเตือน LINE (0033)
  *
@@ -99,13 +100,11 @@ export function LineCard({
                     ? "ไม่ได้ตั้งแยก — ใช้โทเคนของกลุ่มกลาง"
                     : "ยังไม่ได้ตั้ง"}
               </span>
-              <button
+              <Button tone="secondary"
                 type="button"
-                onClick={() => setEditingToken(true)}
-                className="rounded border border-line px-3 py-2 text-sm text-muted transition hover:bg-raised"
-              >
+                onClick={() => setEditingToken(true)}>
                 {current.hasToken ? "เปลี่ยนโทเคน" : "ตั้งโทเคน"}
-              </button>
+              </Button>
             </div>
           )}
         </Field>
@@ -124,14 +123,12 @@ export function LineCard({
           {entity ? `บันทึกกลุ่มของ ${entity.name}` : "บันทึกกลุ่มกลาง"}
         </SaveButton>
         {configured && (
-          <button
+          <Button tone="danger"
             type="button"
             onClick={clear}
-            disabled={pending}
-            className="rounded-lg border border-crit-line px-4 py-2 text-sm text-crit transition hover:bg-crit-bg disabled:opacity-50"
-          >
+            disabled={pending}>
             {entity ? "ลบกลุ่มแยก (กลับไปใช้กลุ่มกลาง)" : "ปิดแจ้งเตือน"}
-          </button>
+          </Button>
         )}
       </div>
 

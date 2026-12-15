@@ -168,24 +168,20 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
           <>
             {canWrite && (
               <div className="mb-3 flex flex-wrap gap-2">
-                <button
+                <Button tone="primary"
                   type="button"
-                  onClick={() => setAdding(true)}
-                  className="rounded-lg bg-raised px-3 py-1.5 text-sm text-ink"
-                >
+                  onClick={() => setAdding(true)}>
                   ＋ เพิ่มวัตถุดิบ
-                </button>
+                </Button>
                 {data.items.length > 0 && (
-                  <button
+                  <Button tone="secondary"
                     type="button"
                     onClick={() => {
                       setOpenItem(null);
                       setEditing(true);
-                    }}
-                    className="rounded-lg bg-raised px-3 py-1.5 text-sm text-ink"
-                  >
+                    }}>
                     แก้ไข
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -515,9 +511,9 @@ function ItemsEditor({
         >
           {plan.rows.length > 0 ? `บันทึก ${plan.rows.length} รายการ` : "บันทึก"}
         </Button>
-        <button type="button" onClick={onCancel} className="rounded-lg bg-raised px-4 py-2 text-sm text-ink">
+        <Button tone="secondary" type="button" onClick={onCancel}>
           ยกเลิก
-        </button>
+        </Button>
         {plan.rows.length === 0 && plan.errors.length === 0 && (
           <span className="text-xs text-faint">ยังไม่ได้แก้อะไร</span>
         )}

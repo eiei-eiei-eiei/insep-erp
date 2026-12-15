@@ -427,7 +427,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
               </div>
             )}
             <div className="mt-3 flex gap-2">
-              {closed && <RowBtn tone="brand" onClick={reopenLot} disabled={pending}>ถอนการปิดล็อต</RowBtn>}
+              {closed && <RowBtn onClick={reopenLot} disabled={pending}>ถอนการปิดล็อต</RowBtn>}
               <RowBtn tone="red" onClick={delLot} disabled={pending}>ลบล็อตทั้งก้อน</RowBtn>
             </div>
           </Card>

@@ -342,40 +342,34 @@ export function HistoryTab({
                             )}
 
                             <div className="mt-3 flex flex-wrap gap-2">
-                              <button
+                              <Button tone="secondary"
                                 type="button"
                                 disabled={busy}
-                                onClick={() => reprint(s, false)}
-                                className="rounded-lg bg-card px-3 py-1.5 text-sm text-ink disabled:opacity-50"
-                              >
+                                onClick={() => reprint(s, false)}>
                                 พิมพ์ซ้ำ
-                              </button>
+                              </Button>
                               {s.status === "ปกติ" && (
-                                <button
+                                <Button tone="secondary"
                                   type="button"
                                   disabled={busy || !boot.canWrite}
                                   onClick={async () => {
                                     const r = await run(() => issueReceiptAction(entityId, s.sale_no), "ออกใบเสร็จแล้ว");
                                     if (r) await reprint({ ...s, rcpt_no: (r.data as { rcpt_no?: string })?.rcpt_no ?? null }, true);
-                                  }}
-                                  className="rounded-lg bg-card px-3 py-1.5 text-sm text-ink disabled:opacity-50"
-                                >
+                                  }}>
                                   {s.rcpt_no ? "พิมพ์ใบเสร็จซ้ำ" : "ออกใบเสร็จรับเงิน"}
-                                </button>
+                                </Button>
                               )}
                               {s.status === "ปกติ" && (
-                                <button
+                                <Button tone="secondary"
                                   type="button"
                                   disabled={busy || !boot.canConfig}
                                   title={boot.canConfig ? "แก้วันขาย / วิธีรับเงิน" : "แก้บิลเป็นสิทธิ์ของหัวหน้าบาร์ขึ้นไป"}
-                                  onClick={() => setEditing(s)}
-                                  className="rounded-lg bg-card px-3 py-1.5 text-sm text-ink disabled:opacity-40"
-                                >
+                                  onClick={() => setEditing(s)}>
                                   แก้ไขบิล
-                                </button>
+                                </Button>
                               )}
                               {s.status !== "ยกเลิก" && (
-                                <button
+                                <Button tone="danger"
                                   type="button"
                                   disabled={busy || !boot.canConfig}
                                   title={boot.canConfig ? undefined : "ยกเลิกทั้งบิลเป็นสิทธิ์ของหัวหน้าบาร์ขึ้นไป"}
@@ -388,11 +382,9 @@ export function HistoryTab({
                                       danger: true,
                                     });
                                     if (ok) void run(() => voidSaleAction(entityId, s.sale_no), "ยกเลิกบิลแล้ว");
-                                  }}
-                                  className="rounded-lg bg-card px-3 py-1.5 text-sm text-crit disabled:opacity-40"
-                                >
+                                  }}>
                                   ยกเลิกทั้งบิล
-                                </button>
+                                </Button>
                               )}
                             </div>
                           </div>

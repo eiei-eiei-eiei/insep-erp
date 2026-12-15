@@ -24,7 +24,7 @@ import { ADVANCE_TYPE, ADVANCE_REFUND_TYPE, advanceStatusLabel } from "@/lib/acc
 import { PRICE_CHECK_TYPE, PRICE_CHECK_NOTE, isPriceCheck, priceCheckHeader, priceCheckItems, priceCheckHint } from "@/lib/accounting/priceCheck";
 import { entityMoveBlock, entityMoveError, entityMoveWarnings, entityMoveSavedText, type MoveTx } from "@/lib/accounting/entityMove";
 import { whtIssuedEditNote } from "@/lib/accounting/whtCancel";
-import { SkeletonTable, SkeletonText } from "@/lib/shared/page";
+import { BTN_TONE, SkeletonTable, SkeletonText, Button } from "@/lib/shared/page";
 
 type Bills = Awaited<ReturnType<typeof searchBillsAction>>;
 type Detail = Awaited<ReturnType<typeof getBillDetailAction>>;
@@ -110,9 +110,9 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
   const actBtn = "min-h-[44px] rounded border px-3 sm:min-h-0 sm:py-1";
   const billActions = (r: Bills["rows"][number]) => (
     <>
-      <button onClick={() => openDetail(r.tx_id)} className={`${actBtn} border-line text-muted hover:bg-raised`}>ดู</button>
-      {!readOnly && canEdit(r as BillRow) && <button onClick={() => setEditId(r.tx_id)} disabled={pending} className={`${actBtn} border-brand-line text-brand hover:bg-brand-soft disabled:opacity-50`}>แก้ไข</button>}
-      {!readOnly && canVoid(r as BillRow) && <button onClick={() => doVoid(r.tx_id)} disabled={pending} className={`${actBtn} ml-auto border-crit-line text-crit hover:bg-crit-bg disabled:opacity-50 sm:ml-2`}>ยกเลิก</button>}
+      <button onClick={() => openDetail(r.tx_id)} className={`${actBtn} ${BTN_TONE.secondary}`}>ดู</button>
+      {!readOnly && canEdit(r as BillRow) && <button onClick={() => setEditId(r.tx_id)} disabled={pending} className={`${actBtn} ${BTN_TONE.secondary} disabled:opacity-50`}>แก้ไข</button>}
+      {!readOnly && canVoid(r as BillRow) && <button onClick={() => doVoid(r.tx_id)} disabled={pending} className={`${actBtn} ${BTN_TONE.danger} ml-auto disabled:opacity-50 sm:ml-2`}>ยกเลิก</button>}
     </>
   );
 
@@ -499,9 +499,9 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-faint">
                 <span>เติมทุกแถว:</span>
                 <div className="w-32"><SuggestInput options={itemCatOptions} value={bulkCat} onChange={setBulkCat} placeholder="หมวดหมู่" aria-label="หมวดหมู่ที่จะใส่ทุกแถว" className="py-1 text-sm" /></div>
-                <button type="button" onClick={() => fillAll({ itemCategory: bulkCat.trim() })} disabled={!bulkCat.trim()} title={bulkCat.trim() ? "เติมหมวดหมู่นี้ให้ทุกแถว" : "พิมพ์หมวดหมู่ในช่องซ้ายก่อน (ช่องว่าง = จะไปล้างค่าเดิมทั้งบิล)"} className="rounded border border-line px-2 py-1 text-muted hover:bg-raised disabled:opacity-40">เติม</button>
+                <Button tone="secondary" size="sm" type="button" onClick={() => fillAll({ itemCategory: bulkCat.trim() })} disabled={!bulkCat.trim()} title={bulkCat.trim() ? "เติมหมวดหมู่นี้ให้ทุกแถว" : "พิมพ์หมวดหมู่ในช่องซ้ายก่อน (ช่องว่าง = จะไปล้างค่าเดิมทั้งบิล)"}>เติม</Button>
                 <div className="w-32"><SuggestInput options={itemJobOptions} value={bulkJob} onChange={setBulkJob} placeholder="งาน" aria-label="งานที่จะใส่ทุกแถว" className="py-1 text-sm" /></div>
-                <button type="button" onClick={() => fillAll({ itemJob: bulkJob.trim() })} disabled={!bulkJob.trim()} title={bulkJob.trim() ? "เติมงานนี้ให้ทุกแถว" : "พิมพ์ชื่องานในช่องซ้ายก่อน (ช่องว่าง = จะไปล้างค่าเดิมทั้งบิล)"} className="rounded border border-line px-2 py-1 text-muted hover:bg-raised disabled:opacity-40">เติม</button>
+                <Button tone="secondary" size="sm" type="button" onClick={() => fillAll({ itemJob: bulkJob.trim() })} disabled={!bulkJob.trim()} title={bulkJob.trim() ? "เติมงานนี้ให้ทุกแถว" : "พิมพ์ชื่องานในช่องซ้ายก่อน (ช่องว่าง = จะไปล้างค่าเดิมทั้งบิล)"}>เติม</Button>
                 <span className="basis-full text-xs text-faint">พิมพ์ในช่องก่อนจึงกด เติม ได้ — ช่องว่างจะไม่ล้างค่าเดิมของบิล</span>
               </div>
             </div>

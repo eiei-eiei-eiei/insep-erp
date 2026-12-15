@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { decideConsent } from "./actions";
 import { tenantDisplayName } from "@/lib/connector/guard";
 
+import { Button } from "@/lib/shared/page";
 /**
  * หน้าอนุญาตให้ Claude เชื่อมต่อ (D141) — Supabase OAuth 2.1 server ส่งผู้ใช้มาที่นี่
  * (`Authorization Path` ใน dashboard ต้องเป็น /oauth/consent)
@@ -89,23 +90,21 @@ export default async function ConsentPage({
 
         <form action={decideConsent} className="mt-6 flex gap-2">
           <input type="hidden" name="authorization_id" value={d.authorization_id} />
-          <button
+          <Button tone="primary"
             type="submit"
             name="decision"
             value="approve"
             disabled={!ok}
-            className="min-h-[44px] flex-1 rounded bg-brand text-sm font-medium text-on-brand transition disabled:opacity-50 sm:py-2"
-          >
+            className="flex-1">
             อนุญาต
-          </button>
-          <button
+          </Button>
+          <Button tone="secondary"
             type="submit"
             name="decision"
             value="deny"
-            className="min-h-[44px] flex-1 rounded border border-line text-sm font-medium text-muted transition hover:bg-raised hover:text-ink sm:py-2"
-          >
+            className="flex-1">
             ปฏิเสธ
-          </button>
+          </Button>
         </form>
       </div>
     </main>

@@ -137,9 +137,9 @@ export function EditPaymentDialog({
                           พิมพ์ใบนี้ใหม่
                         </Button>
                       )}
-                      <button onClick={() => startEdit(p)} className="rounded border border-line px-2.5 py-1.5 text-xs font-semibold text-muted hover:bg-raised hover:text-ink">
+                      <Button tone="secondary" size="sm" onClick={() => startEdit(p)}>
                         แก้
-                      </button>
+                      </Button>
                     </div>
                   )}
                 </div>
@@ -159,7 +159,7 @@ export function EditPaymentDialog({
                     {chequeMissing && <p className="text-xs text-warn">ยังกรอกไม่ครบ: ธนาคาร · เลขที่เช็ค</p>}
                     {unchanged(p) && <p className="text-xs text-faint">เลือกวิธีชำระใหม่ก่อน ถึงจะบันทึกได้</p>}
                     <div className="flex justify-end gap-2">
-                      <button onClick={() => setEditing(null)} className="rounded border border-line px-3 py-1.5 text-xs font-semibold text-muted hover:bg-raised">เลิกแก้</button>
+                      <Button tone="secondary" size="sm" onClick={() => setEditing(null)}>เลิกแก้</Button>
                       <Button
                         onClick={() => save(p)}
                         // เช็คเดิม → เช็คเดิมได้ (แก้เลขที่/ธนาคารที่กรอกผิด) · วิธีอื่นต้องเปลี่ยนก่อนถึงบันทึก

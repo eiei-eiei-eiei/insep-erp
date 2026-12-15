@@ -643,15 +643,21 @@ export function RowBtn({
   tone = "slate",
   className = "",
   ...rest
-}: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: "slate" | "green" | "red" | "brand" }) {
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** ★ D221 — ปุ่มหลักของกลุ่มใช้ `primary` · 🪤 `brand` = ปุ่มรอง (เทา) ไม่ใช่สีธีม — อย่าใช้ในโค้ดใหม่ */
+  tone?: "slate" | "green" | "red" | "brand" | "primary";
+}) {
   /**
    * D184 — ปุ่ม 3 ระดับ (DESIGN_SYSTEM) · tone เดิมยังรับได้ แต่ map เข้า 3 ระดับ:
-   *   green ("บันทึก" ตอนแก้แถว = ยืนยัน) → primary · red → danger · slate/brand → secondary
+   *   green ("บันทึก" ตอนแก้แถว = ยืนยัน) / primary → primary · red → danger · slate/brand → secondary
+   * 🪤 D221 — `brand` ถูก map เป็นปุ่มรองตั้งแต่ D184 คนเขียนเลือก brand เพราะอยากให้เด่น → ออกมาเทาเงียบ ๆ
+   *   (ไล่ออกหมดแล้ว · tone นี้ยังรับไว้กันไฟล์ที่อีกงานแก้อยู่ build พัง) — ปุ่มหลักใช้ `primary`
    * ★ ปุ่มในแถวตารางบนจอแคบสูง 44px เหมือนเดิม (เดิม RowBtn ตั้งไว้ · กฎกลางจอสัมผัสให้แค่ 32)
    */
-  const tones: Record<"slate" | "green" | "red" | "brand", string> = {
+  const tones: Record<"slate" | "green" | "red" | "brand" | "primary", string> = {
     slate: BTN_TONE.secondary,
     green: BTN_TONE.primary,
+    primary: BTN_TONE.primary,
     red: BTN_TONE.danger,
     brand: BTN_TONE.secondary,
   };

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { getInstallmentGroupAction, listInstallmentGroupsAction, voidTransactionAction } from "../actions";
 import { Card, Combobox, Field, fmt, useSaver } from "./ui";
 import { IconRefresh } from "@/lib/shared/icons";
-import { SkeletonTable } from "@/lib/shared/page";
+import { SkeletonTable, Button } from "@/lib/shared/page";
 
 type Group = Awaited<ReturnType<typeof getInstallmentGroupAction>>;
 type GroupList = Awaited<ReturnType<typeof listInstallmentGroupsAction>>;
@@ -53,7 +53,7 @@ export function InstallmentsTab() {
               />
             </Field>
           </div>
-          <button onClick={refreshList} className="mb-0.5 rounded-lg border border-line px-3 py-2 text-sm text-muted hover:bg-raised"><IconRefresh size={16} /></button>
+          <Button tone="secondary" onClick={refreshList} className="mb-0.5"><IconRefresh size={16} /></Button>
         </div>
       </Card>
 
@@ -82,7 +82,7 @@ export function InstallmentsTab() {
               </tbody>
             </table>
           </div>
-          <div className="mt-3"><button onClick={doVoid} disabled={pending} className="rounded-lg border border-crit-line px-4 py-2 text-sm text-crit hover:bg-crit-bg disabled:opacity-50">ยกเลิกทั้งกลุ่ม</button></div>
+          <div className="mt-3"><Button tone="danger" onClick={doVoid} disabled={pending}>ยกเลิกทั้งกลุ่ม</Button></div>
         </Card>
       )}
     </div>

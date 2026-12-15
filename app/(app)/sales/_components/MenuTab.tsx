@@ -8,7 +8,7 @@ import { getSaleMenuAction, getMenuLinkOptionsAction, saveSaleMenuAction, delete
 import type { SaleMenuRow } from "../data";
 
 import { salesProductionText, menuCategoryOptions } from "@/lib/sales/productionText";
-import { SkeletonTable } from "@/lib/shared/page";
+import { SkeletonTable, Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 type LinkOpts = { products: { id: string; name: string }[]; warehouse: { id: string; name: string }[] };
@@ -170,13 +170,13 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
             <span className="mt-1 block text-xs text-faint">เช่น ขาย &quot;ลัง&quot; = 12 ขวด → ใส่ 12 (สต็อกเก็บเป็นขวด)</span>
           </label>
           <div className="flex gap-2 pt-1">
-            <button onClick={save} disabled={pending} className="flex-1 rounded-lg bg-brand py-2 font-bold text-on-brand hover:opacity-90 disabled:opacity-50">
+            <Button tone="primary" onClick={save} disabled={pending} className="flex-1">
               {pending ? "…" : form.id ? "บันทึกการแก้ไข" : "เพิ่มเมนู"}
-            </button>
+            </Button>
             {form.id > 0 && (
-              <button onClick={reset} className="rounded-lg border border-line px-3 py-2 text-muted hover:bg-raised">
+              <Button tone="secondary" onClick={reset}>
                 ยกเลิก
-              </button>
+              </Button>
             )}
           </div>
         </div>

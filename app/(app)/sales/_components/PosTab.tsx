@@ -16,6 +16,7 @@ import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { manualNoError, saleDateError, saleDateNote } from "@/lib/sales/backdate";
 
+import { Button } from "@/lib/shared/page";
 const METHODS: string[] = [...POS_METHODS];
 
 /**
@@ -281,13 +282,12 @@ export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean 
               placeholder="ค้นหาลูกค้า…"
             />
             <div className="flex gap-2">
-              <button
+              <Button tone="secondary" size="sm"
                 onClick={() => setShowAdd(true)}
-                className="flex-1 rounded-lg border border-line py-1.5 text-xs font-medium text-ink hover:border-brand"
-              >
+                className="flex-1">
                 <IconPlus size={14} className="mr-1 inline align-[-2px]" />
                 เพิ่มลูกค้าใหม่
-              </button>
+              </Button>
               {/* 🚨 ปุ่มนี้ต้อง **โผล่เสมอ** แล้วค่อย disable — ของเดิมซ่อนจนกว่าจะเลือกลูกค้า
                   = หายไปพอดีตอนที่ผู้ใช้กำลังหามันอยู่ (ตระกูล D83: ปุ่มที่ไม่มีต้องมีคำอธิบาย) */}
               {canConfig && (

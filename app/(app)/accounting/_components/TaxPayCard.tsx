@@ -324,7 +324,7 @@ function TaxRow({
       <div className="mt-2 flex flex-wrap gap-2">
         {/* ★ ปุ่มยื่นมาก่อนปุ่มจ่ายตามลำดับงานจริง (ยื่น → จ่าย) และกดได้แม้ไม่มียอด */}
         {!row.submitted ? (
-          <RowBtn tone="brand" onClick={onFile} disabled={!canWrite || pending}>
+          <RowBtn tone="primary" onClick={onFile} disabled={!canWrite || pending}>
             ยื่นแล้ว
           </RowBtn>
         ) : (
@@ -336,7 +336,7 @@ function TaxRow({
             ถอนการบันทึกยื่น
           </RowBtn>
         )}
-        <RowBtn tone="brand" onClick={onPay} disabled={!canWrite || pending || !canPay(row)}>
+        <RowBtn tone={row.submitted && canPay(row) ? "primary" : "slate"} onClick={onPay} disabled={!canWrite || pending || !canPay(row)}>
           บันทึกจ่าย
         </RowBtn>
         {canUnpay(row) && (

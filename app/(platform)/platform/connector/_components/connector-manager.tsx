@@ -110,7 +110,7 @@ export function ConnectorManager({ tenants, envOn }: { tenants: ConnectorTenantR
                             <RowBtn tone="red" disabled={pending} onClick={() => revoke(u)}>ถอนสิทธิ์</RowBtn>
                           ) : (
                             <>
-                              <RowBtn tone="brand" disabled={pending || Boolean(block)} title={block ?? undefined} onClick={() => grant(u)}>อนุญาต</RowBtn>
+                              <RowBtn disabled={pending || Boolean(block)} title={block ?? undefined} onClick={() => grant(u)}>อนุญาต</RowBtn>
                               {block && <div className="mt-1 text-xs text-warn">{block}</div>}
                             </>
                           )}

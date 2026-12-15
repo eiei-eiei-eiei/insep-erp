@@ -6,6 +6,7 @@ import { Card, useSaver } from "./ui";
 import type { StockRow } from "./types";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 
+import { Button } from "@/lib/shared/page";
 export function StockTab({ stock, role }: { stock: StockRow[]; role: Role }) {
   const d = useDateFmt();
   const { pending, run } = useSaver();
@@ -15,16 +16,14 @@ export function StockTab({ stock, role }: { stock: StockRow[]; role: Role }) {
   return (
     <Card title="สต็อกขวดคงเหลือ (stock_product)">
       <div className="mb-3">
-        <button
+        <Button tone="secondary"
           type="button"
           disabled={pending || !mayRepair}
           onClick={() =>
             run(() => recomputeStockAction(), "คำนวณสต็อกใหม่จาก log ทั้งหมดเรียบร้อย")
-          }
-          className="rounded-lg border border-line px-4 py-2 text-sm text-muted hover:bg-raised disabled:opacity-50"
-        >
+          }>
           {pending ? "กำลังคำนวณ…" : "คำนวณสต็อกใหม่ (recompute)"}
-        </button>
+        </Button>
         {!mayRepair && (
           <p className="mt-2 text-sm text-warn">
             คำนวณสต็อกใหม่ได้เฉพาะ {capHolderText("prod.write")} — บทบาทนี้ดูยอดได้อย่างเดียว

@@ -1324,9 +1324,9 @@ function Rates({ config }: { config: PayrollConfig }) {
           {editing ? "บันทึกการแก้ไข" : "เพิ่มชุดอัตรา"}
         </SaveButton>
         {editing && (
-          <button onClick={startNew} className="rounded-lg border border-line px-4 py-2 text-sm text-muted">
+          <Button tone="secondary" onClick={startNew}>
             เลิกแก้
-          </button>
+          </Button>
         )}
       </div>
     </SettingsCard>
