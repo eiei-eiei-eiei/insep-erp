@@ -468,6 +468,9 @@ function toFilingItem(r: any): FilingItem {
     // ★ อ่านจาก computed ที่แช่ไว้ · งวดเก่าไม่มี → undefined แล้วให้ taxBaseOf fallback
     taxableIncome: c.taxableIncome == null ? null : Number(c.taxableIncome),
     ssoWageBase: c.ssoWageBase == null ? null : Number(c.ssoWageBase),
+    ssoWage: c.ssoWage == null ? null : Number(c.ssoWage),
+    baseAmount: r.base_amount == null ? null : Number(r.base_amount),
+    ssoWageMax: r.rates_snapshot?.ssoWageMax == null ? null : Number(r.rates_snapshot.ssoWageMax),
     sso: Number(r.sso),
     ssoEmployer: Number(r.sso_employer),
     wht: Number(r.wht),
@@ -500,7 +503,7 @@ export async function getFilingPeriod(
       .maybeSingle(),
     supabase
       .from("payroll_items")
-      .select("period_id, emp_id, emp_name, computed, gross, sso, sso_employer, wht")
+      .select("period_id, emp_id, emp_name, computed, gross, sso, sso_employer, wht, base_amount, rates_snapshot")
       .eq("entity_id", entityId)
       .eq("period_id", periodId)
       .order("emp_id"),
@@ -533,7 +536,7 @@ export async function getFilingYear(
   const [it, em, ct, per] = await Promise.all([
     supabase
       .from("payroll_items")
-      .select("period_id, emp_id, emp_name, computed, gross, sso, sso_employer, wht")
+      .select("period_id, emp_id, emp_name, computed, gross, sso, sso_employer, wht, base_amount, rates_snapshot")
       .eq("entity_id", entityId)
       .like("period_id", `PR-${year}-%`)
       .order("emp_id"),

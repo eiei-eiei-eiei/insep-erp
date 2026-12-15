@@ -97,10 +97,43 @@ describe("สปส.1-10 — ตัดเฉพาะคนที่ไม่ใ
     expect(r.rows.find((x) => x.empId === "EMP-0002")!.sso).toBe(0);
   });
 
-  it("ค่าจ้างใช้ฐานที่บีบเพดานแล้ว ไม่ใช่เงินได้รวม", () => {
-    const r = sso110Rows(period("PR-2026-05"), EMPS);
-    // EMP-0001 เงินได้ 40,000 แต่ฐานที่คิดเงินสมทบตันที่ 15,000
-    expect(r.rows.find((x) => x.empId === "EMP-0001")!.wage).toBe(15000);
+  it("D220 — ค่าจ้างใช้ค่าจ้างจริงที่แช่ไว้ (ไม่บีบเพดาน) แต่เงินสมทบยังเป็นยอดที่แช่ไว้", () => {
+    const items = period("PR-2026-05").map((it) =>
+      it.empId === "EMP-0001" ? { ...it, ssoWage: 38000, baseAmount: 38000, ssoWageMax: 15000 } : it,
+    );
+    const r = sso110Rows(items, EMPS);
+    const a = r.rows.find((x) => x.empId === "EMP-0001")!;
+    // เงินได้ 40,000 (มีรายการที่ไม่เข้าฐาน ปกส. 2,000) · ค่าจ้างจริงที่เข้าเกณฑ์ 38,000 · ฐานคิดเงินสมทบตันที่ 15,000
+    expect(a.wage).toBe(38000);
+    expect(a.wageEstimated).toBe(false);
+    expect(a.sso).toBe(750);
+    expect(r.totalWage).toBe(38000 + 12000);
+    expect(r.usedWageEstimate).toBe(false);
+  });
+
+  it("🪤 งวดเก่า (ไม่มี ssoWage) ชนเพดาน → ใช้ค่าจ้างฐาน + ติดธงประมาณ · ไม่ชนเพดาน → ฐาน = ค่าจ้างจริง", () => {
+    const items = period("PR-2026-05").map((it) =>
+      it.empId === "EMP-0001"
+        ? { ...it, ssoWageBase: 17500, baseAmount: 51980, ssoWageMax: 17500 } // แบบคุณอำนวย (proof · aim)
+        : { ...it, baseAmount: it.ssoWageBase, ssoWageMax: 17500 },
+    );
+    const r = sso110Rows(items, EMPS);
+    const capped = r.rows.find((x) => x.empId === "EMP-0001")!;
+    expect(capped.wage).toBe(51980);
+    expect(capped.wageEstimated).toBe(true);
+    const normal = r.rows.find((x) => x.empId === "EMP-0002")!;
+    expect(normal.wage).toBe(12000);
+    expect(normal.wageEstimated).toBe(false);
+    expect(r.usedWageEstimate).toBe(true);
+  });
+
+  it("🪤 งวดเก่า: ค่าจ้างฐานต่ำกว่าเพดาน แต่รายการเพิ่มดันฐานชนเพดาน → ยังเป็นค่าประมาณ (ไม่โกหกว่าแม่น)", () => {
+    const items = period("PR-2026-05").map((it) =>
+      it.empId === "EMP-0001" ? { ...it, ssoWageBase: 17500, baseAmount: 17000, ssoWageMax: 17500 } : it,
+    );
+    const a = sso110Rows(items, EMPS).rows.find((x) => x.empId === "EMP-0001")!;
+    expect(a.wage).toBe(17500);
+    expect(a.wageEstimated).toBe(true);
   });
 
   it("ส่วนนายจ้างใช้ยอดจริง ไม่ใช่สมมติว่าเท่ากับลูกจ้าง", () => {

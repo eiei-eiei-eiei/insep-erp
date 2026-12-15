@@ -25,6 +25,12 @@ export type FilingItem = {
   taxableIncome?: number | null;
   /** ฐานค่าจ้างที่ใช้คิดเงินสมทบ (บีบเพดานแล้ว) — งวดเก่าอาจไม่มี */
   ssoWageBase?: number | null;
+  /** ค่าจ้างจริงที่เข้าเกณฑ์ ปกส. (ก่อนบีบเพดาน) — แช่ตั้งแต่ D220 · งวดก่อนหน้านั้นไม่มี (ดู ssoRealWageOf) */
+  ssoWage?: number | null;
+  /** ค่าจ้างฐานหลัง prorate (`payroll_items.base_amount`) — ใช้ประมาณค่าจ้างจริงของงวดเก่า */
+  baseAmount?: number | null;
+  /** เพดานค่าจ้าง ปกส. ที่แช่ไว้กับแถว (`rates_snapshot.ssoWageMax`) — บอกว่างวดเก่าชนเพดานไหม */
+  ssoWageMax?: number | null;
   sso: number;
   ssoEmployer: number;
   wht: number;
@@ -80,14 +86,20 @@ export type Sso110Row = {
   name: string;
   /** เลขประกันสังคม ถ้าไม่มีใช้เลขบัตรประชาชนแทน (แบบยอมรับทั้งสอง) */
   ssoRef: string;
+  /** D220 — ค่าจ้างจริงที่เข้าเกณฑ์ ปกส. (ไม่บีบเพดาน) · เงินสมทบยังคิดจากฐานที่บีบแล้ว */
   wage: number;
+  /** true = งวดเก่าที่ไม่ได้แช่ค่าจ้างจริง และค่าจ้างเกินเพดาน → ใช้ค่าจ้างฐานแทน (ดู ssoRealWageOf) */
+  wageEstimated: boolean;
   sso: number;
 };
 
 export type Sso110Result = {
   rows: Sso110Row[];
   count: number;
+  /** รวมค่าจ้างจริง (ไม่บีบเพดาน) */
   totalWage: number;
+  /** มีอย่างน้อย 1 แถวที่ค่าจ้างเป็นค่าประมาณ → หน้าจอต้องบอก */
+  usedWageEstimate: boolean;
   totalEmployee: number;
   totalEmployer: number;
   /** ยอดนำส่งทั้งสิ้น = ลูกจ้าง + นายจ้าง */
@@ -127,11 +139,31 @@ export function taxBaseOf(it: FilingItem): { value: number; fallback: boolean } 
   return { value: n(t), fallback: false };
 }
 
-/** ฐานค่าจ้างที่ใช้คิดเงินสมทบ — งวดเก่าที่ไม่มีค่านี้ใช้ gross แทน */
-function ssoWageOf(it: FilingItem): number {
-  const w = it.ssoWageBase;
-  if (w == null || !Number.isFinite(Number(w))) return n(it.gross);
-  return n(w);
+function has(v: unknown): boolean {
+  return v != null && Number.isFinite(Number(v));
+}
+
+/**
+ * D220 — ค่าจ้างจริงที่เข้าเกณฑ์ประกันสังคม (ไม่บีบเพดาน) สำหรับช่อง "ค่าจ้าง" ของ สปส.1-10
+ *
+ * ★ งวดที่บันทึกตั้งแต่ D220 แช่ `ssoWage` ไว้ → ใช้ตรง ๆ (แม่นยำ)
+ * 🪤 งวดก่อน D220 มีแค่ฐานที่บีบเพดานแล้ว (`ssoWageBase`) — ค่าจ้างจริงของคนที่**ชนเพดาน**หายไปแล้ว
+ *    · ไม่ชนเพดาน → ฐาน = ค่าจ้างจริงพอดี (แม่นยำ)
+ *    · ชนเพดาน → ใช้ค่าจ้างฐาน (`base_amount`) ถ้ามากกว่า = **ค่าประมาณ** (ขาดรายการเพิ่มที่เข้าฐาน ปกส.)
+ *      ต้องคืนธง `estimated` ให้หน้าจอบอกผู้ใช้ ห้ามเงียบ
+ *    ห้ามไปไล่อ่านธง ssoBase สดจาก config มาประกอบใหม่ (กติกาหัวไฟล์)
+ */
+export function ssoRealWageOf(it: FilingItem): { value: number; estimated: boolean } {
+  if (has(it.ssoWage)) return { value: n(it.ssoWage), estimated: false };
+  if (!has(it.ssoWageBase)) return { value: n(it.gross), estimated: true };
+  const capped = n(it.ssoWageBase);
+  const max = it.ssoWageMax;
+  const base = has(it.baseAmount) ? n(it.baseAmount) : 0;
+  // ไม่มีทั้งเพดานและค่าจ้างฐาน (ข้อมูลไม่ครบ) → บอกไม่ได้ว่าชนเพดานไหม: ใช้ฐาน แต่ถ้าเงินได้มากกว่าให้ติดธงประมาณ
+  if (!has(max) && !has(it.baseAmount)) return { value: capped, estimated: n(it.gross) > capped };
+  const hitCap = has(max) ? capped >= n(max) : base > capped;
+  if (!hitCap) return { value: capped, estimated: false };
+  return { value: Math.max(capped, base), estimated: true };
 }
 
 function empOf(emps: FilingEmployee[], empId: string): FilingEmployee | undefined {
@@ -199,12 +231,14 @@ export function sso110Rows(items: FilingItem[], emps: FilingEmployee[]): Sso110R
 
   const rows: Sso110Row[] = insured.map((it, i) => {
     const e = empOf(emps, it.empId);
+    const wage = ssoRealWageOf(it);
     return {
       seq: i + 1,
       empId: it.empId,
       name: empDisplayName(emps, it.empId, it.empName),
       ssoRef: e?.ssoNo || e?.nationalId || "",
-      wage: round2(ssoWageOf(it)),
+      wage: round2(wage.value),
+      wageEstimated: wage.estimated,
       sso: round2(n(it.sso)),
     };
   });
@@ -216,6 +250,7 @@ export function sso110Rows(items: FilingItem[], emps: FilingEmployee[]): Sso110R
     rows,
     count: rows.length,
     totalWage: round2(rows.reduce((s, r) => s + r.wage, 0)),
+    usedWageEstimate: rows.some((r) => r.wageEstimated),
     totalEmployee,
     totalEmployer,
     grandTotal: round2(totalEmployee + totalEmployer),

@@ -130,7 +130,7 @@ export function sso110Html(ent: FilingEntity, monthLabel: string, r: Sso110Resul
     <table class="mt8">
       <thead><tr>
         <th style="width:6%">ที่</th><th style="width:22%">เลข ปกส./เลขบัตร</th>
-        <th>ชื่อ-สกุล</th><th style="width:18%">ค่าจ้าง</th><th style="width:18%">เงินสมทบ</th>
+        <th>ชื่อ-สกุล</th><th style="width:18%">ค่าจ้างจริง</th><th style="width:18%">เงินสมทบ</th>
       </tr></thead>
       <tbody>${rows || emptyRow(5)}</tbody>
       <tfoot><tr>

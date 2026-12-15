@@ -298,6 +298,7 @@ export function calcPayrollLine(
     baseAmount,
     items: [...earnItems, ...dedItems],
     ssoWageBase: ssoWageBase(ssoWage, rates),
+    ssoWage: R(ssoWage),
     sso,
     wht,
     gross,

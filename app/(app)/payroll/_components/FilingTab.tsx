@@ -21,7 +21,7 @@ import { issueEmp50TawiAction, nextEmpWhtDocNoAction } from "../actions";
 import type { PeriodRow, EmpCertRow } from "../data";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { bangkokDateISO } from "@/lib/shared/datetime";
-import { SkeletonTable } from "@/lib/shared/page";
+import { SkeletonTable, Button } from "@/lib/shared/page";
 
 /**
  * แท็บ "เอกสารยื่น" — ภงด.1 · สปส.1-10 · ภงด.1ก · 50ทวิ
@@ -187,12 +187,21 @@ export function FilingTab({ periods, active }: { periods: PeriodRow[]; active: b
 
 // ── ชิ้นส่วนที่ใช้ร่วม ─────────────────────────────────────────────────────────
 
+/**
+ * D220 — ปุ่มคู่ "คัดลอกตาราง · เปิดเอกสาร" ใช้ `Button` 3 ระดับ (เดิม RowBtn tone brand → ขาวจาง ไม่ตามธีม)
+ * คัดลอก = primary (ของหลักของแท็บ — ผู้ใช้กรอกเว็บราชการเอง) · เปิดเอกสาร = secondary
+ * ★ จอแคบสูง 44px เท่าปุ่มแถวตารางเดิม
+ */
+const DOC_BTN_CLS = "min-h-[44px] sm:min-h-0";
+
 /** ปุ่มคัดลอกตาราง — ตัวช่วยหลักของแท็บนี้ (ผู้ใช้กรอกเว็บราชการเอง) */
 function CopyBtn({ headers, rows }: { headers: string[]; rows: (string | number)[][] }) {
   const [done, setDone] = useState(false);
   return (
-    <RowBtn
-      tone="brand"
+    <Button
+      tone="primary"
+      size="sm"
+      className={DOC_BTN_CLS}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(toTsv(headers, rows));
@@ -204,7 +213,7 @@ function CopyBtn({ headers, rows }: { headers: string[]; rows: (string | number)
       }}
     >
       {done ? "คัดลอกแล้ว ✓" : "คัดลอกตาราง"}
-    </RowBtn>
+    </Button>
   );
 }
 
@@ -272,9 +281,9 @@ function Pnd1View({
         <FallbackNote show={r.usedGrossFallback} />
         <DocActions>
           <CopyBtn headers={headers} rows={tsvRows} />
-          <RowBtn onClick={() => openFilingDoc(`ภงด1 ${monthLabel}`, pnd1Html(entity, monthLabel, r))}>
+          <Button size="sm" className={DOC_BTN_CLS} onClick={() => openFilingDoc(`ภงด1 ${monthLabel}`, pnd1Html(entity, monthLabel, r))}>
             เปิดเอกสาร (พิมพ์ · PDF · แชร์)
-          </RowBtn>
+          </Button>
         </DocActions>
         <div className="overflow-x-auto">
           <table className="tbl">
@@ -311,7 +320,7 @@ function Sso110View({
   entity, items, emps, monthLabel,
 }: { entity: FilingEntity; items: FilingItem[]; emps: FilingEmployee[]; monthLabel: string }) {
   const r = sso110Rows(items, emps);
-  const headers = ["ที่", "เลข ปกส./เลขบัตร", "ชื่อ-สกุล", "ค่าจ้าง", "เงินสมทบ"];
+  const headers = ["ที่", "เลข ปกส./เลขบัตร", "ชื่อ-สกุล", "ค่าจ้างจริง", "เงินสมทบ"];
   const tsvRows = r.rows.map((x) => [x.seq, x.ssoRef, x.name, x.wage, x.sso]);
   const excluded = items.length - r.count;
 
@@ -319,7 +328,7 @@ function Sso110View({
     <>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="ผู้ประกันตน" value={`${r.count} คน`} />
-        <Stat label="ค่าจ้างรวม" value={fmt(r.totalWage)} />
+        <Stat label="ค่าจ้างจริงรวม" value={fmt(r.totalWage)} />
         <Stat label="ส่วนลูกจ้าง" value={fmt(r.totalEmployee)} />
         <Stat label="รวมนำส่ง" value={fmt(r.grandTotal)} tone="green" />
       </div>
@@ -327,16 +336,16 @@ function Sso110View({
       <Card title={`สปส.1-10 — ${monthLabel}`}>
         <DocActions>
           <CopyBtn headers={headers} rows={tsvRows} />
-          <RowBtn onClick={() => openFilingDoc(`สปส1-10 ${monthLabel}`, sso110Html(entity, monthLabel, r))}>
+          <Button size="sm" className={DOC_BTN_CLS} onClick={() => openFilingDoc(`สปส1-10 ${monthLabel}`, sso110Html(entity, monthLabel, r))}>
             เปิดเอกสาร (พิมพ์ · PDF · แชร์)
-          </RowBtn>
+          </Button>
         </DocActions>
         <div className="overflow-x-auto">
           <table className="tbl">
             <thead>
               <tr className="text-left text-faint">
                 <th>ที่</th><th>เลข ปกส./เลขบัตร</th><th>ชื่อ-สกุล</th>
-                <th className="num">ค่าจ้าง</th><th className="num">เงินสมทบ</th>
+                <th className="num">ค่าจ้างจริง</th><th className="num">เงินสมทบ</th>
               </tr>
             </thead>
             <tbody>
@@ -345,18 +354,24 @@ function Sso110View({
                   <td>{x.seq}</td>
                   <td className="tnum">{x.ssoRef || "—"}</td>
                   <td>{x.name}</td>
-                  <td className="num">{fmt(x.wage)}</td>
+                  <td className="num">{x.wageEstimated ? "≈ " : ""}{fmt(x.wage)}</td>
                   <td className="num">{fmt(x.sso)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        {r.usedWageEstimate && (
+          <div className="mt-3 rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">
+            ≈ งวดนี้บันทึกก่อนระบบเก็บค่าจ้างจริงไว้ — คนที่ค่าจ้างเกินเพดานประกันสังคม
+            แสดงเป็น<b>ค่าจ้างฐาน</b> (ยังไม่รวมรายการเพิ่มที่เข้าฐานประกันสังคม ถ้ามี) · เงินสมทบไม่กระทบ
+          </div>
+        )}
         <div className="mt-3 rounded-lg bg-raised px-3 py-2 text-xs text-muted">
           เงินสมทบส่วนนายจ้าง <b>{fmt(r.totalEmployer)}</b> บาท ·
           รวมนำส่งทั้งสิ้น <b>{fmt(r.grandTotal)}</b> บาท
           <br />
-          ★ ค่าจ้างที่แสดง = <b>ฐานที่ใช้คิดเงินสมทบ</b> (บีบเพดานแล้ว) ไม่ใช่รวมเงินได้
+          ★ ค่าจ้างจริง = ค่าจ้างที่เข้าเกณฑ์ประกันสังคม <b>ไม่ตัดเพดาน</b> · เงินสมทบคิดจากค่าจ้างไม่เกินเพดานตามกฎหมาย
           {excluded > 0 && (
             <>
               <br />
@@ -393,9 +408,9 @@ function Pnd1kView({
         <FallbackNote show={r.usedGrossFallback} />
         <DocActions>
           <CopyBtn headers={headers} rows={tsvRows} />
-          <RowBtn onClick={() => openFilingDoc(`ภงด1ก ${yearBE}`, pnd1kHtml(entity, yearBE, r))}>
+          <Button size="sm" className={DOC_BTN_CLS} onClick={() => openFilingDoc(`ภงด1ก ${yearBE}`, pnd1kHtml(entity, yearBE, r))}>
             เปิดเอกสาร (พิมพ์ · PDF · แชร์)
-          </RowBtn>
+          </Button>
         </DocActions>
         <div className="overflow-x-auto">
           <table className="tbl">
