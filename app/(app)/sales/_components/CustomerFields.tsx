@@ -8,6 +8,8 @@ import { Modal, ModalCancel, TextArea } from "@/lib/shared/ui";
 import { saveCustomerAction } from "../actions";
 import { IconPlus } from "@/lib/shared/icons";
 import { validateNewCustomer, branchToSave, taxIdToSave, hidesBranch } from "@/lib/sales/customer";
+import { BranchRadios } from "@/lib/shared/branchRadios";
+import { branchModeOnTaxIdChange, type BranchMode } from "@/lib/shared/taxCustomer";
 import { Button } from "@/lib/shared/page";
 
 /**
@@ -21,7 +23,7 @@ export function AddCustomerModal({ onClose, onAdded, hasProduction }: { onClose:
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
   const [taxId, setTaxId] = useState("");
-  const [branchMode, setBranchMode] = useState<"hq" | "branch">("hq");
+  const [branchMode, setBranchMode] = useState<BranchMode>("hq");
   const [branchNumber, setBranchNumber] = useState("");
   const [phone, setPhone] = useState("");
   const [creditTerm, setCreditTerm] = useState(0);
@@ -79,17 +81,24 @@ export function AddCustomerModal({ onClose, onAdded, hasProduction }: { onClose:
           </label>
 
           {showTaxFields && (
-            <div className="grid grid-cols-2 gap-3">
-              <TextInput placeholder={`เลขผู้เสียภาษี 13 หลัก${isExport ? "" : " *"}`} maxLength={13} value={taxId} onChange={(e) => setTaxId(e.target.value.replace(/\D/g, ""))} />
-              <div className="text-sm">
-                <label className="mr-3">
-                  <input type="radio" checked={branchMode === "hq"} onChange={() => setBranchMode("hq")} /> สนญ.
-                </label>
-                <label>
-                  <input type="radio" checked={branchMode === "branch"} onChange={() => setBranchMode("branch")} /> สาขา
-                </label>
-                {branchMode === "branch" && <TextInput placeholder="00001" maxLength={5} value={branchNumber} onChange={(e) => setBranchNumber(e.target.value.replace(/\D/g, ""))} className="mt-1" />}
-              </div>
+            <div className="space-y-2">
+              <TextInput
+                placeholder={`เลขผู้เสียภาษี 13 หลัก${isExport ? "" : " *"}`}
+                maxLength={13}
+                value={taxId}
+                onChange={(e) => {
+                  const next = e.target.value.replace(/\D/g, "");
+                  setBranchMode(branchModeOnTaxIdChange(taxId, next, branchMode));
+                  setTaxId(next);
+                }}
+              />
+              <BranchRadios
+                mode={branchMode}
+                onMode={setBranchMode}
+                branchNumber={branchNumber}
+                onBranchNumber={setBranchNumber}
+                taxId={taxId}
+              />
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">

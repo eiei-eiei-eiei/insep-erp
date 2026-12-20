@@ -2,7 +2,7 @@
  * golden C7 — คู่ค้าใหม่จากบิล + งานรายแถว (D141 รอบ 3)
  */
 import { describe, it, expect } from "vitest";
-import { newContactRow, findExistingContact, CONTACT_TYPE_OF, nameKey, ilikeExact } from "./contact";
+import { newContactRow, findExistingContact, CONTACT_TYPE_OF, nameKey, ilikeExact, type ContactRow } from "./contact";
 import { rankJobs, similarJob, jobSummary, newNames, newNameText, trimList, LOOKUP_LIST_MAX, itemCategoryUsed } from "./jobs";
 import { readFileSync } from "node:fs";
 import { checkBill, type BillDraft, type BillContext } from "./bill";
@@ -16,6 +16,20 @@ describe("C7 — คู่ค้าใหม่", () => {
   it("สาขาเป็นตัวเลข → เติม 0 ครบ 5 หลัก · ไม่ส่งสาขา = สำนักงานใหญ่", () => {
     expect(newContactRow({ name: "ไทวัสดุ", tax_id: "0105555021215", branch: "152" }, "รายจ่าย")).toMatchObject({ branch: "00152" });
     expect(newContactRow({ name: "ไทวัสดุ", tax_id: "0105555021215" }, "รายจ่าย")).toMatchObject({ branch: "สำนักงานใหญ่" });
+  });
+
+  it("D223 เลขบุคคลธรรมดา + บิลไม่พิมพ์สาขา → ไม่ระบุสาขา (ไม่เติม สนญ. ให้) · พิมพ์ สนญ. มา = สนญ.", () => {
+    expect(newContactRow({ name: "วรรธนัย", tax_id: "1101900124901" }, "รายรับ")).toMatchObject({ tax_id: "1101900124901", branch: null });
+    expect(newContactRow({ name: "วรรธนัย", tax_id: "1101900124901", branch: "สำนักงานใหญ่" }, "รายรับ")).toMatchObject({ branch: "สำนักงานใหญ่" });
+  });
+
+  it("D223 ไม่ระบุสาขา = สนญ. ตอนหาคู่ค้าเดิม (กันเพิ่มซ้ำ ทั้งสองทาง)", () => {
+    const row = newContactRow({ name: "วรรธนัย", tax_id: "1101900124901" }, "รายรับ") as ContactRow;
+    expect(findExistingContact(row, [{ contact_id: "C-1", name: "วรรธนัย", tax_id: "1101900124901", branch: "สำนักงานใหญ่" }])?.contact_id).toBe("C-1");
+    const hqRow = newContactRow({ name: "x", tax_id: "1101900124901", branch: "สนญ." }, "รายรับ") as ContactRow;
+    expect(findExistingContact(hqRow, [{ contact_id: "C-2", name: "x", tax_id: "1101900124901", branch: null }])?.contact_id).toBe("C-2");
+    // คนละสาขาจริง ยังเป็นคนละคู่ค้า
+    expect(findExistingContact(hqRow, [{ contact_id: "C-3", name: "x", tax_id: "1101900124901", branch: "00002" }])).toBeNull();
   });
 
   it("🐛 รอบ 4: สาขาทุกรูปที่หมายถึงสำนักงานใหญ่ → 'สำนักงานใหญ่' (ไม่ใช่ 00000)", () => {

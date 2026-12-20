@@ -254,7 +254,7 @@ const itemSchema = z.object({
 const contactSchema = z.object({
   name: z.string().describe("Seller/customer name as printed"),
   tax_id: z.string().optional().describe("13-digit tax ID as printed"),
-  branch: z.string().optional().describe('"สำนักงานใหญ่" for head office, or the branch number as printed (e.g. 00152)'),
+  branch: z.string().optional().describe('"สำนักงานใหญ่" for head office, or the branch number as printed (e.g. 00152). Omit when the bill prints neither: a company tax ID (starts with 0) is then saved as head office, a personal ID (starts with 1-8) with no branch.'),
   address: z.string().optional().describe("Address as printed"),
 });
 

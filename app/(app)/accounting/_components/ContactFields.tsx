@@ -8,7 +8,8 @@
  * กติกาเลขภาษี/สาขา = lib/shared/taxCustomer (S13) ชุดเดียวกับฟอร์มลูกค้าฝั่งขาย
  */
 
-import { validateNewCustomer, branchToSave, taxIdToSave, hidesBranch, branchFormOf, type NewCustomerInput } from "@/lib/shared/taxCustomer";
+import { validateNewCustomer, branchToSave, taxIdToSave, hidesBranch, branchFormOf, branchModeOnTaxIdChange, type NewCustomerInput } from "@/lib/shared/taxCustomer";
+import { BranchRadios } from "@/lib/shared/branchRadios";
 import type { Contact } from "./types";
 import { Field, Select, TextInput } from "./ui";
 
@@ -56,14 +57,23 @@ export function ContactFields({ value: edit, onChange: setEdit, error }: {
         </label>
         {!hidesBranch(edit) && (
           <>
-            <Field label="เลขประจำตัวผู้เสียภาษี (13 หลัก)"><TextInput value={edit.taxId} inputMode="numeric" onChange={(e) => setEdit({ ...edit, taxId: e.target.value.replace(/\D/g, "").slice(0, 13) })} /></Field>
-            <div className="flex flex-wrap items-end gap-3 text-sm text-ink">
-              <label className="flex items-center gap-1.5"><input type="radio" checked={edit.branchMode === "hq"} onChange={() => setEdit({ ...edit, branchMode: "hq" })} /> สำนักงานใหญ่</label>
-              <label className="flex items-center gap-1.5"><input type="radio" checked={edit.branchMode === "branch"} onChange={() => setEdit({ ...edit, branchMode: "branch" })} /> สาขาที่</label>
-              {edit.branchMode === "branch" && (
-                <div className="w-28"><TextInput value={edit.branchNumber} inputMode="numeric" placeholder="เช่น 2" onChange={(e) => setEdit({ ...edit, branchNumber: e.target.value.replace(/\D/g, "").slice(0, 5) })} /></div>
-              )}
-            </div>
+            <Field label="เลขประจำตัวผู้เสียภาษี (13 หลัก)">
+              <TextInput
+                value={edit.taxId}
+                inputMode="numeric"
+                onChange={(e) => {
+                  const next = e.target.value.replace(/\D/g, "").slice(0, 13);
+                  setEdit({ ...edit, taxId: next, branchMode: branchModeOnTaxIdChange(edit.taxId, next, edit.branchMode) });
+                }}
+              />
+            </Field>
+            <BranchRadios
+              mode={edit.branchMode}
+              onMode={(m) => setEdit({ ...edit, branchMode: m })}
+              branchNumber={edit.branchNumber}
+              onBranchNumber={(v) => setEdit({ ...edit, branchNumber: v })}
+              taxId={edit.taxId}
+            />
           </>
         )}
         <Field label="ที่อยู่ (ใช้ในหนังสือรับรองหัก ณ ที่จ่าย)"><TextInput value={edit.address} onChange={(e) => setEdit({ ...edit, address: e.target.value })} /></Field>

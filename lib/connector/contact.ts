@@ -6,7 +6,7 @@
  * 🚨 กติกากรอกใช้ตัวเดียวกับฟอร์มคู่ค้าในแอป (`lib/shared/taxCustomer.ts` · D86/D125) — ไม่เขียนกฎชุดที่สอง
  * ★ ฟังก์ชันล้วน — การเพิ่มจริง (next_serial CONTACT + insert) อยู่ที่ tools.ts แบบเดียวกับ addContactAction
  */
-import { branchFormOf, branchToSave, taxIdToSave, validateNewCustomer } from "../shared/taxCustomer";
+import { branchFormOf, branchToSave, defaultBranchModeFor, taxIdToSave, validateNewCustomer } from "../shared/taxCustomer";
 import { normalizeTaxId, taxIdValid, type ConnectorType } from "./bill";
 
 /** คู่ค้าที่ Claude อ่านจากหัวบิล */
@@ -14,7 +14,7 @@ export type NewContactInput = {
   name: string;
   /** เลขผู้เสียภาษี 13 หลัก (ขีดได้) · ว่าง = ร้านเล็กที่ไม่มีเลข */
   tax_id?: string;
-  /** "สำนักงานใหญ่" หรือเลขสาขา · ว่าง = สำนักงานใหญ่ (เมื่อมีเลขภาษี) */
+  /** "สำนักงานใหญ่" หรือเลขสาขา · ว่าง = สำนักงานใหญ่ (เลขนิติบุคคล) / ไม่ระบุสาขา (เลขบุคคลธรรมดา · D223) */
   branch?: string;
   address?: string;
 };
@@ -53,7 +53,11 @@ const BRANCH_HELP = 'ใส่ "สำนักงานใหญ่" หรื�
 export function newContactRow(nc: NewContactInput, type: ConnectorType): ContactRow | string {
   const taxId = normalizeTaxId(nc.tax_id);
   const branch = normalizeBranch(nc.branch);
-  const form = branchFormOf(branch, taxId);
+  // D223 — บิลไม่พิมพ์สาขา: นิติบุคคล = สำนักงานใหญ่ (เหมือนเดิม) · บุคคลธรรมดา = ไม่ระบุ (ไม่พิมพ์ "(สำนักงานใหญ่)" ให้)
+  //   ฟอร์มในแอปถือว่า "ว่าง = ไม่ระบุ" เสมอ (branchFormOf) ⇒ ค่าตั้งต้นตามชนิดเลขต้องเติมที่นี่
+  const form = branch ? branchFormOf(branch, taxId)
+    : taxId ? { branchMode: defaultBranchModeFor(taxId), branchNumber: "", noTaxId: false }
+    : branchFormOf("", "");
   const input = { name: String(nc.name ?? ""), taxId, isExport: false, ...form };
   const err = validateNewCustomer(input);
   if (err) return /สาขา/.test(err) ? `คู่ค้าใหม่: สาขา "${branch}" อ่านไม่ออก — ${BRANCH_HELP}` : `คู่ค้าใหม่: ${err}`;
@@ -75,6 +79,9 @@ export function findExistingContact(row: ContactRow, all: ExistingContact[]): Ex
   const key = (taxId: string | null, branch: string | null) => {
     const t = normalizeTaxId(taxId);
     const f = branchFormOf(branch, t);
+    // D223 — "ไม่ระบุสาขา" (ว่าง) กับ สนญ. = ที่ทำการเดียวกันของเลขนี้ ⇒ เทียบเท่ากัน
+    //   (ลูกค้าบุคคลที่เคยบันทึกเป็น สนญ. ต้องยังเจอตัวเดิม ไม่งั้นเพิ่มคู่ค้าซ้ำ)
+    if (f.branchMode === "none") return `${t}|สำนักงานใหญ่`;
     return `${t}|${branchToSave({ noTaxId: f.noTaxId, branchMode: f.branchMode, branchNumber: f.branchNumber })}`;
   };
   if (row.tax_id) {

@@ -15,10 +15,16 @@
  *    เจตนาคือกัน "พนักงานเผลอสร้างคู่ค้า B2B โดยไม่ใส่เลขภาษี" ไม่ใช่กันคนตั้งใจเลี่ยง
  */
 
+export type BranchMode = "hq" | "branch" | "none";
+
 export type NewCustomerInput = {
   name: string;
   taxId: string;
-  branchMode: "hq" | "branch";
+  /**
+   * D223 — "none" = ไม่ระบุสาขา (บุคคลธรรมดาที่ไม่ได้จด VAT) ⇒ บันทึกสาขาว่าง ⇒ เอกสารไม่พิมพ์วงเล็บสาขา
+   * แต่ยังพิมพ์เลขผู้เสียภาษี (ต่างจาก `noTaxId` ที่ไม่มีเลขเลย)
+   */
+  branchMode: BranchMode;
   branchNumber: string;
   /** ลูกค้าทั่วไป/ขาจร — ไม่มีเลขประจำตัวผู้เสียภาษี (ผู้ใช้ติ๊กเอง) */
   noTaxId: boolean;
@@ -44,13 +50,50 @@ export function hidesBranch(input: Pick<NewCustomerInput, "noTaxId">): boolean {
 
 /** สาขาที่จะบันทึกจริง — ว่าง = ไม่พิมพ์วงเล็บสาขาบนเอกสาร (`branchLabel` คืน "") */
 export function branchToSave(input: Pick<NewCustomerInput, "noTaxId" | "branchMode" | "branchNumber">): string {
-  if (input.noTaxId) return "";
+  if (input.noTaxId || input.branchMode === "none") return "";
   return input.branchMode === "hq" ? "สำนักงานใหญ่" : input.branchNumber.padStart(5, "0");
+}
+
+/**
+ * D223 — เลขผู้เสียภาษีนี้เป็นของบุคคลธรรมดาไหม (เลขบัตรประชาชนขึ้นต้น 1-8 · นิติบุคคลขึ้นต้น 0)
+ * 🪤 ใช้แค่ "เดาค่าเริ่มต้น" ของช่องสาขา ห้ามใช้ตัดสิน — บุคคลธรรมดาที่จด VAT ก็มีสำนักงานใหญ่จริง
+ */
+export function isPersonalTaxId(taxId: string | null | undefined): boolean {
+  return /^[1-9]/.test(String(taxId ?? "").trim());
+}
+
+/** D223 — ช่องสาขาตั้งต้นตามเลขผู้เสียภาษี: บุคคลธรรมดา = ไม่ระบุ · นอกนั้น (รวมยังไม่กรอก) = สำนักงานใหญ่ */
+export function defaultBranchModeFor(taxId: string | null | undefined): Exclude<BranchMode, "branch"> {
+  return isPersonalTaxId(taxId) ? "none" : "hq";
+}
+
+/**
+ * D223 — พิมพ์/แก้เลขผู้เสียภาษีแล้ว ช่องสาขาควรเป็นอะไร
+ * · เลือก "สาขาที่" ไว้ = คงไว้ (ผู้ใช้ตั้งใจ)
+ * · ชนิดเลขเปลี่ยน (นิติบุคคล ↔ บุคคลธรรมดา) = ตั้งตามชนิดใหม่
+ * · ชนิดเดิม = คงที่ผู้ใช้เลือกไว้ (เลือก สนญ. ให้บุคคลที่จด VAT แล้วพิมพ์เลขต่อ ต้องไม่เด้งกลับเป็น "ไม่ระบุ")
+ */
+export function branchModeOnTaxIdChange(prevTaxId: string, nextTaxId: string, current: BranchMode): BranchMode {
+  if (current === "branch") return current;
+  const prev = defaultBranchModeFor(prevTaxId);
+  const next = defaultBranchModeFor(nextTaxId);
+  return prev === next ? current : next;
 }
 
 /** เลขภาษีที่จะบันทึกจริง — ติ๊กไม่มีเลขภาษีแล้วห้ามเก็บค่าที่เผลอพิมพ์ค้างไว้ */
 export function taxIdToSave(input: Pick<NewCustomerInput, "noTaxId" | "taxId">): string {
   return input.noTaxId ? "" : input.taxId.trim();
+}
+
+/**
+ * D223 — คำอธิบายใต้ตัวเลือก "ไม่ระบุ" (ประโยคมีเงื่อนไข ⇒ ตัดสินที่นี่ มีเทสคุม · กติกา D84/D91)
+ * เลขนิติบุคคลแต่เลือกไม่ระบุ = เตือน: ใบกำกับภาษีของผู้ซื้อที่จด VAT ต้องมีสำนักงานใหญ่/สาขา
+ */
+export function branchNoneHint(taxId: string | null | undefined): { tone: "info" | "warn"; text: string } {
+  if (String(taxId ?? "").trim() && !isPersonalTaxId(taxId)) {
+    return { tone: "warn", text: "เลขนี้เป็นของนิติบุคคล — ใบกำกับภาษีที่ออกให้ผู้ซื้อที่จด VAT ต้องระบุสำนักงานใหญ่หรือสาขา" };
+  }
+  return { tone: "info", text: "เอกสารจะพิมพ์เลขผู้เสียภาษีโดยไม่มี (สำนักงานใหญ่)/สาขา ต่อท้าย — ใช้กับบุคคลธรรมดาที่ไม่ได้จด VAT · ถ้าจด VAT ให้เลือกสำนักงานใหญ่" };
 }
 
 /** ข้อความบอกว่ากรอกไม่ผ่านตรงไหน · `null` = ผ่าน */
@@ -71,7 +114,10 @@ export function validateNewCustomer(input: NewCustomerInput): string | null {
 /**
  * D125 — แปลงคู่ค้าที่บันทึกไว้แล้ว กลับเป็นช่องของฟอร์ม (ฟอร์มแก้คู่ค้าในหน้าตั้งค่าบัญชี)
  * · ไม่มีเลขภาษี + ไม่มีสาขา = ลูกค้าทั่วไป (noTaxId)
- * · "สำนักงานใหญ่" / ว่าง / "00000" = สำนักงานใหญ่
+ * · "สำนักงานใหญ่" / "00000" = สำนักงานใหญ่
+ * · ว่าง (มีเลขภาษี) = ไม่ระบุสาขา (D223) — เอกสารพิมพ์ตามค่าที่เก็บ = ไม่มีวงเล็บสาขา
+ *   ⇒ ฟอร์มต้องโชว์ "ไม่ระบุ" ให้ตรงกับที่พิมพ์ (เดิมโชว์ สนญ. แล้วกดบันทึกเฉย ๆ ก็ได้ "(สำนักงานใหญ่)" งอกมา)
+ *   🪤 ของที่ "ว่าง = สนญ." จริง ๆ คือสาขาที่ Claude อ่านจากบิล — ตัดสินที่ `lib/connector/contact.ts` ไม่ใช่ที่นี่
  * · นอกนั้นดึงตัวเลขออกมาเป็นเลขสาขา (ข้อมูลเก่าอาจเขียน "สาขา 2" หรือ "00002")
  *   🪤 ไม่มีตัวเลขเลย (เช่น "สาขาบางนา") → คืน branchNumber ว่าง ⇒ validateNewCustomer ฟ้องให้กรอก
  *      ไม่เดาว่าเป็นสำนักงานใหญ่ (เดาผิด = ใบกำกับพิมพ์สาขาผิดเงียบ ๆ)
@@ -81,7 +127,8 @@ export function branchFormOf(branch: string | null | undefined, taxId: string | 
   const b = String(branch ?? "").trim();
   const t = String(taxId ?? "").trim();
   if (!t && !b) return { branchMode: "hq", branchNumber: "", noTaxId: true };
-  if (!b || b === "สำนักงานใหญ่" || /^0+$/.test(b)) return { branchMode: "hq", branchNumber: "", noTaxId: false };
+  if (!b) return { branchMode: "none", branchNumber: "", noTaxId: false };
+  if (b === "สำนักงานใหญ่" || /^0+$/.test(b)) return { branchMode: "hq", branchNumber: "", noTaxId: false };
   const digits = (b.match(/\d+/g) ?? []).join("");
   return { branchMode: "branch", branchNumber: digits ? String(Number(digits)) : "", noTaxId: false };
 }
