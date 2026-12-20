@@ -276,7 +276,7 @@
 - ยกเลิกบิลที่มี `idempotency_key` แล้ว**ต้องทำซ้ำได้** (ถอน → ลงใหม่) ต้องปล่อยคีย์เป็น `<คีย์>#void-<tx_id>` — `tx_idem` unique ต่อ tenant ไม่สนสถานะ (D195 · แบบ `fn_unpost_payroll`)
 - ราคา/หน่วยรวม VAT ของบรรทัด (`transaction_items.in_vat`) ตัดสินที่ `inVatForSave()` เท่านั้น — บิลไม่มี VAT = `ex_vat` ห้ามคูณ 1.07 · `buildItemInputs` ต้องส่ง `hasVat` เสมอ (D207)
 - ใบเช็คราคา = ประเภทหนึ่งของหน้าบันทึก (ไม่มีแท็บแยกแล้ว) · หัวบิลประกอบที่ `priceCheckHeader()` เท่านั้น (ยอด 0 ทุกช่อง — state ร่วมกับบิลจริง ห้ามให้ VAT/ส่วนลด/ตั้งค้างค้างติดไป · D218)
-- QR พร้อมเพย์: ตัวสร้าง payload มีที่เดียว `lib/shared/promptpay` (บาร์ re-export) · ยอด/เอกสารไหนมี QR ตัดสินที่ `lib/sales/docPromptPay` · พร้อมเพย์บาร์ (`bar_promptpay_*`) กับเอกสารขาย (`entities.promptpay_*`) **ไม่มี fallback ข้ามกัน** · ไม่ตั้ง = ไม่มี QR ห้ามค่าปริยาย · ใบที่พิมพ์ซ้ำตัดสิน QR จากสถานะเงิน**ตอนนี้** (`receivedOf` · `orderOutstanding`) ไม่ใช่ `deposit` อย่างเดียว — จ่ายเต็มไม่เขียน deposit (D96/D222)
+- QR พร้อมเพย์: ตัวสร้าง payload มีที่เดียว `lib/shared/promptpay` (บาร์ re-export) · ยอด/เอกสารไหนมี QR ตัดสินที่ `lib/sales/docPromptPay` · พร้อมเพย์บาร์ (`bar_promptpay_*`) กับเอกสารขาย (`entities.promptpay_*`) **ไม่มี fallback ข้ามกัน** · ไม่ตั้ง = ไม่มี QR ห้ามค่าปริยาย · QR อยู่ใต้ยอดรวม 20 มม. (`payQrRow` · ผู้ใช้เลือก ห้ามย้ายกลับเข้ากล่องเลขบัญชี) · ใบที่พิมพ์ซ้ำตัดสิน QR จากสถานะเงิน**ตอนนี้** (`receivedOf` · `orderOutstanding`) ไม่ใช่ `deposit` อย่างเดียว — จ่ายเต็มไม่เขียน deposit (D96/D222)
 - เลขเอกสาร: จัดรูปใน SQL ที่เดียว · ข้ามเลขที่ใช้แล้วเสมอ · เลขถัดไป = max(ตัวนับ, เลขมากสุด)+1 (D100)
 
 **หน้าจอ**

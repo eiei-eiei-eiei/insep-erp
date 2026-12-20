@@ -116,11 +116,25 @@ describe("บนกระดาษจริง (quotationHtml / salesDocsHtml)",
     expect(h).not.toContain("พร้อมเพย์");
     expect(h).not.toContain("gap:4mm");
   });
-  it("ใบเสนอราคา: มี QR + ยอด + เลขพร้อมเพย์", () => {
+  it("ใบเสนอราคา: QR 20 มม. ใต้ยอดรวม (ไม่อยู่ในกล่องเลขบัญชี) · ยอดเท่าบรรทัดล่างสุด = ไม่พิมพ์ยอดซ้ำ", () => {
     const h = quotationHtml(WITH, Q);
     expect(h).toContain("<svg");
-    expect(h).toContain("2,140.00 บาท");
+    expect(h).toContain("width:20mm");
     expect(h).toContain("พร้อมเพย์ 081-234-5678");
+    expect(h).not.toContain("2,140.00 บาท");
+    // แบบ ข. (ผู้ใช้เลือก 2026-12-20): QR อยู่หลังตารางยอดรวม ไม่อยู่ในกล่องเหลือง
+    expect(h.indexOf("<svg")).toBeGreaterThan(h.indexOf("ยอดรวมทั้งสิ้น"));
+    const box = h.slice(h.indexOf("background-color:#fffbeb"), h.indexOf("ยอดรวมทั้งสิ้น"));
+    expect(box).not.toContain("<svg");
+  });
+  it("ใบเสนอราคาแบ่งงวด / มีหัก ณ ที่จ่าย: ยอดใน QR ไม่เท่ายอดรวม → พิมพ์ยอดใต้ข้อความ", () => {
+    const plan = quotationHtml(WITH, { ...Q, firstInstallment: 1070 });
+    expect(plan).toContain("สแกนจ่ายงวดที่ 1");
+    expect(plan).toContain("1,070.00 บาท");
+    // หัก ณ ที่จ่าย: บรรทัดล่างสุด = ยอดชำระสุทธิ = ยอดใน QR → ไม่ซ้ำ
+    const wht = quotationHtml(WITH, { ...Q, whtPercent: 3, whtAmount: 60, netPayable: 2080 });
+    expect(wht).toContain("<svg");
+    expect(wht).not.toContain("2,080.00 บาท");
   });
   it("ใบเสนอราคาที่ยกเลิก / รับเงินแล้ว ไม่มี QR", () => {
     expect(quotationHtml(WITH, { ...Q, cancelled: true })).not.toContain("<svg");
@@ -138,10 +152,13 @@ describe("บนกระดาษจริง (quotationHtml / salesDocsHtml)",
     expect(paidLater).toContain("2,140.00");
     expect(paidLater).not.toContain("<svg");
   });
-  it("ไม่มีเลขบัญชีธนาคาร แต่ตั้งพร้อมเพย์ = กล่องขึ้นพร้อม QR (เดิมไม่มีกล่องเลย)", () => {
-    const h = salesDocsHtml({ ...WITH, bank: "" }, vatOrder(0, { deposit: 0, outstandingBalance: 2140 }), ITEMS, ["invoice-only"]);
-    expect(h).toContain("<svg");
-    expect(h).not.toContain("ช่องทางการโอนเงิน");
+  it("ใบแจ้งหนี้: QR อยู่ใต้ยอด ไม่อยู่ในกล่องเลขบัญชี · ไม่มีเลขบัญชี = กล่องเดิม + QR ใต้ยอด", () => {
+    const h = salesDocsHtml(WITH, vatOrder(0, { deposit: 0, outstandingBalance: 2140 }), ITEMS, ["invoice-only"]);
+    const page = h.slice(0, h.indexOf("</svg>") + 6);
+    expect(page.lastIndexOf("ช่องทางการโอนเงิน")).toBeLessThan(page.indexOf("<svg"));
+    const noBank = salesDocsHtml({ ...WITH, bank: "" }, vatOrder(0, { deposit: 0, outstandingBalance: 2140 }), ITEMS, ["invoice-only"]);
+    expect(noBank).toContain("<svg");
+    expect(noBank).not.toContain("ช่องทางการโอนเงิน");
   });
   it("ใบแจ้งหนี้งวดที่ 2 ฝังยอดงวด 2 (หลังงวด 1 รับแล้ว)", () => {
     const o = planned(vatOrder(0, { outstandingBalance: 1140 }), true);
