@@ -13,6 +13,7 @@ import { DATE_FORMATS, DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND } from "@/lib/shar
 import { logoUrlError } from "@/lib/shared/logo";
 import { toDocLogoPosition, toDocLogoSize } from "@/lib/sales/docLogo";
 import { cleanupLogoFiles } from "@/lib/shared/logoStorage";
+import { promptPayError, toPromptPayType } from "@/lib/shared/promptpay";
 
 /**
  * server action ของหน้าตั้งค่ากลาง — ย้ายมาจาก accounting/actions.ts (D63)
@@ -104,6 +105,40 @@ export async function saveEntityLogoAction(input: {
   if (error) return fail(mapDbError(error));
   await cleanupLogoFiles(supabase, { entityId: input.entityId, purpose: "entity", keepUrl: url || null });
   revalidatePath("/", "layout"); // แถบเมนูอยู่ใน layout — ต้อง revalidate ทั้ง layout
+  return { ok: true };
+}
+
+/**
+ * พร้อมเพย์ของกิจการ — QR สแกนจ่ายบนใบเสนอราคา/ใบแจ้งหนี้ (D222 · 0130)
+ * ★ กิจการบนแถบบนเท่านั้น (ด่านเดียวกับ saveEntityInfoAction · D204)
+ * 🚨 เลขว่าง = เอา QR ออก (เขียน null ทั้งคู่) · เลขใช้ไม่ได้ = **ไม่บันทึก** (ตัวตรวจตัวเดียวกับบาร์/ตัวสร้าง QR)
+ *    ชนิดนอกชุดปิด = ไม่บันทึก (ห้ามเดาเป็นเบอร์มือถือ — ชนิดผิด = แปลงเลขผิดรูป = เงินเข้าผิดคน)
+ * ★ บันทึกแยกจากฟอร์มข้อมูลกิจการ — มีขั้นสแกนยืนยันชื่อบัญชีของตัวเอง
+ */
+export async function saveEntityPromptPayAction(input: {
+  entityId: string;
+  type: string;
+  id: string;
+}): Promise<SaveResult> {
+  const entityId = input.entityId.trim();
+  if (!entityId) return fail("ไม่รู้ว่าหน้านี้เป็นของกิจการไหน — รีเฟรชหน้านี้ก่อนบันทึก");
+  const id = input.id.trim();
+  const type = toPromptPayType(input.type);
+  if (id) {
+    if (!type) return fail("เลือกชนิดปลายทางพร้อมเพย์ก่อน");
+    const bad = promptPayError({ type, id });
+    if (bad) return fail(bad);
+  }
+  const supabase = await createClient();
+  const g = await guardScreenEntity(supabase, entityId, "admin");
+  if (g) return fail(g);
+  const { error } = await supabase
+    .from("entities")
+    .update(id ? { promptpay_type: type, promptpay_id: id } : { promptpay_type: null, promptpay_id: null })
+    .eq("entity_id", entityId);
+  if (error) return fail(mapDbError(error));
+  revalidatePath("/settings/company");
+  revalidatePath("/sales");
   return { ok: true };
 }
 

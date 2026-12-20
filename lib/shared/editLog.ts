@@ -81,6 +81,8 @@ export const COLUMN_LABEL_TH: Record<string, string> = {
   address: "ที่อยู่",
   phone: "เบอร์โทร",
   bank_line: "ช่องทางการโอนเงิน",
+  promptpay_type: "ชนิดพร้อมเพย์",
+  promptpay_id: "เลขพร้อมเพย์",
   name_eng: "ชื่อ (อังกฤษ)",
   is_vat: "จดทะเบียน VAT",
   // สินค้า / วัตถุดิบ

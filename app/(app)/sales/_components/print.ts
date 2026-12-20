@@ -27,6 +27,8 @@ import { BALANCE_TAG, installmentTag, planDocRows, type PlanDocRow } from "@/lib
 import type { OrderItem } from "./types";
 import { mountDocViewer, viewerHead } from "@/lib/shared/docViewer";
 import { DEFAULT_DOC_LOGO_POSITION, DEFAULT_DOC_LOGO_SIZE, docLogoImg } from "@/lib/sales/docLogo";
+import { invoiceQr, promptPayIdLabel, quotationQr, type DocQr } from "@/lib/sales/docPromptPay";
+import { qrSvgSync } from "@/lib/shared/qrSvg";
 
 export type { CompanyInfo };
 
@@ -120,6 +122,29 @@ function bankLines(c: CompanyInfo): string {
   if (!c.bank) return "";
   return `<div style="font-weight:600;margin-bottom:4px;color:#0f172a;font-size:13px;">ช่องทางการโอนเงิน / Bank Transfer:</div>
             <div style="color:#0f172a;line-height:1.4;margin-bottom:10px;font-size:14px;font-weight:500;">${escMultiline(c.bank)}</div>`;
+}
+
+/**
+ * D222 — QR พร้อมเพย์ในกล่องช่องทางชำระ (ยอด/ประโยคตัดสินที่ lib/sales/docPromptPay ที่เดียว)
+ * ★ ไม่มี QR = คืน "" ⇒ กล่องเหมือนเดิมทุกตัวอักษร (เทสล็อก)
+ * 🪤 SVG แบบ scalable ไม่มี width/height ⇒ กำหนดขนาดเองที่แท็ก svg (ไม่งั้นเบราว์เซอร์วาด 300×150)
+ * ขนาด 30 มม. + ขอบขาว 4 โมดูลในตัว — พิมพ์ A4 แล้วมือถือสแกนจากระยะปกติได้
+ */
+function payQrBlock(c: CompanyInfo, qr: DocQr | null): string {
+  if (!qr || !c.promptPay) return "";
+  const svg = qrSvgSync(qr.payload).replace("<svg", '<svg style="display:block;width:30mm;height:30mm;margin:0 auto;"');
+  return `<div style="flex:none;width:32mm;text-align:center;">
+      ${svg}
+      <div style="font-size:11px;font-weight:600;color:#0f172a;line-height:1.3;">${esc(qr.caption)}</div>
+      <div style="font-size:13px;font-weight:600;color:#0f172a;line-height:1.3;">${nf(qr.amount)} บาท</div>
+      <div style="font-size:10px;color:#475569;line-height:1.3;">${esc(promptPayIdLabel(c.promptPay))}</div>
+    </div>`;
+}
+
+/** ห่อเนื้อในกล่องให้ QR อยู่ขวา · ไม่มี QR = เนื้อเดิมไม่แตะ */
+function withPayQr(inner: string, qrHtml: string): string {
+  if (!qrHtml) return inner;
+  return `<div style="display:flex;gap:4mm;align-items:flex-start;"><div style="flex:1;min-width:0;">${inner}</div>${qrHtml}</div>`;
 }
 
 function customerBox(name: string, address: string, taxId: string, branch: string): string {
@@ -246,6 +271,13 @@ export type QuotationDoc = {
    */
   revision?: number;
   originalDateISO?: string;
+  /**
+   * D222 — ยอดงวดที่ 1 ของแผนแบ่งงวด (ยอดโอนจริงหลังหัก ณ ที่จ่าย) · ไม่มีแผน = ไม่ส่ง
+   * ★ มี = QR พร้อมเพย์ฝังยอดงวดที่ 1 · ไม่มี = ฝังยอดชำระสุทธิ (lib/sales/docPromptPay)
+   */
+  firstInstallment?: number | null;
+  /** D222 — ยอดที่ออเดอร์รับเงินไปแล้ว (พิมพ์ซ้ำ) · > 0 = ไม่มี QR (กันลูกค้าโอนซ้ำจากใบเสนอราคาเก่า) */
+  received?: number;
 };
 
 export function quotationHtml(c: CompanyInfo, d: QuotationDoc): string {
@@ -294,13 +326,13 @@ export function quotationHtml(c: CompanyInfo, d: QuotationDoc): string {
       <table style="width:100%;font-size:14px;"><tr>
         <td style="width:55%;vertical-align:bottom;padding-right:20px;">
           <div style="border:2px solid #cbd5e1;padding:12px 15px;border-radius:8px;min-height:120px;background-color:#fffbeb;box-sizing:border-box;">
-            ${bankLines(c)}
+            ${withPayQr(`${bankLines(c)}
             <div style="font-weight:600;margin-bottom:4px;color:#b45309;font-size:13px;">หมายเหตุ / Remarks:</div>
             <div style="color:#475569;line-height:1.4;font-size:13px;white-space:pre-wrap;">${esc(d.remarks || "-")}</div>
             ${d.planTerms?.length
               ? `<div style="font-weight:600;margin:8px 0 4px;color:#b45309;font-size:13px;">เงื่อนไขการชำระเงิน / Payment Terms:</div>
                  <div style="color:#475569;line-height:1.5;font-size:13px;">${d.planTerms.map((l) => `<div>${esc(l)}</div>`).join("")}</div>`
-              : ""}
+              : ""}`, payQrBlock(c, quotationQr(c.promptPay, { netPayable: d.netPayable, grandTotal: d.grandTotal, firstInstallment: d.firstInstallment, cancelled: d.cancelled, received: d.received })))}
           </div>
         </td>
         <td style="width:45%;vertical-align:top;">
@@ -522,6 +554,10 @@ function setupDoc(order: OrderLike, items: OrderItem[], docType: string, copyTyp
 
   // ★ D147 — ออเดอร์แบ่งงวด: ใบแจ้งหนี้/ใบส่งสินค้าหักด้วย "รับชำระแล้ว" (ไม่ใช่ "มัดจำรับแล้ว")
   doc.planOrder = !!order.installments?.length;
+  // D222 — สถานะเงิน "ตอนนี้" ของออเดอร์ ให้ QR บนใบแจ้งหนี้ที่พิมพ์ซ้ำไม่ชวนโอนซ้ำ (lib/sales/docPromptPay invoiceQr)
+  //   ★ ใช้กับ QR เท่านั้น — ตัวเลขบนใบยังเป็นยอดวันที่ออก (D156)
+  doc.orderOutstanding = Number(order.outstandingBalance) || 0;
+  doc.qrSettled = docType === "invoice-deposit" ? (order.deposit || 0) > 0 : false;
 
   // ── D147 — เอกสารรายงวด "invoice-installment:k" / "tax-invoice-installment:k" ─────────
   //   ตัวเลขทั้งหมดจาก installmentDocFigures() — ยอดตามสัญญา · รับก่อนหน้า · งวดนี้ · คงเหลือ
@@ -538,6 +574,7 @@ function setupDoc(order: OrderLike, items: OrderItem[], docType: string, copyTyp
       planDocRows({ quNo: order.quNo, tag: installmentTag(f.k, f.n, f.label, inst?.percent ?? null), value, items });
     doc.docType = base; // ลายเซ็น/กล่องชำระเงินตัดสินจากชนิดหลัก
     doc.instTag = `${tag}${f.label ? ` (${f.label})` : ""}`;
+    doc.qrSettled = !!inst?.paid; // D222 — งวดที่รับแล้ว ไม่มี QR
     doc.instContract = f.contract;
     doc.instPaidBefore = f.paidBefore;
     doc.instRemaining = f.remaining;
@@ -809,11 +846,20 @@ function docSignatures(dt: string): string {
   return `<table style="width:100%;margin-top:40px;text-align:center;font-size:13px;"><tr>${cells}</tr></table>`;
 }
 
-function bankOrPaymentBox(c: CompanyInfo, doc: PreparedDoc): string {
+function bankOrPaymentBox(c: CompanyInfo, doc: PreparedDoc, cancelled = false): string {
   const dt = doc.docType as string;
-  if (dt.includes("invoice") && !dt.includes("tax-") && Number(doc.outstandingBalance) > 0 && c.bank) {
+  // D222 — QR พร้อมเพย์ของใบแจ้งหนี้ที่ยังค้าง (ยอด = ยอดค้างของใบนี้) · ใบที่ยกเลิกไม่มี QR
+  const qr = payQrBlock(c, invoiceQr(c.promptPay, {
+    docType: dt,
+    outstandingBalance: Number(doc.outstandingBalance),
+    cancelled,
+    instTag: (doc.instTag as string | undefined) || undefined,
+    orderOutstanding: Number(doc.orderOutstanding) || 0,
+    settled: !!doc.qrSettled,
+  }));
+  if (dt.includes("invoice") && !dt.includes("tax-") && Number(doc.outstandingBalance) > 0 && (c.bank || qr)) {
     return `<div style="border:2px solid #cbd5e1;padding:12px 15px;border-radius:8px;background-color:#fffbeb;box-sizing:border-box;">
-      ${bankLines(c)}</div>`;
+      ${withPayQr(bankLines(c), qr)}</div>`;
   }
   const cq =
     doc.paymentMethod === "เช็ค" && doc.chequeDetails
@@ -856,7 +902,7 @@ function b2bDocHtml(c: CompanyInfo, doc: PreparedDoc, idx: number, cancelled = f
     ${doc.planTable ? planItemsTable(doc.planTable as PlanDocRow[], doc.isVat !== false) : itemsTable(doc.items as OrderItem[], false, doc.isVat !== false)}
     <div style="page-break-inside:avoid;break-inside:avoid;">
       <table style="width:100%;font-size:14px;"><tr>
-        <td style="width:55%;vertical-align:bottom;padding-right:20px;">${bankOrPaymentBox(c, doc)}</td>
+        <td style="width:55%;vertical-align:bottom;padding-right:20px;">${bankOrPaymentBox(c, doc, cancelled)}</td>
         <td style="width:45%;vertical-align:top;"><table style="width:100%;border-collapse:collapse;">${docSummaryRows(doc)}</table></td>
       </tr></table>
       ${docSignatures(doc.docType)}

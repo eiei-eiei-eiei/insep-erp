@@ -193,6 +193,8 @@ export function QuotationTab({
           remarks,
           saleName,
           planTerms,
+          // D222 — QR พร้อมเพย์: แบ่งงวด = ยอดงวดที่ 1 (ตัวเดียวกับบรรทัดเงื่อนไขงวด) · ไม่แบ่ง = ยอดชำระสุทธิ
+          firstInstallment: plan.length ? amts[0] : null,
         }, w);
         reset();
       });

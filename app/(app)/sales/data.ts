@@ -43,8 +43,8 @@ export type CustomerRow = {
   isExport: boolean;
 };
 
-// D208 — + โลโก้และตำแหน่ง/ขนาดบนหัวเอกสาร (0128)
-const ENTITY_DOC_COLS = "entity_id, name, name_eng, tax_id, branch, address, phone, bank_line, is_vat, logo_url, doc_logo_position, doc_logo_size";
+// D208 — + โลโก้และตำแหน่ง/ขนาดบนหัวเอกสาร (0128) · D222 — + พร้อมเพย์ (QR บนใบเสนอราคา/ใบแจ้งหนี้ · 0130)
+const ENTITY_DOC_COLS = "entity_id, name, name_eng, tax_id, branch, address, phone, bank_line, is_vat, logo_url, doc_logo_position, doc_logo_size, promptpay_type, promptpay_id";
 
 /**
  * ข้อมูลตั้งต้นหน้าขาย: role + ลูกค้า (contacts) + เมนู (+ live stock) + หัวเอกสาร

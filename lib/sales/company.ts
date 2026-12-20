@@ -11,6 +11,8 @@
 
 import type { DateFormat } from "../shared/dateFormat";
 import { toDocLogoPosition, toDocLogoSize, type DocLogoPosition, type DocLogoSize } from "./docLogo";
+import { promptPayFromEntity } from "./docPromptPay";
+import type { PromptPayTarget } from "../shared/promptpay";
 
 /** แถวจาก `entities` (ชื่อคอลัมน์ตาม DB เพื่อไม่ต้อง map ไป-กลับให้พลาด) */
 export type EntityDocRow = {
@@ -28,6 +30,9 @@ export type EntityDocRow = {
   logo_url?: string | null;
   doc_logo_position?: string | null;
   doc_logo_size?: string | null;
+  /** D222 — พร้อมเพย์ของกิจการ (QR บนใบเสนอราคา/ใบแจ้งหนี้) · 0130 */
+  promptpay_type?: string | null;
+  promptpay_id?: string | null;
 };
 
 /** ข้อความพร้อมวางบนเอกสาร (ยัง escape HTML ไม่ได้ — ฝั่ง print เป็นคน escape) */
@@ -59,6 +64,11 @@ export type CompanyInfo = {
   logoUrl?: string;
   logoPosition?: DocLogoPosition;
   logoSize?: DocLogoSize;
+  /**
+   * D222 — ปลายทางพร้อมเพย์ของกิจการ (มีเฉพาะเมื่อตั้งครบ · ไม่มี key = เอกสารเหมือนเดิมทุกตัวอักษร)
+   * 🚨 ไม่มี fallback ไปพร้อมเพย์ของบาร์/กิจการอื่น — ไม่ตั้ง = ไม่มี QR
+   */
+  promptPay?: PromptPayTarget;
 };
 
 export const EMPTY_COMPANY: CompanyInfo = { name: "", nameEng: "", address: "", taxLine: "", bank: "", isVat: true };
@@ -93,6 +103,8 @@ export function companyFromEntity(e: EntityDocRow | null | undefined): CompanyIn
     ...(t(e.logo_url)
       ? { logoUrl: t(e.logo_url), logoPosition: toDocLogoPosition(e.doc_logo_position), logoSize: toDocLogoSize(e.doc_logo_size) }
       : {}),
+    // D222 — ใส่ key เฉพาะเมื่อตั้งครบ (เหตุผลเดียวกับโลโก้)
+    ...((pp) => (pp ? { promptPay: pp } : {}))(promptPayFromEntity(e)),
   };
 }
 

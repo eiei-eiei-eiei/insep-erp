@@ -16,6 +16,7 @@ import {
   type DocLogoSize,
 } from "@/lib/sales/docLogo";
 import { LogoPreviews } from "./LogoPreviews";
+import { PromptPayCard } from "./PromptPayCard";
 import type { ScreenEntity } from "@/lib/shared/screenEntity";
 import { ScreenEntityBadge } from "@/lib/shared/screenEntityContext";
 import type { SettingsEntity } from "../settings-data";
@@ -320,6 +321,20 @@ export function CompanyCard({
           )}
         </div>
       </SettingsCard>
+
+      {/*
+        D222 — พร้อมเพย์ของกิจการ (QR บนใบเสนอราคา/ใบแจ้งหนี้) · ต่อกิจการ · บันทึกแยก (มีขั้นสแกนยืนยันชื่อบัญชี)
+        key ตามกิจการ+ค่าที่บันทึก ⇒ สลับกิจการ/บันทึกแล้วฟอร์มเริ่มใหม่จากค่าใน DB
+      */}
+      {sections.salesDocs && (
+        <PromptPayCard
+          key={`${entityId}|${ent?.promptpay_type ?? ""}|${ent?.promptpay_id ?? ""}`}
+          entityId={entityId}
+          title={multiEntity ? `พร้อมเพย์บนใบเสนอราคา / ใบแจ้งหนี้ — ${current.entityId}` : "พร้อมเพย์บนใบเสนอราคา / ใบแจ้งหนี้"}
+          savedType={ent?.promptpay_type ?? null}
+          savedId={ent?.promptpay_id ?? null}
+        />
+      )}
 
       {/*
         🚨 การ์ดนี้คือสิ่งที่ทำให้ "ปิดการขายใบแรก" เป็นไปได้ (D80)

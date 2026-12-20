@@ -10,6 +10,7 @@ import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { getOrdersAction, getOrderItemsAction, getOrderPaymentsAction, getOrderPlanAction, processOrderActionAction, voidDepositInvoiceAction, getCreditNotesAction, getCreditNoteNosAction } from "../actions";
 import { planTermsLines } from "@/lib/sales/installments";
+import { receivedOf } from "@/lib/sales/docPromptPay";
 import { type OrderAction, type ActionPayload } from "@/lib/sales/orders";
 import { printSalesDocs, printQuotation, printCreditNote, openPrintWindow, type OrderLike } from "./print";
 import { roundTo2 } from "@/lib/sales/calc";
@@ -190,6 +191,9 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
       // D146 — เงื่อนไขงวดตามแผนปัจจุบัน (ยอดงวดที่รับแล้วเป็นยอดที่รับจริง)
       // D169 — จด VAT ไหมตัดสินจากยอดของใบนี้ (D154) · หัก ณ ที่จ่ายตามออเดอร์ = ตัวเดียวกับใบกำกับรายงวด
       planTerms: planTermsLines(plan, { isVat: o.vatAmount > 0, whtPct: o.whtPercent }),
+      // D222 — QR พร้อมเพย์: แบ่งงวด = ยอดงวดที่ 1 · รับเงินไปแล้ว = ไม่มี QR (กันโอนซ้ำจากใบเก่า)
+      firstInstallment: plan.length ? [...plan].sort((a, b) => a.seq - b.seq)[0].amount : null,
+      received: receivedOf(o),
       cancelled,
       orderNo: o.orderNo,
     }, w);
