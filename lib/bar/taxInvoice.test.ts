@@ -169,11 +169,11 @@ describe("B31 — Q6 ข้อความอ้างอิงบนกระ�
     expect(replacesAbbrText("  ")).toBeNull();
   });
   it("ออกแทนใบเต็มรูปที่ยกเลิก", () => {
-    expect(replacesFullText("BT-261220-001")).toBe("ออกแทนใบกำกับภาษีเต็มรูปเลขที่ BT-261220-001 (ยกเลิก)");
+    expect(replacesFullText("BT261220-001")).toBe("ออกแทนใบกำกับภาษีเต็มรูปเลขที่ BT261220-001 (ยกเลิก)");
     expect(replacesFullText(undefined)).toBeNull();
   });
   it("ตราบนใบอย่างย่อที่พิมพ์ซ้ำ", () => {
-    expect(replacedStampText("BT-261220-002")).toBe("ถูกแทนด้วยใบกำกับภาษีเต็มรูปเลขที่ BT-261220-002");
+    expect(replacedStampText("BT261220-002")).toBe("ถูกแทนด้วยใบกำกับภาษีเต็มรูปเลขที่ BT261220-002");
     expect(replacedStampText("")).toBeNull();
   });
 });
