@@ -20,6 +20,7 @@ import {
 } from "@/lib/bar/stockBatch";
 import type { BarGarnish, BarMenu, BarRecipeLine, CartLine, HouseSlot, SaleWindow } from "@/lib/bar/types";
 import { recipeRpcLines } from "@/lib/bar/recipe";
+import { buyerError, buyerFromForm, buyerMissingText, type TaxBuyerForm } from "@/lib/bar/taxInvoice";
 import type { SlotDraft } from "@/lib/bar/houseSlot";
 import { garnishPayload, type GarnishDraft } from "@/lib/bar/quickPick";
 import type { ReceiveRecord } from "@/lib/bar/receiveHistory";
@@ -842,7 +843,7 @@ export async function searchSalesAction(entityId: string, input: {
       return { data: data ?? [], error: error ? { message: mapDbError(error) } : null };
     }, limit);
 
-    if (!filtered.length) return okOf({ sales: [], lines: [], postedDates, total });
+    if (!filtered.length) return okOf({ sales: [], lines: [], postedDates, total, taxInvoices: [] });
 
     // 🐛 D201 — รายการของหลายร้อยบิลเกิน 1,000 แถวได้ ⇒ อ่านแบบแบ่งหน้า · ★ D202 ส่ง sale_no ทีละ 150 (URL ไม่ยาวเกิน)
     const nos = filtered.map((r) => r.sale_no as string);
@@ -863,10 +864,94 @@ export async function searchSalesAction(entityId: string, input: {
         }, { label: "รายการในบิล" })),
       );
     }
-    return okOf({ sales: filtered, lines, postedDates, total });
+    // D224 — ใบกำกับภาษีเต็มรูปของบิลที่แสดง (ทั้งปกติและยกเลิก — ใบที่ยกเลิกพิมพ์ซ้ำได้ พร้อมตรา)
+    const taxInvoices: Record<string, unknown>[] = [];
+    for (let i = 0; i < nos.length; i += 150) {
+      const chunk = nos.slice(i, i + 150);
+      taxInvoices.push(
+        ...(await fetchAllRows<Record<string, unknown>>(async (from, to) => {
+          const { data, error } = await supabase
+            .from("bar_tax_invoice")
+            .select(TAX_INVOICE_COLS)
+            .eq("entity_id", entity)
+            .in("sale_no", chunk)
+            .order("id", { ascending: true })
+            .range(from, to);
+          return { data: data ?? [], error: error ? { message: mapDbError(error) } : null };
+        }, { label: "ใบกำกับภาษีเต็มรูป" })),
+      );
+    }
+    return okOf({ sales: filtered, lines, postedDates, total, taxInvoices });
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "โหลดบิลไม่สำเร็จ" };
   }
+}
+
+/** D224 — คอลัมน์ของใบที่ใบพิมพ์ใช้ (`taxInvoiceFromRow`) */
+const TAX_INVOICE_COLS =
+  "tax_no, sale_no, issue_date, status, buyer_name, buyer_address, buyer_tax_id, buyer_branch, gross, base, vat, abbr_no, replaces_no, void_reason, issued_at, voided_at";
+
+/**
+ * D224 Q3 — งวด ภพ.30 ที่ยื่นแล้ว (ยังไม่ถูกเปิดกลับ) ของกิจการบนจอ — ใช้แค่ "เตือนเหลือง" ในป๊อปอัพออกใบ
+ * ★ `tax_filings` อ่านได้เฉพาะสิทธิ์ acct.read ⇒ ไม่มีสิทธิ์คืน `filedMonths: null` (= ไม่รู้ · จอบอกตรง ๆ)
+ *   🚨 ห้ามคืน [] แทน — อ่านไม่ได้ ≠ ยังไม่ยื่น (D89)
+ */
+export async function vatFiledMonthsAction(entityId: string): Promise<Res> {
+  const entity = screenEntity(entityId);
+  if (!entity) return { ok: false, error: NO_ENTITY };
+  if (!can(await currentRole(), "acct.read")) return okOf({ filedMonths: null });
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("tax_filings")
+    .select("period")
+    .eq("entity_id", entity)
+    .eq("kind", "vat")
+    .is("reopened_at", null);
+  if (error) return { ok: false, error: mapDbError(error) };
+  return okOf({ filedMonths: (data ?? []).map((r) => r.period as string) });
+}
+
+/**
+ * D224 — ออกใบกำกับภาษีเต็มรูปให้บิลที่ปิดแล้ว
+ * ★ ตรวจช่องผู้ซื้อด้วยกติกาเดียวกับป๊อปอัพ (`lib/bar/taxInvoice`) ก่อนยิง — ด่านจริงอยู่ใน RPC + CHECK ของตาราง
+ * คืนแถวใบที่ออก (ค่าแช่) ให้จอพิมพ์ต่อได้ทันที
+ */
+export async function issueTaxInvoiceAction(entityId: string, input: {
+  saleNo: string;
+  buyer: TaxBuyerForm;
+  /** บันทึกข้อมูลผู้ซื้อเข้าลูกค้าบาร์ของบิล (ไม่มี = สร้างใหม่แล้วผูกบิล) */
+  saveCustomer: boolean;
+}): Promise<Res> {
+  const entity = screenEntity(entityId);
+  if (!entity) return { ok: false, error: NO_ENTITY };
+  const missing = buyerMissingText(input.buyer);
+  if (missing) return { ok: false, error: missing };
+  const buyer = buyerFromForm(input.buyer);
+  const bad = buyerError(buyer);
+  if (bad) return { ok: false, error: bad };
+  const r = await rpc("fn_bar_issue_tax_invoice", {
+    p_entity: entity,
+    p_sale_no: input.saleNo,
+    p_buyer: { name: buyer.name, address: buyer.address, tax_id: buyer.taxId, branch: buyer.branch },
+    p_save_customer: input.saveCustomer,
+  });
+  if (!r.ok) return r;
+  const taxNo = (r.data as { tax_no?: string } | null)?.tax_no;
+  if (!taxNo) return { ok: false, error: "ออกใบแล้วแต่ไม่ได้เลขที่กลับมา — เปิดแท็บประวัติดูใบของบิลนี้" };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("bar_tax_invoice").select(TAX_INVOICE_COLS).eq("entity_id", entity).eq("tax_no", taxNo).maybeSingle();
+  // ★ ใบออกแล้วจริง — อ่านกลับไม่ได้ก็ยังต้องบอกว่าออกแล้ว (ไม่งั้นผู้ใช้กดออกซ้ำ) · จอพิมพ์จากแท็บประวัติได้
+  if (error || !data) return okOf({ taxNo, invoice: null, readError: error ? mapDbError(error) : "อ่านใบที่เพิ่งออกไม่ได้" });
+  return okOf({ taxNo, invoice: data });
+}
+
+/** D224 — ยกเลิกใบเต็มรูป (หัวหน้าบาร์ขึ้นไป · Q8) · เหตุผลบังคับ */
+export async function voidTaxInvoiceAction(entityId: string, input: { taxNo: string; reason: string }): Promise<Res> {
+  const entity = screenEntity(entityId);
+  if (!entity) return { ok: false, error: NO_ENTITY };
+  const reason = input.reason.trim();
+  if (!reason) return { ok: false, error: "ต้องระบุเหตุผลที่ยกเลิกใบกำกับภาษี" };
+  return rpc("fn_bar_void_tax_invoice", { p_entity: entity, p_tax_no: input.taxNo, p_reason: reason });
 }
 
 /**
@@ -1167,7 +1252,19 @@ export async function dashboardAction(
     ]);
     if (labCats.error) return { ok: false, error: mapDbError(labCats.error) };
 
+    // D224 — ใบกำกับภาษีเต็มรูปต่อวันขาย (ป้าย "เต็มรูป n ใบ" ในตารางรายวัน) · อ่านพลาดต้องฟ้อง (D89)
+    const taxFull = await fetchAllRows<Record<string, unknown>>(async (from, to) => {
+      const q = ranged(
+        supabase.from("bar_tax_invoice").select("tax_no, issue_date, status", from === 0 ? { count: "exact" } : undefined).eq("entity_id", entity).eq("status", "ปกติ"),
+        "issue_date",
+        input,
+      );
+      const { data, error, count } = await q.order("tax_no", { ascending: true }).range(from, to);
+      return { data: data ?? [], error: error ? { message: mapDbError(error) } : null, count };
+    }, { label: "ใบกำกับภาษีเต็มรูป" });
+
     return okOf({
+      taxFull,
       labUses,
       labCats: labCats.data ?? [],
       sales,

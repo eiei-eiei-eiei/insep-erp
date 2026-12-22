@@ -167,6 +167,42 @@ export function filedMonthWarn(businessDate: string | null, filedMonths: readonl
   );
 }
 
+/**
+ * Q3 — ผู้ใช้ที่ไม่มีสิทธิ์ดูฝั่งบัญชี (พนักงานบาร์) อ่าน `tax_filings` ไม่ได้ (RLS acct.read)
+ * 🚨 อ่านไม่ได้ ≠ ยังไม่ยื่น (D89) ⇒ ห้ามเงียบ — บอกบนจอว่าเช็กให้ไม่ได้ แล้วให้ทำอะไร
+ */
+export const FILED_UNKNOWN_TEXT =
+  "บัญชีผู้ใช้นี้ดูไม่ได้ว่าเดือนของวันขายยื่น ภพ.30 ไปแล้วหรือยัง — ถ้าเป็นใบย้อนหลังเดือนก่อน ๆ แจ้งเจ้าของ/ผู้ทำบัญชีด้วย";
+
+/**
+ * บิลที่มีใบเต็มรูปปกติ — ยกเลิกทั้งบิล/ย้ายวันขายไม่ได้ (ด่านใน `fn_bar_void_sale` · `fn_bar_edit_sale` ของ 0132)
+ * ★ บอกบนจอก่อนกด (D83) · เปลี่ยนวิธีรับเงินยังได้ (วันที่ยังไม่ลงบัญชี)
+ */
+export function liveInvoiceLockText(taxNo: string): string {
+  return `บิลนี้มีใบกำกับภาษีเต็มรูปเลขที่ ${taxNo} — ยกเลิกทั้งบิลหรือย้ายวันขายไม่ได้ ต้องให้หัวหน้าบาร์ยกเลิกใบกำกับภาษีก่อน (เปลี่ยนวิธีรับเงินยังทำได้)`;
+}
+
+/** แดชบอร์ด — จำนวนใบเต็มรูป**ปกติ**ต่อวันขาย (`issue_date` = วันขาย · Q3) */
+export function taxFullCountByDay(rows: readonly { issue_date: string; status: string }[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const r of rows) if (r.status === "ปกติ") m.set(r.issue_date, (m.get(r.issue_date) ?? 0) + 1);
+  return m;
+}
+
+/**
+ * แดชบอร์ด — ประโยคใต้ "แยกวิธีรับเงิน" ของวันที่มีใบเต็มรูป
+ * ★ ใบเต็มรูป 1 ใบ = แถวบัญชีของผู้ซื้อ 1 แถว แยกจากแถวรวมรายวิธีรับเงิน (I2)
+ */
+export function taxFullDayText(n: number, posted: boolean): string | null {
+  if (!(n > 0)) return null;
+  return posted ? `เต็มรูป ${n} ใบ · แยกแถวในบัญชี ${n} แถว` : `เต็มรูป ${n} ใบ (ลงบัญชีแล้วแยกแถวของผู้ซื้อ)`;
+}
+
+/** ใบที่ออกแล้ว: ประโยค toast (บอกเลขที่ + วันที่บนใบ = วันขาย) */
+export function issuedText(taxNo: string, businessDate: string | null): string {
+  return `ออกใบกำกับภาษีเต็มรูป ${taxNo} แล้ว${businessDate ? ` (ลงวันที่ ${dmy(businessDate)} = วันขาย)` : ""}`;
+}
+
 // ── Q6 — ข้อความอ้างอิงบนกระดาษ ────────────────────────────────────────────────
 
 /** บนใบเต็มรูป: ออกแทนใบอย่างย่อของบิลเดียวกัน */

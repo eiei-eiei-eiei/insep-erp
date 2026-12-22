@@ -29,6 +29,11 @@ const SOURCE_FIX: Record<string, string> = {
   advance: "บิลที่เกิดจากการเคลียสำรองจ่าย — ใช้ปุ่ม ถอนการเคลีย ในแท็บ ลูกหนี้-เจ้าหนี้",
 };
 
+/** ข้อความ "ไปแก้ที่ไหน" ของบิลที่ระบบอื่นสร้าง (ใช้ร่วม `txLock.ts` · D224) */
+export function sourceFixText(src: string): string {
+  return SOURCE_FIX[src] ?? `บิลนี้ระบบสร้างให้อัตโนมัติ (${src}) — แก้จากหน้านี้ไม่ได้`;
+}
+
 export type MoveTx = {
   source?: string | null;
   type?: string | null;
