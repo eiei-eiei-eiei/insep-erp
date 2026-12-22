@@ -5,16 +5,30 @@ import { recomputeStockAction } from "../actions";
 import { Card, useSaver } from "./ui";
 import type { StockRow } from "./types";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
-
+import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { Button } from "@/lib/shared/page";
-export function StockTab({ stock, role }: { stock: StockRow[]; role: Role }) {
+import { stockCheckLine, type StatusTone, type StockCheckRead } from "@/lib/production/stockCheck";
+
+// D225 — สีของบรรทัดตรวจอัตโนมัติ (token สถานะเท่านั้น · DESIGN_SYSTEM)
+const TONE_CLASS: Record<StatusTone, string> = {
+  ok: "text-ok",
+  info: "text-faint",
+  warn: "text-warn",
+  danger: "text-crit font-semibold",
+};
+
+export function StockTab({ stock, stockCheck, role }: { stock: StockRow[]; stockCheck: StockCheckRead; role: Role }) {
   const d = useDateFmt();
+  const { entityId } = useScreenEntity();
+  // D225 (Q3) — ตัวแทนเมลเตือนเมื่อ cron แดง ที่ Vercel Hobby ไม่มี: ไม่ได้ทำงาน/ล้ม/เจอเพี้ยน เห็นบนจอนี้
+  const auto = stockCheckLine(stockCheck, entityId, new Date(), (iso) => d.dateTime(iso));
   const { pending, run } = useSaver();
   // ด่านจริงอยู่ใน recompute_stock_product (0074 · D99) — ตรงนี้แค่ไม่ปล่อยให้กดแล้วค่อยเจอ error
   const mayRepair = can(role, "prod.write");
 
   return (
     <Card title="สต็อกขวดคงเหลือ (stock_product)">
+      <p className={`mb-3 text-sm ${TONE_CLASS[auto.tone]}`}>{auto.text}</p>
       <div className="mb-3">
         <Button tone="secondary"
           type="button"

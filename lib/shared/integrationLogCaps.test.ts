@@ -16,6 +16,12 @@ const MIG = "supabase/migrations";
 const files = readdirSync(MIG).filter((f) => f.endsWith(".sql")).sort();
 const read = (f: string) => readFileSync(join(MIG, f), "utf8");
 
+/**
+ * D225 — action ที่ **ตั้งใจ** ให้ main เห็นคนเดียว · `STOCK_DRIFT` = ยอดสต็อกรายสินค้าของทุกกิจการ
+ * (integration_log ไม่มี entity_id ⇒ เปิดให้ prod.read = ผู้ใช้ที่ถูกจำกัดกิจการ (D120) เห็นของกิจการอื่น)
+ */
+const EXPLICIT_ADMIN = new Set(["STOCK_DRIFT"]);
+
 /** ไฟล์ล่าสุดที่นิยามฟังก์ชันนี้ (บทเรียน D95 — "ไฟล์ที่จำได้" ≠ "ไฟล์ล่าสุด") */
 function latestDef(name: string): string {
   const f = [...files].reverse().find((x) => read(x).includes(`create or replace function ${name}(`));
@@ -96,7 +102,19 @@ describe("D158 integration_log_cap", () => {
     for (const must of ["POST_PAYROLL", "RECEIVE_REVENUE", "SELL_PRODUCT", "RECEIVE_MATERIAL", "PAY_TAX", "TAX_REMINDER", "EXCISE_REMINDER", "BAR_POST_REMINDER"]) {
       expect(all.has(must), `ตัวไล่หา action ไม่เจอ ${must}`).toBe(true);
     }
-    for (const a of all) expect(capOf(a), `${a} ยังไม่ได้กำหนด cap ใน integration_log_cap()`).not.toBe("admin");
+    for (const a of all) {
+      if (EXPLICIT_ADMIN.has(a)) continue;
+      expect(capOf(a), `${a} ยังไม่ได้กำหนด cap ใน integration_log_cap()`).not.toBe("admin");
+    }
+  });
+  it("D225 — action ที่ตั้งใจให้ main เห็นคนเดียว ต้อง**เขียนไว้ชัด**ใน CASE (ไม่ใช่ตกไป else)", () => {
+    const def = latestDef("integration_log_cap");
+    for (const a of EXPLICIT_ADMIN) {
+      expect(def, `${a} ต้องมีบรรทัด when ของตัวเอง`).toMatch(new RegExp(`p_action = '${a}'\\s+then 'admin'`));
+    }
+    // สรุปรอบตรวจสต็อก (ไม่มียอดรายสินค้า) อ่านได้ทั้งฝ่ายผลิต — บรรทัด "ตรวจล่าสุด" ในแท็บสต็อกอ่านตัวนี้
+    expect(capOf("STOCK_CHECK")).toBe("prod.read");
+    expect(capOf("STOCK_DRIFT")).toBe("admin");
   });
   it("policy อ่านใช้ has_cap(integration_log_cap(action)) + tenant · ไม่มี policy เขียน", () => {
     const f = [...files].reverse().find((x) => /create policy integration_log_sel/.test(read(x)))!;

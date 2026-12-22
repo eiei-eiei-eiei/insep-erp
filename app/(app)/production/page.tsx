@@ -2,6 +2,7 @@ import {
   getProductionMasters,
   getPendingBatches,
   getProductStock,
+  getLastStockCheck,
 } from "./data";
 import { ProductionApp } from "./_components/ProductionApp";
 import type { Container, Material, Product, StockRow } from "./_components/types";
@@ -18,11 +19,12 @@ export default async function ProductionPage() {
   // ทาง Y เฟส 2 (D189) — "กิจการของจอ" = กิจการที่เลือกอยู่ตอน render · ทุกปุ่มบันทึกส่งค่านี้กลับไป
   //   (แท็บค้างจอกิจการเก่า → DB บล็อกพร้อมบอกให้รีเฟรช) · ข้อมูลทุกตารางผลิตกรองตามนี้ด้วย RLS
   const supabase = await createClient();
-  const [masters, pending, stock, entity] = await Promise.all([
+  const [masters, pending, stock, entity, stockCheck] = await Promise.all([
     getProductionMasters(),
     getPendingBatches(),
     getProductStock(),
     readScreenEntity(supabase),
+    getLastStockCheck(), // D225 — บรรทัด "ตรวจอัตโนมัติล่าสุด" ในแท็บสต็อก
   ]);
   if (!entity) {
     return (
@@ -44,6 +46,7 @@ export default async function ProductionPage() {
       products={masters.products as Product[]}
       pending={pending}
       stock={stock as unknown as StockRow[]}
+      stockCheck={stockCheck}
       role={role}
     />
   );

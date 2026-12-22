@@ -12839,3 +12839,51 @@ lib: `receiveCost()` ฝาแฝดใน `lib/bar/cost.ts` · `ReceiveRow.cost
 **เอกสารที่ออกไปแล้ว**: เอกสารขายอ่านสาขาจาก `contacts` ตอนพิมพ์ (`data.ts mapOrder`) ⇒ แก้คู่ค้าเป็น "ไม่ระบุ" แล้วพิมพ์ใบเดิมซ้ำจะไม่มีวงเล็บ
 
 **เทส**: `lib/shared/taxCustomerForm.test.ts` (ไป-กลับ 4 ค่า × 2 ชนิดเลข · ชนิดเลข · ไม่ทับที่ผู้ใช้เลือก · คำอธิบาย) · `lib/connector/contactJobs.test.ts` (บิลบุคคลไม่มีสาขา · หาตัวเดิม ไม่ระบุ = สนญ. ทั้งสองทาง)
+
+### D225 — ตรวจ + ซ่อมสต็อกสินค้าผลิตอัตโนมัติสัปดาห์ละครั้ง (Vercel Cron · migration 0131 · 2026-12-22)
+
+**ที่มา**: `stock_product` เป็นยอดสะสมที่ trigger บน `log_product` บวก/ลบให้ — ระบบเดิมมี `weeklyRecomputeStock` (อาทิตย์ 03:00)
+เป็นตาข่ายรองรับ แผนเดิมบอกจะใช้ pg_cron แต่ไม่เคยติดตั้ง (CLAUDE.md "ยังไม่ได้ติดตั้ง — D99") ⇒ ถ้ามีทางไหนเขียน log
+โดยไม่ผ่านตัวนับ (ปิด trigger ตอน restore · แก้ใน SQL editor · บั๊กในอนาคต) ยอดเพี้ยนเงียบ ๆ ตลอดไป และฝ่ายขายตัดของจากยอดนี้
+แผนเต็ม: `docs/plans/STOCK_RECOMPUTE_CRON_PLAN.md`
+
+**ตัดสินใจ**
+1. **Vercel Cron** (`/api/cron/stock-recompute` · `0 20 * * 6` = อาทิตย์ 03:00–03:59 น. ไทย) ไม่ใช่ pg_cron —
+   pg_cron ส่ง LINE ไม่ได้ ซ่อมได้อย่างเดียว = กลบบั๊ก · ไม่ใช่ GitHub Actions — ต้องเปิดฟังก์ชันให้ anon หรือเอา
+   service role key ทุกก้อนไปไว้ใน GitHub · ใช้ route แยกจาก tax-reminder (Hobby ให้ 100 cron/โปรเจกต์ · วันละครั้ง)
+2. **สต็อกเพี้ยน = มีบั๊ก ห้ามกลบ** (เจ้าของตัดสิน Q1/Q2): ตรวจก่อนด้วย `fn_stock_drift(p_tenant)` (อ่านอย่างเดียว) →
+   ไม่เพี้ยน = ไม่เขียน `stock_product` เลย · เพี้ยน → **จดหลักฐาน (ค่าเดิม/ค่าที่ถูก) ก่อน** → `recompute_stock_product(p_tenant)`
+   ตัวเดิม → ตรวจซ้ำ → LINE เข้ากลุ่มของลูกค้าเจ้านั้น**ต่อกิจการ** (D193) · จดไม่ได้ = ไม่ซ่อม
+   (ลำดับ "จดก่อน" ตรงข้าม tax-reminder โดยตั้งใจ — ที่นั่นการจด = ตัวปิดเสียง ที่นี่การจด = หลักฐาน)
+3. **ไม่แตะ** `recompute_stock_product` / trigger / `apply_stock_delta` (กติกาเหล็ก P2) — ตัวตรวจเป็นฟังก์ชันใหม่ที่คิดสูตร P2
+   ซ้ำเป็น "แฝดตัวที่ 3" แล้วล็อกด้วยเทสอ่านซอร์ส `lib/production/stockFormulaTwin.test.ts` (นิยามล่าสุดของทั้ง 3 ตัวต้องมี
+   นิพจน์ `case when trans_type = 'รับ' then amount else -amount end` เหมือนกัน · พิสูจน์ว่าแดงได้) · ไม่ refactor recompute
+   ให้คืนผลต่าง — ต้องยกฟังก์ชันที่ลงแล้ว + เปลี่ยน return type + กระทบปุ่มเดิม คุ้มน้อยกว่า
+4. `fn_stock_drift`: `security invoker` · execute ให้ `service_role` เท่านั้น (revoke `public, anon, authenticated` · D99) ·
+   `p_tenant` null = raise (ห้ามตรวจทั้งฐาน)
+5. **รอบซ้อน/ยิงซ้ำ**: จองรอบด้วยแถว `integration_log` action `STOCK_CHECK` คีย์ `STOCK_CHECK:<วันที่ไทย>` สถานะ `ok`
+   (unique index เดิม `integration_ok_key`) — ชน 23505 = ข้าม · ล้มกลางทาง = เปลี่ยนเป็น `failed` ปล่อยคีย์ให้เรียกซ้ำ
+   วันเดียวกันได้ · payload `state` checking → fixing → done บอกว่าค้างที่ขั้นไหน
+6. **กันโดนตัด (Hobby สูงสุด 300 วิ)**: `maxDuration = 300` · งบ 240 วิ แล้วหยุดเริ่มเจ้าใหม่ · เรียงเจ้าที่ตรวจจบล่าสุด
+   เก่าสุดก่อน · recompute เป็น transaction เดียวฝั่ง DB (ไม่มีสต็อกครึ่ง ๆ)
+7. ข้าม tenant ระบบ (`is_platform`) และ tenant ที่ไม่ได้ซื้อโมดูลผลิต · tenant ถูกระงับ: ตรวจ+ซ่อม แต่ไม่ส่ง LINE (ผู้คุม Q5)
+8. **ปรับระหว่างลงมือ (ต่างจากแผน)**: หลักฐานรายสินค้าแยกเป็น action **`STOCK_DRIFT` cap `admin` (main คนเดียว)** —
+   `integration_log` ไม่มี `entity_id` ให้ RLS กรอง ถ้าใส่รายสินค้าในแถวที่ prod.read อ่านได้ ผู้ใช้ที่ถูกจำกัดกิจการ (D120)
+   จะเห็นสต็อกกิจการอื่น · `STOCK_CHECK` (สรุปต่อกิจการ นับอย่างเดียว ไม่มียอด) = `prod.read` ⇒ บรรทัดบนจอแท็บสต็อกอ่านได้
+   · `integration_log_cap` ยกจาก 0105 ด้วยสคริปต์ `scripts/gen/gen-0131.mjs` (ตรวจตัวเองว่าเติมแค่ 2 บรรทัด · D79)
+   · `integrationLogCaps.test.ts` มีรายการ `EXPLICIT_ADMIN` — action ที่ตั้งใจให้ main คนเดียวต้องเขียนไว้ชัดใน CASE
+9. **บนจอ** (เจ้าของ Q3): แท็บสต็อกขึ้นบรรทัด "ตรวจอัตโนมัติล่าสุด" — ตัวแทนเมลเตือนเมื่อ cron แดงที่ Hobby ไม่มี ·
+   ประโยคตัดสินใน `stockCheckStatus()` (มีเทส): ไม่เคยตรวจ · ตรงทุกรายการ · เจอแล้วซ่อมให้ (เหลือง) · ซ่อมแล้วยังไม่ตรง (แดง) ·
+   ล้ม/ค้าง (เหลือง) · ไม่มีรอบเกิน 8 วัน = cron ไม่ทำงาน (เหลือง) · อ่านไม่ได้ ≠ ไม่เคยตรวจ (D89)
+10. **สินค้าที่ลบ**: นับทุกแถว ไม่กรอง — `stock_product`/`log_product` มี FK 3 คอลัมน์ไป `products` (0116) ⇒ สินค้าที่มีแถว
+    ลบไม่ได้อยู่แล้ว (`products` ไม่มีสถานะเลิกใช้)
+
+**ข้อจำกัด Vercel Hobby (เช็คเอกสาร 2026-12-22)**: cron วันละครั้งต่อ job · ยิงช่วงไหนก็ได้ในชั่วโมงนั้น · ไม่มีเมลเตือนเมื่อ
+job ล้ม · ไม่รับประกันว่าจะไม่ยิงซ้ำ (ข้อ 5 กันไว้) · cron ยิงเฉพาะ production deployment
+
+**ผลข้างเคียงที่มีอยู่เดิม (ไม่แก้ในงานนี้ → NEXT_STEPS)**: recompute สร้างแถวสต็อกยอด 0 ให้ทุกสินค้า ⇒ สินค้าที่ไม่เคยมีประวัติ
+ลบไม่ได้หลังถูกซ่อม (ติด FK) — cron ทำให้เกิดบ่อยขึ้น (ทุกครั้งที่เจอเพี้ยน)
+
+**เทส**: `lib/production/stockCheck.test.ts` · `lib/production/stockFormulaTwin.test.ts` (สูตรแฝด + ด่านของ route) ·
+`lib/shared/integrationLogCaps.test.ts` · `lib/production/entityWorkspaceSql.test.ts` (EXEMPT) ·
+`tests/tenant/stock-drift.test.ts` (ต้องลง 0131 ก่อน)

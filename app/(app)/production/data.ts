@@ -4,6 +4,7 @@ import { mustRead, mapDbError } from "@/lib/shared/dbError";
 import { fetchAllRows, fetchUpTo } from "@/lib/shared/paginate";
 import { pendingLotWindow } from "@/lib/production/redistill";
 import { LIST_STEP } from "@/lib/shared/loadMore";
+import { STOCK_CHECK_ACTION, type CheckRow, type StockCheckRead } from "@/lib/production/stockCheck";
 
 /**
  * D202 — อ่าน n แถวแรกตามลำดับของ query (ปุ่ม "โหลดเพิ่ม" ของรายการล่าสุดใต้ฟอร์ม)
@@ -195,6 +196,22 @@ export async function getProductStock() {
     .select("product_id, balance, last_updated, products(name, degree, bottle_size_l)")
     .order("product_id")
     .range(f, t));
+}
+
+/**
+ * D225 — รอบตรวจสต็อกอัตโนมัติล่าสุดของ tenant (แถว STOCK_CHECK ใน integration_log · RLS ให้ prod.read อ่านได้)
+ * 🚨 อ่านไม่ได้ ≠ ไม่เคยตรวจ (D89) — แต่บรรทัดนี้เป็นของเสริม ไม่ล้มทั้งหน้าผลิต: คืน error ให้จอขึ้นบรรทัดเตือนแทน
+ */
+export async function getLastStockCheck(): Promise<StockCheckRead> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("integration_log")
+    .select("status, created_at, message, payload")
+    .eq("action", STOCK_CHECK_ACTION)
+    .order("id", { ascending: false })
+    .limit(1);
+  if (error) return { ok: false, error: mapDbError(error) };
+  return { ok: true, row: (data?.[0] as CheckRow | undefined) ?? null };
 }
 
 /** ประวัติค่าวัดหมัก (Log_FermentMonitor) ของ batch เรียงเก่า→ใหม่ (สำหรับตาราง+กราฟ) */
