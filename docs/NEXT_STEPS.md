@@ -7,7 +7,15 @@
 - ✅ โค้ด: route `/api/cron/stock-recompute` (Vercel Cron อาทิตย์ 03:00 น.) · `fn_stock_drift` · action `STOCK_CHECK`/`STOCK_DRIFT` ·
   บรรทัด "ตรวจอัตโนมัติล่าสุด" ในแท็บสต็อก · commit อยู่กิ่ง `claude/stock-recompute-cron-d58d1d` (ยังไม่ push/merge)
 - ✅ ลง 0131 ครบ 2 DB (2026-12-22 · เจ้าของสั่ง · สำรอง `D:/insep-erp-backup/2026-12-22`) · `db:audit-grants` ผ่าน · `test:tenant` 1000/1000 ผ่าน · merge เข้า main (ยังไม่ push)
-- ⏳ เทสเบราว์เซอร์ TESTING 168 → แถว CLAUDE.md + PROGRESS_LOG
+- ✅ เทสเบราว์เซอร์ TESTING 168 (2026-12-22 · proof DB · siamdist): กุญแจ 401 ทั้ง 2 ทาง · dry ตรง 3 tenant · seed เพี้ยน 85
+  → dry เจอเฉพาะ siamdist → รันจริง `fixed:true` (85 → 70 · หลักฐาน STOCK_DRIFT before/after ครบ · `line_sent:false` = siamdist
+  ไม่ได้ตั้งกลุ่ม LINE) → รันซ้ำ `skipped` ทุก tenant · จอ EID01 เหลือง "ระบบคำนวณใหม่ให้แล้ว" · EID02 เขียว "ตรงทุกรายการ" ·
+  เก็บกวาดแล้ว (จอกลับเป็น "ยังไม่เคยตรวจ") · แถว CLAUDE.md + PROGRESS_LOG เติมแล้ว
+- ⏳ ยังไม่ได้ลอง: ข้อความ LINE จริง (ต้องมี tenant ทดสอบที่ตั้งกลุ่ม LINE) · บรรทัดบนจอด้วยบทบาท viewer (tenant test ข้อ g คุมแล้ว) ·
+  ยิงจริงจาก Vercel วันอาทิตย์แรก (ดู Vercel → Cron Jobs หรือบรรทัดในแท็บสต็อก)
+- 📝 ข้อสังเกตจากเทส: recompute ตัวเดิมเขียน `last_updated` ทับ**ทุกสินค้า**ใน tenant แม้ตัวที่ไม่เพี้ยน ⇒ คอลัมน์ "อัปเดตล่าสุด"
+  ในแท็บสต็อกขยับทั้งตารางทุกครั้งที่ cron เจอเพี้ยน (ยอดไม่เปลี่ยน) — ถ้าเจ้าของใช้คอลัมน์นี้ดูว่าของเคลื่อนไหวล่าสุดเมื่อไร ควรแก้
+  ให้ recompute อัปเดตเฉพาะแถวที่ยอดเปลี่ยน (แตะฟังก์ชันที่ลงแล้ว = migration ใหม่ · งานแยก)
 - ⏳ GOLIVE: เจ้าของเช็ค `proof-app-admin` ไม่มี `CRON_SECRET` (ตั้งใจหรือเปล่า) · รับ Vercel project/DB ใหม่ต้องตั้ง `CRON_SECRET`
 - 🆕 **follow-up (งานแยก) — สินค้าที่ไม่เคยมีประวัติ ลบไม่ได้หลัง recompute**: `recompute_stock_product` สร้างแถว
   `stock_product` ยอด 0 ให้ทุกสินค้า → ติด FK 3 คอลัมน์ (0116) ⇒ ลบสินค้าในแท็บจัดการข้อมูลไม่ได้ · `apply_stock_delta` ก็ไม่เคย

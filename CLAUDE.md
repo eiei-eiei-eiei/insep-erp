@@ -67,7 +67,7 @@
 | Master_Material / _Container / _Product | `materials` / `containers` / `products` | |
 | Log_Material / Ferment / Distill / DistillRun / FermentMonitor / Dilute / Product | `log_material` / `log_ferment` / `log_distill` (batch UNIQUE) / `log_distill_run` / `log_ferment_monitor` / `log_dilute` / `log_product` | log_ferment คง matIds/matAmounts เป็น comma text |
 | *(ไม่มีในระบบเดิม — เส้นทางสุราแช่ D78)* | `log_ferment_draw` (batch UNIQUE) | ริน+ปรุงน้ำสุราแช่ = 1 แถว/ครั้งที่หมัก |
-| Stock_Product | `stock_product` | trigger + `recompute_stock_product()` (pg_cron weekly **ยังไม่ได้ติดตั้ง** — D99) |
+| Stock_Product | `stock_product` | trigger + `recompute_stock_product()` · Vercel Cron ตรวจ+ซ่อมรายสัปดาห์ `/api/cron/stock-recompute` (D225) |
 | btbtransaction (31 col) / btbsales / menu_b2b / curstock / stockmove | `sales_orders` / `sales_order_items` / `sale_menu` / `warehouse_stock` / `stock_moves` | |
 | *(ไม่มีในระบบเดิม — มาจากแอปเงินเดือน GAS แยกโปรเจกต์)* | `employees` / `pay_inputs` / `pay_components` / `pay_rates` / `payroll_periods` / `payroll_items` | โมดูลที่ 4 (D66) · เกณฑ์อยู่ใน config ไม่ใช่โค้ด |
 | custdata | ❌ ยุบเข้า `contacts` (เพิ่ม phone/email/credit_term/sale_name/is_export/roles) | ดู FLOW_REDESIGN sec 8 |
@@ -250,6 +250,7 @@
 | — | **ปุ่มไม่จม ตามโทนสีธีม — ปุ่มรองกรอบสีธีม 60% · ปุ่มหลักของกลุ่มเป็นสีธีม · ไล่ปุ่มเขียนเองทั้งแอป** (D221) | ✅ (2026-12-15) · **ไม่มี migration** · ✔️ เทสเบราว์เซอร์แล้ว (บัญชี/ขาย/เงินเดือน · สว่าง+มืด) · ⏳ FilingTab 2 ปุ่มรองานเซสชันหลัก · ชุดเทส TESTING ส่วนที่ **164** |
 | — | **QR พร้อมเพย์บนใบเสนอราคา / ใบแจ้งหนี้ — ตั้งที่ ตั้งค่า → กิจการ แยกต่อกิจการ (ใบเสนอราคา = ยอดสุทธิ/งวด 1 · ใบแจ้งหนี้ = ยอดค้างของใบ)** (D222) | ✅ (2026-12-20) · migration **0130 ลงครบ 2 DB แล้ว** (audit + test:tenant 991 ผ่าน) · ✔️ เทสเบราว์เซอร์แล้ว (แก้ QR บนใบพิมพ์ซ้ำหลังจ่ายแล้ว 2 จุด) · ⏳ สแกนแอปธนาคารจริง · ชุดเทส TESTING ส่วนที่ **165** |
 | — | **สาขาคู่ค้า: ตัวเลือก "ไม่ระบุ (บุคคลธรรมดา)" — เอกสารไม่พิมพ์ "(สำนักงานใหญ่)" ต่อท้ายเลขบัตรประชาชน · เดาค่าตั้งต้นจากเลขหลักแรก** (D223) | ✅ (2026-12-20) · **ไม่มี migration** · ✔️ เทสเบราว์เซอร์แล้ว (ฟอร์มขาย 5 กรณี + บันทึก → เปิดแก้ฝั่งบัญชีได้ "ไม่ระบุ") · ⏳ ผู้ใช้แก้ลูกค้าบุคคลเดิมเป็น "ไม่ระบุ" · ชุดเทส TESTING ส่วนที่ **166** |
+| — | **ตรวจ+ซ่อมสต็อกสินค้าผลิตอัตโนมัติทุกวันอาทิตย์ 03:00 (Vercel Cron) — เพี้ยนแล้วจดหลักฐานก่อนซ่อม + LINE ต่อกิจการ + บรรทัดในแท็บสต็อก** (D225) | ✅ (2026-12-22) · migration **0131 ลงครบ 2 DB แล้ว** (audit + test:tenant 1000 ผ่าน) · ✔️ เทสเบราว์เซอร์แล้ว · ⏳ LINE จริง + รอบแรกบน Vercel · ⏳ `proof-app-admin` ไม่มี CRON_SECRET (GOLIVE) · ชุดเทส TESTING ส่วนที่ **168** |
 
 ### กติกาที่เคยอยู่ในตาราง — ต้องจำทุกครั้ง (รายละเอียดค้น D ใน `docs/PROGRESS_LOG.md`)
 
