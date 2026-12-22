@@ -8754,3 +8754,64 @@ npx vitest run lib/payroll/filings.test.ts lib/payroll/calc.test.ts lib/payroll/
 2. กด **ยกเลิก**
 
 **เก็บกวาด**: ยกเลิกใบเสนอราคาทดสอบจาก 166.2 ข้อ 1 · บัญชี → ตั้งค่า → คู่ค้า → 🗑 `ลูกค้าทดสอบ D223` → ลบ
+
+## ส่วนที่ 168 — ตรวจ + ซ่อมสต็อกสินค้าผลิตอัตโนมัติรายสัปดาห์ (D225 · migration 0131)
+
+> ต้องลง migration **0131** ใน DB ที่ `.env.local` ชี้ก่อน · ใช้ dev server พอร์ต 3002 · ต้องมี `CRON_SECRET` ใน `.env.local`
+> (ค่าอะไรก็ได้สำหรับเครื่องตัวเอง — ไม่ต้องตรงกับ Vercel)
+> seed: `supabase/seed/seed_stock_drift.sql` · เก็บกวาด: `supabase/seed/cleanup_stock_drift.sql` (แก้ `v_slug` ทั้งสองไฟล์)
+> 🚨 route นี้ตรวจ **ทุก tenant** ใน DB นั้น (เหมือนของจริงวันอาทิตย์) — **ยิงแบบ `?dry=1` ก่อนเสมอ** ถ้าเห็น tenant อื่น
+> ที่ไม่ใช่ของเทสขึ้น `"result":"drift"` ให้หยุดแล้วแจ้งผู้ดูแล (แปลว่าเจอบั๊กจริง) อย่ายิงแบบไม่ dry ต่อ
+> (ยิงจริงจะซ่อม + ส่ง LINE เข้ากลุ่มของลูกค้าเจ้านั้น)
+
+### 168.1 ด่านกุญแจ (2 ทิศ)
+1. เปิด PowerShell ที่โฟลเดอร์โปรเจกต์ แล้วรัน (ไม่ใส่ header):
+   `curl.exe -s -i "http://localhost:3002/api/cron/stock-recompute?dry=1"`
+   - ควรเห็น: `HTTP/1.1 401` และ `"error":"unauthorized"`
+2. รันแบบใส่กุญแจผิด:
+   `curl.exe -s -i -H "Authorization: Bearer ผิด" "http://localhost:3002/api/cron/stock-recompute?dry=1"`
+   - ควรเห็น: `401`
+3. (ทางเลือก) ลบบรรทัด `CRON_SECRET` ออกจาก `.env.local` ชั่วคราว → รีสตาร์ต dev server → รันข้อ 1 ซ้ำ
+   - ควรเห็น: `503` + "ยังไม่ได้ตั้ง CRON_SECRET" → ใส่บรรทัดคืน → รีสตาร์ต
+
+### 168.2 สต็อกปกติ = ไม่แตะอะไร
+1. รัน (แทน `<กุญแจ>` ด้วยค่า `CRON_SECRET` ใน `.env.local`):
+   `curl.exe -s -H "Authorization: Bearer <กุญแจ>" "http://localhost:3002/api/cron/stock-recompute?dry=1"`
+   - ควรเห็น: JSON `"ok":true` · `"dry":true` · รายชื่อ tenant ที่มีโมดูลผลิต แต่ละตัว `"result":"ok","drift":0`
+     · ไม่มี tenant ระบบ (platform) และ tenant ที่ไม่ได้ซื้อผลิต
+   - 🚨 ถ้ามี tenant ไหนขึ้น `"drift"` (ก่อนรัน seed) → หยุด แจ้งผู้ดูแล
+
+### 168.3 ทำสต็อกเพี้ยนแล้วให้ตรวจ+ซ่อม
+1. Supabase → SQL Editor → วาง `seed_stock_drift.sql` (แก้ `v_slug`) → Run
+   - ควรเห็น: ตารางผลลัพธ์ 1 แถว `T-SD-01 · 85`
+2. รันแบบ dry ซ้ำ (คำสั่ง 168.2 ข้อ 1)
+   - ควรเห็น: tenant ที่เทส `"result":"drift","drift":1` · tenant อื่น `"ok"` · **ยังไม่มีอะไรเปลี่ยน** (แท็บสต็อกยัง 85)
+3. รันแบบจริง (ตัด `?dry=1`):
+   `curl.exe -s -H "Authorization: Bearer <กุญแจ>" "http://localhost:3002/api/cron/stock-recompute"`
+   - ควรเห็น: tenant ที่เทส `"result":"drift","drift":1,"fixed":true` · `line_sent` = `true` ถ้ากิจการตั้งกลุ่ม LINE ไว้
+     (`false` ถ้าไม่ได้ตั้ง · `null` ถ้า tenant ถูกระงับ) · tenant อื่น `"ok"`
+4. เปิดแอป → ผลิต → แท็บ **สต็อก** (กิจการที่ seed ลง — EID99 ถ้ามี)
+   - ควรเห็น: `T-SD-01 · สุราทดสอบ D225 · 70` · บรรทัดบนสุดสี**เหลือง** "ตรวจอัตโนมัติ <วันเวลา> เจอสต็อกไม่ตรง 1 รายการ — ระบบคำนวณใหม่ให้แล้ว"
+5. สลับไปกิจการอื่นของ tenant เดียวกัน (แถบบน) → แท็บสต็อก
+   - ควรเห็น: บรรทัด**เขียว** "ระบบตรวจสต็อกอัตโนมัติล่าสุด … — ตรงทุกรายการ" (ผลแยกต่อกิจการ)
+6. ถ้าตั้งกลุ่ม LINE ไว้ — ดูในกลุ่ม
+   - ควรเห็น: ข้อความ ⚠️ "ตรวจสต็อกอัตโนมัติ: สต็อกสินค้าในระบบไม่ตรงกับประวัติรับ-จ่าย 1 รายการ — ระบบคำนวณใหม่ให้แล้ว" ·
+     "• สุราทดสอบ D225 (T-SD-01): ในระบบ 85 → ที่ถูก 70 ขวด" · มีหัว [ชื่อกิจการ] ถ้า tenant มีหลายกิจการ
+7. หลักฐานก่อนซ่อม — SQL Editor:
+   `select action, message, payload from integration_log where action in ('STOCK_CHECK','STOCK_DRIFT') order by id desc limit 2;`
+   - ควรเห็น: `STOCK_DRIFT` payload มี `before` (stored 85 · expected 70) และ `after` ว่าง · `STOCK_CHECK` payload `state: done`
+
+### 168.4 ยิงซ้ำวันเดียวกัน = ไม่ทำซ้ำ ไม่ส่งซ้ำ
+1. รันคำสั่ง 168.3 ข้อ 3 อีกครั้ง
+   - ควรเห็น: tenant ที่เทส `"result":"skipped"` "วันนี้ตรวจไปแล้ว…" · ไม่มีข้อความ LINE ใหม่
+
+### 168.5 สิทธิ์บนจอ (2 ทิศ)
+1. ล็อกอินบทบาท **viewer** (หรือบทบาทผลิต) → ผลิต → แท็บสต็อก
+   - ควรเห็น: บรรทัดตรวจอัตโนมัติเหมือน main (อ่าน STOCK_CHECK ได้ด้วยสิทธิ์ prod.read)
+2. ฝ่ายที่ไม่มีสิทธิ์ผลิตเปิดหน้าผลิตไม่ได้อยู่แล้ว · หลักฐานรายสินค้า (`STOCK_DRIFT`) เห็นเฉพาะ main —
+   คุมด้วย `tests/tenant/stock-drift.test.ts` ข้อ g
+
+**เก็บกวาด**: SQL Editor → วาง `cleanup_stock_drift.sql` (แก้ `v_slug` · `v_date` = วันที่ในช่อง `"date"` ของ JSON ถ้าไม่ใช่วันนี้) → Run
+- ควรเห็น: notice ลบ STOCK_DRIFT 1 · STOCK_CHECK ≥ 1 · ลบสินค้า T-SD-01 แล้ว · แท็บสต็อกกลับเป็น "ยังไม่เคยตรวจ" (หรือรอบจริงก่อนหน้า)
+- 🪤 แถว STOCK_CHECK ของ tenant **อื่น** ที่ยิงตอนเทส (ผล ok) ยังค้างอยู่ — ไม่เป็นไร แค่ทำให้ยิงซ้ำวันเดียวกันถูกข้าม
+  · ถ้าจะลบ: `delete from integration_log where action='STOCK_CHECK' and idempotency_key='STOCK_CHECK:<วันที่>';`

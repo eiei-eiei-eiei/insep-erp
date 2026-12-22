@@ -646,7 +646,7 @@ Server Action processOrderAction(quNo, action, payload):
 | Trigger GAS เดิม | ใหม่ |
 |---|---|
 | `processAccSyncQueue` ทุก 1 นาที (ขาย) | ❌ ไม่ต้องมี (insert ตรง) |
-| `weeklyRecomputeStock` อาทิตย์ 03:00 (ผลิต) | **pg_cron** ใน Supabase: `select cron.schedule('weekly-recompute','0 3 * * 0', $$select recompute_stock_product()$$)` (Vercel Cron ก็ได้ แต่ pg_cron อยู่ติด DB ไม่ต้องผ่าน HTTP) |
+| `weeklyRecomputeStock` อาทิตย์ 03:00 (ผลิต) | **pg_cron** ใน Supabase: `select cron.schedule('weekly-recompute','0 3 * * 0', $$select recompute_stock_product()$$)` (Vercel Cron ก็ได้ แต่ pg_cron อยู่ติด DB ไม่ต้องผ่าน HTTP) · 🔁 **D225 (2026-12-22): ทำจริงด้วย Vercel Cron `/api/cron/stock-recompute`** — ตรวจก่อน (`fn_stock_drift` · 0131) เพี้ยนแล้วจดหลักฐาน → ซ่อม → แจ้ง LINE (pg_cron ซ่อมเงียบ = กลบบั๊ก) |
 | cleanup temp PDF ใน Drive (`cleanupOrphanedPDFExports`) | ❌ ไม่จำเป็น — ระบบใหม่ไม่สร้างไฟล์ temp ใน Drive |
 | `SCAN_COUNT_<date>_<email>` properties + cleanup | ตาราง `scan_log` + นับ count วันนี้ด้วย query (ไม่ต้อง cleanup) |
 

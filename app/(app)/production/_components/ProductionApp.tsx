@@ -23,6 +23,7 @@ import type { Role } from "@/lib/shared/roles";
 import { processesOf } from "@/lib/production/calc";
 import { useTabUrl } from "../../_components/useTabUrl";
 import type { ScreenEntity } from "@/lib/shared/screenEntity";
+import type { StockCheckRead } from "@/lib/production/stockCheck";
 import { ScreenEntityBadge, ScreenEntityProvider } from "@/lib/shared/screenEntityContext";
 
 // ★ ลำดับ/ชื่อแท็บมาจากทะเบียนกลาง lib/shared/tabs — แถบเมนูด้านบนอ่านชุดเดียวกันไปทำดร็อปดาวน์
@@ -35,6 +36,7 @@ export function ProductionApp({
   products,
   pending,
   stock,
+  stockCheck,
   role,
 }: {
   /** ทาง Y (D189) — กิจการของจอ: ทุกแท็บส่งค่านี้ไปกับทุกปุ่มบันทึก (ผ่าน useScreenEntity) */
@@ -44,6 +46,8 @@ export function ProductionApp({
   products: Product[];
   pending: PendingBatch[];
   stock: StockRow[];
+  /** D225 — รอบตรวจสต็อกอัตโนมัติล่าสุด (อ่านไม่ได้ = error ขึ้นเป็นบรรทัดเตือน ไม่ล้มทั้งหน้า) */
+  stockCheck: StockCheckRead;
   /** 🚨 ของเดิมส่ง "main" ตายตัว → ตัวกรองสิทธิ์ในทะเบียนแท็บไม่มีผลเลย (D85) */
   role: Role;
 }) {
@@ -99,7 +103,7 @@ export function ProductionApp({
       )}
       {visited.has("บรรจุ/จ่าย") && <div className={show("บรรจุ/จ่าย")}><ProductTab products={products} /></div>}
       {visited.has("ประวัติ/เทียบ") && <div className={show("ประวัติ/เทียบ")}><HistoryTab products={products} /></div>}
-      {visited.has("สต็อก") && <div className={show("สต็อก")}><StockTab stock={stock} role={role} /></div>}
+      {visited.has("สต็อก") && <div className={show("สต็อก")}><StockTab stock={stock} stockCheck={stockCheck} role={role} /></div>}
       {visited.has("รายงานสรรพสามิต") && <div className={show("รายงานสรรพสามิต")}><ExciseTab active={tab === "รายงานสรรพสามิต"} role={role} /></div>}
       {visited.has("จัดการข้อมูล") && (
         <div className={show("จัดการข้อมูล")}><MasterTab materials={materials} containers={containers} products={products} /></div>

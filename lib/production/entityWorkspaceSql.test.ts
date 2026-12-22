@@ -67,6 +67,8 @@ const EXEMPT: Record<string, string> = {
   apply_stock_delta: "trigger ภายใน (ปิดจาก anon/authenticated · D99) — ใช้ entity ของแถวเสมอ",
   trg_update_stock_product: "trigger บน log_product — ส่ง entity ของแถวต่อ",
   recompute_stock_product: "ซ่อมสต็อกทั้ง tenant ทุกกิจการ (ด่าน tenant + prod.write ในตัว · 0074)",
+  fn_stock_drift:
+    "ตรวจสต็อกทั้ง tenant ทุกกิจการ อ่านอย่างเดียว · invoker + execute ให้ service_role เท่านั้น (cron D225 · 0131)",
   fn_excise_months_open:
     "อ่านอย่างเดียวคืน boolean · 🔁 D190 (0118): ปิดจาก authenticated + นับเฉพาะแถวของกิจการ — " +
     "ผู้เรียกมีแต่ definer ที่ผ่าน entity_guard แล้ว (fn_cancel_order = sales.config · fn_excise_recompute_hidden = prod.*)",
