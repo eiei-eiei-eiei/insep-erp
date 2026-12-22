@@ -38,12 +38,19 @@ const stripTsComments = (s: string) =>
 /**
  * ตัดตัว `fn_mig_truncate` ออก — ฟังก์ชันนั้น **ต้อง** ไล่ชื่อทุกตารางในระบบ
  * (รวมของฝั่งผลิต/ขาย) เพราะหน้าที่มันคือลบข้อมูลลูกค้าให้เกลี้ยง ไม่ใช่การพึ่งพากัน
+ * ★ D224 — `fn_doc_nos` ก็เช่นกัน: ทะเบียนเลขเอกสารกลาง (D100) ไล่ทุกตารางที่มีเลขเอกสาร
+ *   แต่ละกิ่งกรองด้วย `p_type` ของตัวเอง (กิ่งขายไม่เคยถูกอ่านตอนออกเลขบาร์) — ไม่ใช่การที่บาร์แตะตารางขาย
  */
-function stripMigTruncate(sql: string): string {
-  const i = sql.indexOf("create or replace function fn_mig_truncate");
+function stripFn(sql: string, head: string, tag: string): string {
+  const i = sql.indexOf(head);
   if (i < 0) return sql;
-  const j = sql.indexOf("$fn$;", i);
+  const open = sql.indexOf(tag, i);
+  const j = open < 0 ? -1 : sql.indexOf(tag, open + tag.length);
   return sql.slice(0, i) + sql.slice(j < 0 ? sql.length : j);
+}
+function stripMigTruncate(sql: string): string {
+  const s = stripFn(sql, "create or replace function fn_mig_truncate", "$fn$");
+  return stripFn(s, "create or replace function fn_doc_nos", "$$");
 }
 
 /** ไฟล์ migration ของโมดูลบาร์ (ชื่อไฟล์มี `_bar`) */

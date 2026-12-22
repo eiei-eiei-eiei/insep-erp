@@ -117,6 +117,8 @@ export type IssueState = {
   /** มีสิทธิ์ bar.write (Q8: พนักงานบาร์ออกได้) */
   canWrite: boolean;
   businessDate: string | null;
+  /** ยอดสุทธิของบิล — 0 = ไม่มีภาษีให้ออกใบ (บิลแถมทั้งบิล) */
+  grandTotal: number;
 };
 
 /** null = ออกได้ */
@@ -126,6 +128,7 @@ export function issueBlockReason(s: IssueState): string | null {
   if (s.status === "เปิดอยู่") return "บิลยังไม่ได้รับเงิน — ปิดบิลก่อนแล้วจึงออกใบกำกับภาษีเต็มรูป";
   if (s.status === "ยกเลิก") return "บิลนี้ถูกยกเลิกแล้ว";
   if (s.hasLive) return "บิลนี้ออกใบกำกับภาษีเต็มรูปไปแล้ว — ถ้าข้อมูลผิด ให้ยกเลิกใบเดิมแล้วออกใหม่";
+  if (!(s.grandTotal > 0)) return "บิลยอด 0 บาท — ไม่มีภาษีให้ออกใบกำกับภาษี";
   if (s.dayPosted) return postedDayText(s.businessDate, "ออกใบกำกับภาษีเต็มรูป");
   return null;
 }

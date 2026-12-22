@@ -128,6 +128,7 @@ describe("B31 — ปุ่มเทาบอกเหตุผล (Q8/Q10)", ()
     hasLive: false,
     canWrite: true,
     businessDate: "2026-12-20",
+    grandTotal: 350,
   };
   it("ครบเงื่อนไข = ออกได้", () => {
     expect(issueBlockReason(OK)).toBeNull();
@@ -142,6 +143,9 @@ describe("B31 — ปุ่มเทาบอกเหตุผล (Q8/Q10)", ()
     expect(issueBlockReason({ ...OK, dayPosted: true })).toBe(
       "ยอดวันที่ 20/12/2026 ลงบัญชีไปแล้ว — ถอนการลงบัญชีวันนั้นก่อน (แท็บแดชบอร์ด) แล้วออกใบกำกับภาษีเต็มรูป แล้วลงบัญชีใหม่",
     );
+  });
+  it("บิลยอด 0 (แถมทั้งบิล) ออกไม่ได้", () => {
+    expect(issueBlockReason({ ...OK, grandTotal: 0 })).toMatch(/ยอด 0 บาท/);
   });
   it("ไม่มีสิทธิ์ขาย", () => {
     expect(issueBlockReason({ ...OK, canWrite: false })).toMatch(/ไม่มีสิทธิ์/);
