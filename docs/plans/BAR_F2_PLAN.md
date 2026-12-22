@@ -1,9 +1,95 @@
 # แผน D224 — ใบกำกับภาษีเต็มรูปในโมดูลบาร์ ("เฟส F2" ของ D96)
 
-> สถานะ: **ร่างแผน รอผู้คุมอนุมัติ** — ยังไม่แตะโค้ด ยังไม่มี migration
-> เลขที่จองไว้: decision **D224** · migration **0131** · TESTING ส่วนที่ **167**
+> สถานะ: **ร่างแผนรอบ 2 (แก้ตามรีวิวผู้คุมรอบ 1) รออนุมัติ** — ยังไม่แตะโค้ด ยังไม่มี migration
+> เลขที่จองไว้: decision **D224** · migration **0132** (0131 = cron สต็อก — แตะแค่ `integration_log_cap` + `fn_stock_drift` ไม่ชนฟังก์ชันของงานนี้) ·
+> TESTING ส่วนที่ **167** · golden **B31** (ตรวจแล้วว่าว่าง: grep ใน `lib/bar` + DECISIONS + PROGRESS_LOG เลขสูงสุดที่ใช้คือ **B30**)
 > อ้างอิง: `docs/BAR_POS_PLAN.md` ข้อ 25.3-25.5 · `docs/NEXT_STEPS.md` ข้อ 0.-9 "ยังไม่ทำ" ก. ·
-> D96 · D100 · D115 · D116 · D163 · D180 · D191 · D223
+> D96 · D100 · D115 · D116 · D125 · D163 · D180 · D191 · D195 · D199 · D223
+> 🔁 **ตอนลงมือ: rebase บน `main` ล่าสุดก่อน** แล้วค่อยยกฟังก์ชันทุกตัว (นิยามล่าสุดอาจเปลี่ยนหลัง 0131) · บิลทดสอบของงานนี้ชื่อขึ้นต้น **`ทดสอบ D224`**
+> (เซสชันเทสเบราว์เซอร์ใช้ tenant `siamdist` บาร์ด้วย — บิล `ทดสอบ D226-QA` ห้ามแตะ · โทนสี/รูปแบบวันที่อาจถูกเปลี่ยนชั่วคราว ไม่ใช่บั๊กของงานนี้)
+
+---
+
+## 0. ผลไล่ตามรีวิวผู้คุมรอบ 1
+
+### 0.1 `fn_bar_edit_sale` (0109 · D163) กับวันที่ลงบัญชีแล้ว — **บล็อก ไม่มีทางแก้แถวบัญชี**
+
+ไล่จากนิยามเดียวที่มี (`20261108000109_bar_manager_edit_sale.sql` · ไม่มี migration หลังจากนั้นนิยามใหม่):
+1. ถ้าวันขาย**และ**วิธีรับเงินไม่เปลี่ยน → คืน `changed:false` ทันที (ไม่แตะอะไร)
+2. **เปลี่ยนอะไรก็ตาม** (วิธีรับเงินอย่างเดียวก็นับ) + วันขาย*เดิม*ของบิลมี `bar_post` ปกติ → `raise` *"ยอดวันที่ … ลงบัญชีไปแล้ว — ต้องถอนการลงบัญชีวันนั้นก่อน (แท็บแดชบอร์ด) แล้วค่อยแก้บิล"*
+3. ย้ายวันขายไปวันที่*ปลายทาง*ลงบัญชีแล้ว → `raise` เช่นกัน
+4. ผ่านด่านแล้วแตะแค่ `bar_sale.business_date/method` + สถิติลูกค้า — **ไม่มี `transactions` ในฟังก์ชันนี้เลย**
+
+ยืนยันทั้ง repo: ฟังก์ชันบาร์ที่เขียน `transactions` มี **2 ตัวเท่านั้น** — `fn_bar_post_day` (insert) และ `fn_bar_unpost_day` (update `status='ยกเลิก'` ตาม `bar_post.tx_ids`) · โค้ด TS ใน `lib/bar` / `app/(app)/bar` ไม่อ่าน/เขียน `transactions` ตรงสักจุด
+⇒ **ไม่มีทางที่แถวรวมถูกแก้หลังลงบัญชีจากฝั่งบาร์** · แถวเต็มรูปอยู่ใน `tx_ids` ชุดเดียวกัน ถอน/ลงใหม่ไปพร้อมกันเสมอ
+★ งานนี้เติมด่านใน `fn_bar_edit_sale` แค่ "ย้ายวันขายของบิลที่มีใบเต็มรูปปกติ" (ข้อ 4.4) — ด่านเดิมทั้ง 3 ข้อคงไว้ทุกตัวอักษร
+
+### 0.2 🔴 ล็อกแถว `source='bar'` จากฝั่งบัญชี — **ตอนนี้ไม่มีล็อก (ยกเว้นย้ายกิจการ)**
+
+ผู้คุมขอให้แถวเต็มรูป "ติดล็อกเดียวกับแถวรวมรายวันเดิม" — ไล่แล้ว **แถวรวมรายวันเดิมไม่ได้ถูกล็อก**:
+
+| ทาง | ด่านที่มีจริง | แถว `source='bar'` |
+|---|---|---|
+| ค้นบิล → **แก้ไข** (`BillsTab` `canEdit` → `updateTransactionAction` → `fn_edit_transaction` นิยามล่าสุด 0113) | `canEdit` ดูแค่ สถานะ · กลุ่มงวด/โอน · ประเภท (รายรับ/รายจ่าย/ใบเช็คราคา/สำรองจ่าย) · DB ดู `source` **เฉพาะตอนย้ายกิจการ** (`not in ('ui','migration','claude')` → ปฏิเสธ) | ✏️ **แก้ยอด/VAT/คู่ค้า/วันที่ ได้** |
+| ค้นบิล / ลูกหนี้-เจ้าหนี้ → **ยกเลิก** (`canVoid` → `voidTransactionAction` → `fn_void_transaction` 0011 · invoker + RLS) | ไม่ดู `source` เลย | 🗑️ **ยกเลิกได้** |
+| ค้นบิล → ย้ายกิจการ (`entityMoveBlock` + DB 0094/0113) | `MOVABLE_SOURCES = ui/migration/claude` · ข้อความ `SOURCE_FIX.bar` | 🔒 ล็อก |
+| connector `edit_bill` (`lib/connector/tools.ts:976`) | `source !== 'claude'` → ปฏิเสธ | 🔒 ล็อก · connector **ไม่มี** tool ยกเลิกบิล |
+
+**ผลของช่องโหว่เดิม (ก่อน F2)**: ยกเลิกแถวรวมจากค้นบิล → `bar_post` ยังเป็น `ปกติ` → แดชบอร์ดบาร์บอกว่าลงแล้ว · ลงใหม่ไม่ได้ ("ลงบัญชีไปแล้ว") · ยอด+VAT ของวันนั้นหายจาก ภพ.30 เงียบ ๆ (ต้องถอนแล้วลงใหม่ถึงจะกลับ) · แก้ยอดแถวรวม = ตัวเลขบัญชีไม่ตรงกับบิลบาร์
+**F2 ทำให้เดิมพันสูงขึ้น**: แถวเต็มรูปมีชื่อ/เลขภาษีผู้ซื้อ — แก้คู่ค้า/VAT จากค้นบิล = รายงานภาษีขายไม่ตรงกับใบที่อยู่ในมือลูกค้า
+
+⇒ ไม่ใช่สิ่งที่ "ยืนยันว่าติดล็อกเดิม" ได้ · เสนอทางให้ผู้คุมตัดสิน (**Q11**):
+
+- **ทาง ก (เสนอ)** — ล็อกแถว `source='bar'` ใน 0132 ทั้ง 2 ชั้น
+  - DB: trigger `trg_bar_tx_guard` (BEFORE UPDATE OR DELETE on `transactions` · แพตเทิร์นเดียวกับ `trg_advance_guard` D119) — แถว `old.source='bar'` ห้ามเปลี่ยน `status` · ยอด/VAT/WHT · `contact_*` · `tax_invoice_*` · `transaction_date` · `entity_id` · ห้ามลบ — **ยกเว้น**มีธง `set_config('app.bar_tx', '1', true)` ที่ตั้งใน `fn_bar_post_day` / `fn_bar_unpost_day` เท่านั้น
+    · 🪤 ต้องปล่อย `account_name` (เปลี่ยนชื่อบัญชี `fn_rename_bank_account` 0089 อัปเดตทุกแถว) และ `category`/`description` (แก้หมวดหลังลงบัญชีไม่กระทบภาษี — หรือจะล็อกด้วยก็ได้ ถามเจ้าของ)
+    · ⇒ `fn_bar_unpost_day` (0065) ต้องถูกยกมาเติมธง 1 บรรทัด (แผนรอบ 1 บอกว่าไม่แตะ — เปลี่ยน)
+  - จอ: `canEdit`/`canVoid` ใน `BillsTab`/`ApArTab` → ปุ่มเทา + เหตุผลบนจอใช้ข้อความ `SOURCE_FIX.bar` เดิม ("ถอนการลงบัญชีวันนั้นที่ บาร์ → แดชบอร์ด แล้วลงใหม่") · ประโยคตัดสินใน `lib/accounting/entityMove.ts` (หรือไฟล์ใหม่ `txLock.ts`) ที่มีเทสคุม
+  - เทสคู่ตรงข้าม (`tests/tenant/bar-tax-invoice.test.ts`): หัวหน้าบัญชียกเลิก/แก้ยอด แถวรวม **และ** แถวเต็มรูป → error ไทย · ถอน/ลงใหม่จากบาร์ → ได้ · เปลี่ยนชื่อบัญชีที่แถวบาร์ใช้ → ได้ · แถว `source='ui'` แก้/ยกเลิกได้เหมือนเดิม
+  - ⚠️ แตะไฟล์ฝั่งบัญชี (`BillsTab`/`ApArTab`/lib) แต่ **ไม่แตะสูตร ภพ.30** (`calc.ts`)
+- **ทาง ข** — F2 ไม่แตะเรื่องล็อก (แถวเต็มรูปมีช่องโหว่เท่ากับแถวรวมเดิม) · แยกเป็นงานใหม่ "ล็อกบิลที่ระบบสร้างทุก source (bar · sales · payroll · tax)" — sales/payroll/tax น่าจะมีช่องเดียวกัน (ยังไม่ได้ไล่)
+- ผมเสนอ **ทาง ก เฉพาะ `bar`** ในงานนี้ + จดงานแยกสำหรับ source อื่น — เพราะ F2 คือจุดที่แถวบาร์เริ่มมีข้อมูลผู้ซื้อที่ต้องตรงกับเอกสารในมือลูกค้า
+
+### 0.3 ลบคู่ค้าที่ใบเต็มรูปอ้างอยู่ (D125 · D195)
+
+ทางลบคู่ค้าในแอปมีทางเดียว: บัญชี → ตั้งค่า → คู่ค้า (`SettingsTab` → `deleteContactAction` → `.from("contacts").delete()` ตรง) → error ผ่าน `mapDbError()`
+FK `bar_tax_invoice (tenant_id, contact_id) → contacts` (ไม่ใส่ `on delete`) ⇒ Postgres ตอบ `23503 … update or delete on table "contacts" … is still referenced` ⇒ ตัวแปลเดิม (D195) คืน **"ลบไม่ได้ — มีรายการอื่นอ้างอิงข้อมูลนี้อยู่"** — อ่านรู้เรื่อง ไม่ใช่ FK ดิบ · ใช้ตัวเดิม ไม่เพิ่มข้อความใหม่
+★ พฤติกรรมเดียวกับคู่ค้าที่มีบิลบัญชีอยู่แล้ว (`transactions_contact_id_fkey` 0027) · และในทางปฏิบัติแถว `transactions` เต็มรูปที่ลงบัญชีแล้วก็อ้างคู่ค้าตัวเดียวกันอยู่ก่อนแล้ว
+เทส: `bar-tax-invoice.test.ts` ลบคู่ค้าที่ใบอ้าง (ล็อกอินหัวหน้าบัญชี) → error code 23503 + `mapDbError` ได้ข้อความข้างบน · ลบคู่ค้าที่ไม่มีใครอ้าง → ได้
+
+### 0.4 RLS — ยกจาก policy ของ `bar_sale` ตัวจริง (หลัง 0120 + ห่อ 0126)
+
+ของจริงบน DB ตอนนี้ (`20261204000126_rls_initplan_wrap.sql:144-149` · ต้นทาง 0120:200-204):
+
+```sql
+alter policy bar_sale_sel on public.bar_sale
+  using (((tenant_id = ( SELECT my_tenant() AS my_tenant)) AND (entity_id = ( SELECT my_current_entity() AS my_current_entity)) AND (select has_cap('bar.read'::text))));
+alter policy bar_sale_w on public.bar_sale
+  using (… (select has_cap('bar.write'::text)) …) with check (… เหมือน using …);
+```
+
+ของ `bar_tax_invoice` = **`bar_sale_sel` คำต่อคำ** เปลี่ยนแค่ชื่อ policy/ตาราง:
+
+```sql
+alter table bar_tax_invoice enable row level security;
+create policy bar_tax_invoice_sel on bar_tax_invoice for select
+  using (((tenant_id = ( SELECT my_tenant() AS my_tenant)) AND (entity_id = ( SELECT my_current_entity() AS my_current_entity)) AND (select has_cap('bar.read'::text))));
+```
+
+- **ไม่ยก `bar_sale_w`** โดยตั้งใจ: `bar_sale` มี write policy เพราะจอแก้บางช่องตรง · `bar_tax_invoice` เขียนผ่าน RPC definer เท่านั้น — แบบเดียวกับ `bar_post` ซึ่งมีแค่ `bar_post_sel` (0126:101 · หน้าตาเดียวกับ `bar_sale_sel` ทุกตัวอักษร) ⇒ ไม่มี policy เขียน = ยิงตรงไม่ได้แม้มี grant
+- grant: `revoke all on table bar_tax_invoice from public, anon, authenticated;` → `grant select … to authenticated;` → `grant all … to service_role;` + sequence ของ `id` (D99/D118 · ไฟล์เดียวกับ `create table`) · `db:audit-grants` + `fn_audit_rls_policies` (D199) ต้องผ่าน
+
+### 0.5 ข้อมูลเดิมต้องไม่ขยับ — `scripts/bar-snapshot.ts` ก่อน/หลัง (แพตเทิร์น D191)
+
+สคริปต์มีอยู่แล้ว (อ่านอย่างเดียว · service role) ครอบ: ทุกตารางบาร์ 23 ตัว · `transactions source='bar'` ต่อกิจการต่อเดือน · ค่าตั้ง `bar_*` · **เลขถัดไปของ `bar_bill`/`bar_rcpt`** (ตัวที่ 0132 แตะผ่าน `fn_doc_nos` ทะเบียนร่วม)
+- ใช้โหมดปกติ + `--compare` (**ไม่ใช้** `--precheck`/`--verify-bound` — สองโหมดนั้นเป็นด่านของ 0120)
+- 🚫 ไม่แก้สคริปต์ก่อนลง 0132 (เติมตารางใหม่ = คีย์แฮชเปลี่ยน เทียบก่อน/หลังไม่ได้) — เติม `bar_tax_invoice` + `bar_tax` ทีหลังใน F2-6
+- ด่านเข้า F2-1/F2-2 อยู่ในตารางข้อ 11 · การรันกับ DB จริงทั้ง 2 ก้อน (`--env=.env.local.production-backup` ฯลฯ) **ผู้คุมขออนุญาตเจ้าของ** ก่อน — เวิร์กทรีนี้ไม่รันกับ DB จริงเอง
+
+### 0.6 นอกขอบเขตงานนี้ (จดไว้ ไม่ทำ)
+
+- ยกเลิก/ลดหนี้ใบเต็มรูป**ในเดือนที่ยื่น ภพ.30 แล้ว** (= ใบลดหนี้ · แบบ D159/D160 ฝั่งขาย) — งานนี้ยกเลิกใบได้เฉพาะวันที่ยังไม่ลงบัญชีเท่านั้น
+- ล็อกบิลระบบ source อื่น (sales/payroll/tax) — ถ้าผู้คุมเลือก 0.2 ทาง ก
 
 ---
 
@@ -36,7 +122,7 @@
 
 ---
 
-## 2. โมเดลข้อมูล (migration 0131)
+## 2. โมเดลข้อมูล (migration 0132)
 
 ### 2.1 ตารางใหม่ `bar_tax_invoice` — 1 แถว = ใบเต็มรูป 1 ใบที่เคยออก (รวมใบที่ยกเลิก)
 
@@ -91,7 +177,7 @@ create unique index bar_tax_invoice_no   on bar_tax_invoice (tenant_id, entity_i
 - ค่าปริยาย **`BT-YYMMDD-001`** (prefix `BT` · รีเซ็ตรายวัน · 3 หลัก — รูปเดียวกับ `B`/`BR`) — ตั้งรูปแบบเองได้ที่ ตั้งค่า → เลขเอกสาร (prefix อาจให้เจ้าของเลือก — Q5)
 - นับ**ต่อกิจการ** (เหมือน bar_* ทุกชุด · `fn_doc_entity_for` คืนกิจการที่ส่งมาอยู่แล้ว)
 - 🚨 **ชนกับเลขอย่างย่อไม่ได้ทั้งโดยค่าปริยายและโดยผู้ใช้ตั้งเอง**: ค่าปริยาย prefix ต่างกัน แต่ผู้ใช้ตั้ง prefix `bar_tax` = `BR` ได้ ⇒ ใน `fn_doc_nos` ให้ `bar_rcpt` กับ `bar_tax` **ใช้ทะเบียนร่วมกัน** (ทั้งคู่เห็น `rcpt_no` ∪ `tax_no`) แบบที่ชุด `sales_*` ใช้ทะเบียนร่วมกันทั้งหมด (D159) — ตัวนับ "ข้ามเลขที่ใช้แล้วเสมอ" (D100) จึงไม่มีวันออกเลขซ้ำ
-- จุดที่ต้องเติม (ยกฟังก์ชันจากนิยามล่าสุดด้วย **สคริปต์ + diff** `scripts/gen-0131.mjs` — ห้ามพิมพ์มือ D79/D85):
+- จุดที่ต้องเติม (ยกฟังก์ชันจากนิยามล่าสุดด้วย **สคริปต์ + diff** `scripts/gen-0132.mjs` — ห้ามพิมพ์มือ D79/D85):
   - `fn_doc_types()` (ล่าสุด 0106) · `fn_doc_default()` (0106) · `fn_doc_nos()` (0116)
   - `fn_doc_key()` ไม่ต้องแก้ (กิ่ง `bar_` ใช้ prefix+entity+วัน อยู่แล้ว — `BT-…` ไม่ชน `BR-…`)
   - `fn_doc_issue_guard()` ไม่ต้องแก้ (กิ่ง `bar_` → `bar_guard(…,'bar.write')` + `entity_guard`)
@@ -165,14 +251,14 @@ create unique index bar_tax_invoice_no   on bar_tax_invoice (tenant_id, entity_i
    category = p_category · contact_id/contact_name = ของใบ · tax_invoice_no = tax_no · tax_invoice_date = issue_date
    base_amount = amount_after_discount = ใบ.base · vat_amount = ใบ.vat · net_amount = ใบ.gross · source 'bar'
    description 'ยอดขายบาร์ … · ใบกำกับภาษีเต็มรูป BT-… (บิล B-…)'
-   tx_ids += ทุกแถว (ถอนบัญชี fn_bar_unpost_day เดิมยกเลิกครบทุกแถวโดยไม่ต้องแก้)
+   tx_ids += ทุกแถว (ถอนบัญชี fn_bar_unpost_day ยกเลิกครบทุกแถวด้วยกลไกเดิม — ตาม `tx_ids`)
    bar_post.totals เพิ่มคีย์ "full" = [{tax_no, sale_no, tx_id, gross, vat}] (แดชบอร์ดแสดงได้ · ของเดิมคีย์ตามวิธีไม่ขยับ)
 ```
 
 - 🪤 ด่าน "วันนั้นไม่มีบิลที่ปิดแล้ว" เดิมยังถูก (นับบิลทั้งหมดของวัน ไม่ใช่เฉพาะแถวรวม)
 - 🪤 วันที่**ทุกบิล**เป็นเต็มรูป → แถวรวมไม่มีสักแถว (loop ไม่วน) ไม่ใช่แถวยอด 0
 - ช่วงเลขอย่างย่อในแถวรวม (`min/max rcpt_no`) คิดจาก**บิลที่เหลือ**เท่านั้น — ช่วงอาจคร่อมเลขที่ถูกแทนแล้ว (Q6)
-- `fn_bar_unpost_day` **ไม่แก้**
+- `fn_bar_unpost_day` — ตรรกะไม่แก้ · ถ้าผู้คุมเลือก 0.2 ทาง ก ยกมาเติมธง `set_config('app.bar_tx','1',true)` บรรทัดเดียว (ฝั่ง `fn_bar_post_day` ก็เติมเหมือนกัน)
 
 ### 4.4 ด่านบนฟังก์ชันเดิม (ยกด้วยสคริปต์ทุกตัว)
 
@@ -206,7 +292,10 @@ create unique index bar_tax_invoice_no   on bar_tax_invoice (tenant_id, entity_i
    - ยกเลิกใบ → ลงบัญชี → บิลกลับเข้าแถวรวม · ออกใหม่ได้เลขใหม่ · เลขเก่าไม่ถูกใช้ซ้ำ
    - กิจการไม่จด VAT → ออกไม่ได้ · ข้อมูลผู้ซื้อขาดทีละช่อง 4 ช่อง → ไม่ได้ (ยิง RPC ตรง)
    - สิทธิ์: พนักงานบาร์ออกได้/ยกเลิกไม่ได้ (ตาม Q8) · หัวหน้าบาร์ยกเลิกได้ · คนนอกกิจการ/แท็บค้างกิจการเก่า → บล็อก
-   - ยกเลิกบิล/ย้ายวันขาย ของบิลที่มีใบเต็มรูป → บล็อก · เปลี่ยนวิธีรับเงิน → ได้
+   - ยกเลิกบิล/ย้ายวันขาย ของบิลที่มีใบเต็มรูป → บล็อก · เปลี่ยนวิธีรับเงิน (วันยังไม่ลงบัญชี) → ได้ · วันลงบัญชีแล้ว → บล็อกตามด่านเดิม (ข้อ 0.1)
+   - ล็อกฝั่งบัญชี (ถ้า Q11 = ทาง ก): ยกเลิก/แก้ยอด แถวรวม+แถวเต็มรูป จากค้นบิล → error ไทย · ถอน/ลงใหม่จากบาร์ → ได้ · เปลี่ยนชื่อบัญชี → ได้ · แถว `source='ui'` → แก้/ยกเลิกได้เหมือนเดิม
+   - ลบคู่ค้าที่ใบอ้าง → `23503` → `mapDbError` = "ลบไม่ได้ — มีรายการอื่นอ้างอิงข้อมูลนี้อยู่" · คู่ค้าที่ไม่มีใครอ้าง → ลบได้ (ข้อ 0.3)
+   - ข้อมูลทดสอบทุกชิ้นชื่อขึ้นต้น `ทดสอบ D224` (ไม่ชนบิล `ทดสอบ D226-QA` ของเซสชันเทสเบราว์เซอร์)
    - `contacts`: เลขภาษี+สาขาตรงคู่ค้าเดิม → ใช้ตัวเดิม · ชื่อชนแต่เลขต่าง → error · ใหม่ → สร้าง
    - เลขชุด: ตั้ง prefix `bar_tax` = `BR` เอง → เลขไม่ชนกับอย่างย่อ (ทะเบียนร่วม)
 3. `npm run test:tenant` ทั้งชุด (บาร์เดิม 55+ เทสต้องผ่านโดยไม่แก้ไฟล์เทส) · `npm run db:audit-grants`
@@ -254,7 +343,7 @@ create unique index bar_tax_invoice_no   on bar_tax_invoice (tenant_id, entity_i
 
 ## 9. ความปลอดภัย / RLS / grant
 
-- `bar_tax_invoice`: RLS on · select policy `tenant_id = (select my_tenant()) and entity_id = (select my_current_entity()) and (select has_cap('bar.read'))` (ห่อตาม D199) · **ไม่มี insert/update/delete policy** (เขียนผ่าน RPC เท่านั้น) · grant ในไฟล์เดียวกัน: `revoke all … from public, anon, authenticated` แล้ว `grant select … to authenticated` · `grant all … to service_role` (D99/D118) · sequence ของ `id` ด้วย
+- `bar_tax_invoice`: RLS + grant ตามข้อ **0.4** (ยก `bar_sale_sel` คำต่อคำ · ไม่มี policy เขียน แบบ `bar_post`)
 - RPC ใหม่: `revoke execute … from public, anon, authenticated` แล้ว `grant execute … to authenticated` (D99) · `set search_path = public`
 - "วันนี้" ใน SQL = `fn_today_th()` ห้าม `current_date`
 - `lib/shared/tenantTables.ts` เติมตาราง + ป้าย "ใบกำกับภาษีเต็มรูป (บาร์)" + กลุ่ม audit (จะ audit ด้วย trigger `edit_log` ไหม: เสนอ **ไม่** — แถวเก็บผู้ออก/ผู้ยกเลิก/เหตุผลในตัวเองแบบ `bar_post` · ★ แต่ upsert `bar_customer`/insert `contacts` ผ่าน trigger audit เดิมของตารางนั้นถ้ามี)
@@ -267,8 +356,8 @@ create unique index bar_tax_invoice_no   on bar_tax_invoice (tenant_id, entity_i
 
 | ไฟล์ | อะไร |
 |---|---|
-| `scripts/gen-0131.mjs` + `scripts/gen/0131-header.sql` | สร้าง migration: DDL ตาราง/RLS/grant + ยกฟังก์ชัน 7 ตัวจากนิยามล่าสุด + diff + นับวงเล็บก่อนเขียน (บทเรียน 0070) |
-| `supabase/migrations/2026122x000131_bar_tax_invoice.sql` | ผลจากสคริปต์ (ห้ามแก้มือ) |
+| `scripts/gen-0132.mjs` + `scripts/gen/0132-header.sql` | สร้าง migration: DDL ตาราง/RLS/grant + ยกฟังก์ชันจากนิยามล่าสุด**หลัง rebase** + diff + นับวงเล็บก่อนเขียน (บทเรียน 0070) — `fn_doc_types` `fn_doc_default` `fn_doc_nos` `fn_mig_truncate` `fn_bar_post_day` `fn_bar_void_sale` `fn_bar_edit_sale` (+ `fn_bar_unpost_day` + trigger `trg_bar_tx_guard` ถ้า 0.2 ทาง ก) |
+| `supabase/migrations/2026122x000132_bar_tax_invoice.sql` | ผลจากสคริปต์ (ห้ามแก้มือ) |
 | `lib/bar/taxInvoice.ts` (+test B31) | กติกาผู้ซื้อ · ข้อความขาด · สิทธิ์ปุ่ม/เหตุผลเทา · ประกอบเนื้อหาใบจากค่าแช่ |
 | `lib/bar/taxInvoiceDoc.ts` (+test) | HTML A4 สำหรับ `showDocWindow` |
 | `lib/bar/receipt.ts` · `print80.ts` · `layout.ts` (+tests เดิมต้องผ่านไม่แก้) | DocKind `tax-full` |
@@ -281,7 +370,9 @@ create unique index bar_tax_invoice_no   on bar_tax_invoice (tenant_id, entity_i
 | `docs/DECISIONS.md` D224 · `docs/PROGRESS_LOG.md` · `CLAUDE.md` (แถวย่อ + กติกา) · `docs/TESTING.md` ส่วนที่ 167 · `docs/GOLIVE_CHECKLIST.md` · `docs/NEXT_STEPS.md` (ปิดข้อ ก.) · `docs/BAR_POS_PLAN.md` 25.4 | DoD |
 | `supabase/seed/seed_bar.sql` หรือ seed ใหม่ `seed_bar_f2.sql` + cleanup (marker `T-`/"ทดสอบ"/EID99 · ลบแถว `integration_log` ไม่เกี่ยว · ลบ contacts ที่สร้างในรอบเทส) | ชุดเทสผู้ใช้ |
 
-ไม่แตะ: `lib/accounting/**` (ภพ.30) · `fn_bar_unpost_day` · ตารางผลิต/ขาย
+ถ้า 0.2 ทาง ก เพิ่ม: `app/(app)/accounting/_components/BillsTab.tsx` · `ApArTab.tsx` (`canEdit`/`canVoid` + เหตุผลบนจอ) · `lib/accounting/entityMove.ts` (ใช้ `SOURCE_FIX.bar` เดิม · ส่งออกตัวตัดสิน + เทส)
+
+ไม่แตะ: `lib/accounting/calc.ts` และสูตร/รายงาน ภพ.30 ทั้งหมด · ตารางผลิต/ขาย · `scripts/bar-snapshot.ts` จนกว่าจะลง 0132 เสร็จ (ข้อ 0.5)
 
 ---
 
@@ -290,8 +381,8 @@ create unique index bar_tax_invoice_no   on bar_tax_invoice (tenant_id, entity_i
 | # | เฟสย่อย | ผ่านเมื่อ |
 |---|---|---|
 | F2-0 | `lib/bar/taxInvoice.ts` + golden B31 (กติกาผู้ซื้อ · ข้อความ · สูตรยอดใช้ `vatFromGross` เดิม) | `npm run test` |
-| F2-1 | `gen-0131.mjs` + migration 0131 (ตาราง · RLS · grant · เลข `bar_tax` · RPC ใหม่ 2 · ยก 5 ตัว + `fn_mig_truncate`) + `docNumbering.ts`/`tenantTables.ts` + เทสอ่านซอร์ส | `test` ผ่าน · `db:push:all` **dry-run** ผ่าน → 🛑 **หยุดรายงานผู้คุม** (ห้าม `--apply`) |
-| F2-2 | `tests/tenant/bar-tax-invoice.test.ts` | รันได้หลังผู้คุมขออนุญาตลง DB แล้วเท่านั้น · `test:tenant` ทั้งชุดเขียว · `db:audit-grants` |
+| F2-1 | rebase บน `main` · `gen-0132.mjs` + migration 0132 (ตาราง · RLS · grant · เลข `bar_tax` · RPC ใหม่ 2 · ยกฟังก์ชันเดิม + `fn_mig_truncate` · ล็อก 0.2 ถ้าได้รับเลือก) + `docNumbering.ts`/`tenantTables.ts` + เทสอ่านซอร์ส | `test` ผ่าน · `db:push:all` **dry-run** ผ่าน → 🛑 **หยุดรายงานผู้คุม** (ห้าม `--apply`) · ส่งคำสั่ง snapshot **ก่อนลง** ให้ผู้คุม: `npx tsx scripts/bar-snapshot.ts --env=<ไฟล์ env ของ DB นั้น> --out=<นอก repo>/bar-before-0132-<db>.json` ทั้ง 2 DB |
+| F2-2 | (ผู้คุม/เจ้าของลง 0132 แล้ว) snapshot **หลังลง** `--out=…after… --compare=…before…` ทั้ง 2 DB ต้องขึ้น **✅ เหมือนกันทุกกิจการ** (ตารางบาร์ · แถวบัญชี source=bar · ค่าตั้ง · เลขบิล/อย่างย่อถัดไป) — ❌ = หยุด ไม่ทำต่อ · แล้ว `tests/tenant/bar-tax-invoice.test.ts` | snapshot เท่าเดิม · `test:tenant` ทั้งชุดเขียว (เทสบาร์เดิมไม่แก้ไฟล์) · `db:audit-grants` |
 | F2-3 | ใบพิมพ์ A4 + 80 มม. (`taxInvoiceDoc.ts` · DocKind `tax-full`) + เทส | `test` |
 | F2-4 | จอ: ป๊อปอัพ · PosTab · HistoryTab · แดชบอร์ด · ตั้งค่าเลข · actions/data | `build` (หยุด dev server ก่อน D96) · `lint` · `test` |
 | F2-5 | เบราว์เซอร์ (พอร์ต 3001 · `/browser-qa`): ออกใบบิลวันนี้ → พิมพ์ A4/80 → ลงบัญชี → ภพ.30 เห็นแถวผู้ซื้อ + ยอดรวมเท่าเดิม → ถอน → ยกเลิกใบ → ลงใหม่ → แถวรวมกลับ · ออกย้อนหลังวันที่ลงแล้ว (ปุ่มเทา+เหตุผล) · กิจการไม่จด VAT (เทา) · จอมือถือ 360px · พิสูจน์ 2 ทิศ | ภาพหลักฐาน |
@@ -317,6 +408,10 @@ create unique index bar_tax_invoice_no   on bar_tax_invoice (tenant_id, entity_i
 - **Q9 — แบบใบพิมพ์**: A4 อย่างเดียว · 80 มม. อย่างเดียว · หรือทั้งคู่ (แผนตั้งต้น: ทั้งคู่)
 - **Q10 — ปุ่มในกิจการไม่จด VAT**: เทา+เหตุผล (กติกา D86) หรือซ่อน
 
+**สำหรับผู้คุม (โครงสร้าง)**
+
+- **Q11 — ล็อกแถว `source='bar'` จากฝั่งบัญชี** (ข้อ 0.2): ทาง ก ทำใน 0132 เฉพาะ bar (เสนอ) · หรือทาง ข แยกงานใหม่ทุก source · ถ้า ก: ล็อก `category`/`description` ด้วยไหม (ผมเสนอปล่อย — ไม่กระทบภาษี)
+
 ---
 
 ## 13. ความเสี่ยงที่รู้อยู่แล้ว
@@ -324,4 +419,5 @@ create unique index bar_tax_invoice_no   on bar_tax_invoice (tenant_id, entity_i
 - **เศษสตางค์ ภพ.30**: แยกบิลออกจากกลุ่ม = ถอด VAT 2 ครั้งแทน 1 → ฐานรวมของเดือนอาจต่างจากเดิม ≤ 0.01 ต่อแถวที่แยก (ทิศใดก็ได้) · ยอดเงินรับจริง (`net_amount`) ไม่ต่าง · เทสล็อกขอบเขตเป็นตัวเลข
 - **คู่ค้าซ้ำในทะเบียน**: ข้อมูลเก่ามีคู่ค้าเลขภาษีเดียวกันหลายแถว → RPC เลือกแถวแรก (ไม่ล้ม) · อาจไม่ใช่แถวที่ผู้ใช้คิด — รายงานใน toast ว่าผูกกับ C-xxxx
 - **ลบลูกค้าบาร์ (PDPA)**: ใบเต็มรูปยังเก็บชื่อ/ที่อยู่/เลขภาษีของผู้ซื้อ (เป็นเอกสารภาษีที่ต้องเก็บ 5 ปี) · `contacts` ก็ยังมี — ต้องเขียนในป๊อปอัพลบลูกค้าว่าใบกำกับที่ออกไปแล้วไม่ถูกลบ (หรือถาม Q2 พ่วง)
+- **ใบแช่เลขภาษี แต่ ภพ.30 อ่าน `contacts` สด**: แก้เลขภาษี/สาขาของคู่ค้าทีหลัง (บัญชี → ตั้งค่า → คู่ค้า) ⇒ ภพ.30 เดือนนั้นพิมพ์ค่าใหม่ แต่ใบที่ออกไปแล้ว (และ `bar_tax_invoice`) ยังเป็นค่าเดิม = รายงานกับใบไม่ตรงกัน · **พฤติกรรมเดียวกับบิลบัญชีทั่วไปทั้งแอป** (`loadContactMap` อ่านสดทุกครั้ง) — ไม่แก้ในงานนี้ แค่จด
 - **การอนุมัติจากสรรพากร**: การออกใบกำกับภาษี (อย่างย่อ/เต็มรูป) ด้วยเครื่อง POS อาจต้องขออนุมัติ — ลง `GOLIVE_CHECKLIST` เพิ่มจากข้อเดิมของ 25.6
