@@ -187,6 +187,75 @@ export function replacedStampText(taxNo: string | null | undefined): string | nu
   return n ? `ถูกแทนด้วยใบกำกับภาษีเต็มรูปเลขที่ ${n}` : null;
 }
 
+// ── ใบที่ออกแล้ว (ค่าแช่จาก `bar_tax_invoice`) — ใบพิมพ์ทั้ง A4 และ 80 มม. ประกอบจากตัวนี้เท่านั้น ──
+
+/** หัวกระดาษ — คำว่า "ใบกำกับภาษี" ขึ้นก่อนและเด่น (ม.86/4) · บิลรับเงินแล้วทุกใบ จึงเป็นใบเสร็จในตัว */
+export const TAX_FULL_TITLE = "ใบกำกับภาษี/ใบเสร็จรับเงิน";
+/** ตราบนใบที่ยกเลิกแล้วพิมพ์ซ้ำ — ใบที่ยกเลิกต้องบอกบนกระดาษเสมอ (แบบ `voidStamp` ของบิล) */
+export const TAX_VOID_STAMP = "ใบกำกับภาษีนี้ถูกยกเลิก";
+
+export type TaxInvoiceRecord = {
+  taxNo: string;
+  saleNo: string;
+  /** วันที่บนใบ = วันขายของบิล (Q3) */
+  issueDate: string;
+  status: "ปกติ" | "ยกเลิก";
+  buyer: TaxBuyer;
+  gross: number;
+  base: number;
+  vat: number;
+  /** เลขใบอย่างย่อของบิลเดียวกัน (ออกแทน…) */
+  abbrNo: string | null;
+  /** เลขใบเต็มรูปที่ถูกยกเลิกแล้วใบนี้ออกแทน */
+  replacesNo: string | null;
+  voidReason: string | null;
+};
+
+/** แถว `bar_tax_invoice` (snake_case จาก DB) → ค่าที่ใบพิมพ์ใช้ */
+export function taxInvoiceFromRow(r: Record<string, unknown>): TaxInvoiceRecord {
+  const s = (k: string) => (r[k] == null ? null : String(r[k]));
+  return {
+    taxNo: String(r.tax_no ?? ""),
+    saleNo: String(r.sale_no ?? ""),
+    issueDate: String(r.issue_date ?? ""),
+    status: r.status === "ยกเลิก" ? "ยกเลิก" : "ปกติ",
+    buyer: {
+      name: String(r.buyer_name ?? ""),
+      address: String(r.buyer_address ?? ""),
+      taxId: String(r.buyer_tax_id ?? ""),
+      branch: String(r.buyer_branch ?? ""),
+    },
+    gross: Number(r.gross),
+    base: Number(r.base),
+    vat: Number(r.vat),
+    abbrNo: s("abbr_no"),
+    replacesNo: s("replaces_no"),
+    voidReason: s("void_reason"),
+  };
+}
+
+/**
+ * สาขาที่พิมพ์บนใบ
+ * · ผู้ซื้อ:  = ไม่ระบุ ⇒ **ไม่พิมพ์** (D223 — บุคคลธรรมดาไม่มีสาขา) · สำนักงานใหญ่ · 00002 → "สาขาที่ 00002"
+ * · ผู้ขาย (`entities.branch`): ว่าง/-/00000 = สำนักงานใหญ่ (กติกาเดียวกับ `formatBranch` ของ ภพ.30)
+ */
+export function branchText(branch: string | null | undefined, who: "buyer" | "seller"): string | null {
+  const b = String(branch ?? "").trim();
+  if (who === "buyer" && b === "") return null;
+  if (b === "" || b === "-" || b === BRANCH_HQ || b === "00000") return BRANCH_HQ;
+  return `สาขาที่ ${/^[0-9]{1,4}$/.test(b) ? b.padStart(5, "0") : b}`;
+}
+
+/** บรรทัดอ้างอิงใต้เลขที่ (Q6) — ใบอย่างย่อที่ใบนี้แทน · ใบเต็มรูปเดิมที่ถูกยกเลิก */
+export function taxRefLines(rec: Pick<TaxInvoiceRecord, "abbrNo" | "replacesNo">): string[] {
+  return [replacesAbbrText(rec.abbrNo), replacesFullText(rec.replacesNo)].filter((x): x is string => Boolean(x));
+}
+
+/** ชื่อไฟล์/ป้ายหน้า — "ใบกำกับภาษี BT261110-001" */
+export function taxInvoiceDocTitle(taxNo: string): string {
+  return `ใบกำกับภาษี ${taxNo}`.trim();
+}
+
 function dmy(iso: string): string {
   const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;

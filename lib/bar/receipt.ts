@@ -25,10 +25,22 @@ import {
   type ReceiptLayout,
   type ResolvedLayout,
 } from "./layout";
+import {
+  TAX_FULL_TITLE,
+  TAX_VOID_STAMP,
+  branchText,
+  replacedStampText,
+  taxRefLines,
+  type TaxInvoiceRecord,
+} from "./taxInvoice";
 
 export type BarSaleStatus = "เปิดอยู่" | "ปกติ" | "ยกเลิก";
 
-export type DocKind = "bill-unpaid" | "bill-paid" | "receipt";
+/**
+ * `tax-full` = ใบกำกับภาษี**เต็มรูป** (D224) — ประกอบจากค่าที่แช่ไว้ใน `bar_tax_invoice` เท่านั้น
+ *   (ผู้ซื้อ · วันที่ · ยอดก่อนภาษี/VAT) ไม่อ่านลูกค้าบาร์สด · ไม่มี QR (จ่ายแล้วทุกใบ)
+ */
+export type DocKind = "bill-unpaid" | "bill-paid" | "receipt" | "tax-full";
 
 /**
  * ── หัวกระดาษของกิจการที่จด VAT (D96 เฟส F) ─────────────────────────────────
@@ -41,6 +53,7 @@ const TITLE_VAT: Record<DocKind, string> = {
   "bill-unpaid": "ใบแจ้งรายการ",
   "bill-paid": "ใบแจ้งรายการ",
   receipt: "ใบเสร็จรับเงิน/ใบกำกับภาษีอย่างย่อ",
+  "tax-full": TAX_FULL_TITLE,
 };
 
 export type ReceiptSeller = {
@@ -75,6 +88,16 @@ export type ReceiptInput = {
   rcptNo?: string | null;
   /** ขอออกใบเสร็จรับเงินหรือยัง */
   wantReceipt?: boolean;
+  /**
+   * D224 — พิมพ์ "ใบกำกับภาษีเต็มรูป" ใบนี้ (ค่าแช่จาก `bar_tax_invoice`) · มีค่า = ชนิด `tax-full` เสมอ
+   * 🚨 ผู้ซื้อ/วันที่/ยอดภาษีบนใบมาจากตัวนี้ ไม่ใช่ `buyer` · `totals` (ลูกค้าแก้/ลบทีหลังได้ — ใบที่ออกไปแล้วต้องไม่เปลี่ยน)
+   */
+  taxInvoice?: TaxInvoiceRecord | null;
+  /**
+   * D224 Q6 — เลขใบเต็มรูป**ปกติ**ของบิลนี้ (ถ้ามี) · พิมพ์ซ้ำใบอย่างย่อ/ใบแจ้งรายการ = ตรา "ถูกแทนด้วย…"
+   * ★ ใบเต็มรูปที่ยกเลิกแล้วไม่นับ (ใบอย่างย่อกลับมาเป็นตัวจริงของบิล)
+   */
+  replacedBy?: string | null;
   lines: readonly (CartLine & { voidedAt?: string | null })[];
   totals: BarTotals;
   seller: ReceiptSeller;
@@ -115,6 +138,16 @@ export type ReceiptDoc = {
   /** หัวกระดาษภาษาไทย */
   title: string;
   docNo: string;
+  /** D224 — วันที่บนใบเต็มรูป (= วันขาย · จัดรูปแล้ว) · null = เอกสารชนิดอื่น (ใช้เวลาพิมพ์ตามเดิม) */
+  docDate: string | null;
+  /** D224 Q6 — บรรทัดอ้างอิงใต้เลขที่ ("ออกแทนใบกำกับภาษีอย่างย่อเลขที่ …") · [] = ไม่มี */
+  refLines: string[];
+  /** D224 — สาขาผู้ขาย (พิมพ์ต่อท้ายเลขภาษีบนใบเต็มรูปเท่านั้น) */
+  sellerBranch: string | null;
+  /** D224 — สาขาผู้ซื้อ (null = ไม่ระบุ/ไม่ใช่ใบเต็มรูป → ไม่พิมพ์) */
+  buyerBranch: string | null;
+  /** D224 Q6 — ตรา "ถูกแทนด้วยใบกำกับภาษีเต็มรูปเลขที่ …" บนใบอย่างย่อ/ใบแจ้งรายการที่พิมพ์ซ้ำ */
+  replacedStamp: string | null;
   lines: ReceiptLine[];
   totals: BarTotals;
   seller: ReceiptSeller;
@@ -161,7 +194,8 @@ export type ReceiptDoc = {
 };
 
 /** ชนิดเอกสารที่ควรออก จากสถานะบิล + ผู้ใช้กดขอใบเสร็จหรือยัง */
-export function docKind(input: Pick<ReceiptInput, "status" | "wantReceipt">): DocKind {
+export function docKind(input: Pick<ReceiptInput, "status" | "wantReceipt" | "taxInvoice">): DocKind {
+  if (input.taxInvoice) return "tax-full";
   if (input.wantReceipt) return "receipt";
   return input.status === "เปิดอยู่" ? "bill-unpaid" : "bill-paid";
 }
@@ -170,6 +204,8 @@ const TITLE: Record<DocKind, string> = {
   "bill-unpaid": "ใบแจ้งรายการ",
   "bill-paid": "ใบแจ้งรายการ",
   receipt: "ใบเสร็จรับเงิน",
+  // กิจการไม่จด VAT ออกใบเต็มรูปไม่ได้ (DB บล็อก) — มีไว้ให้ Record ครบ
+  "tax-full": TAX_FULL_TITLE,
 };
 
 /**
@@ -177,7 +213,7 @@ const TITLE: Record<DocKind, string> = {
  * 🚨 เงื่อนไขเดียว: **บิลยังไม่ถูกปิด** · ใบเสร็จไม่มี QR เด็ดขาด
  *    (ไม่ผูกกับ `method` — ลูกค้าอาจเปลี่ยนใจจ่ายสดหลังเห็นบิลแล้ว)
  */
-export function shouldShowQr(input: Pick<ReceiptInput, "status" | "wantReceipt" | "qrPayload">): boolean {
+export function shouldShowQr(input: Pick<ReceiptInput, "status" | "wantReceipt" | "qrPayload" | "taxInvoice">): boolean {
   if (docKind(input) !== "bill-unpaid") return false;
   return Boolean(input.qrPayload);
 }
@@ -188,17 +224,28 @@ export function buildReceipt(input: ReceiptInput): ReceiptDoc {
   const live = input.lines.filter((l) => !l.voidedAt);
   const hasQr = shouldShowQr(input);
 
-  const voidStamp = input.status === "ยกเลิก" ? "บิลนี้ถูกยกเลิก" : null;
+  const ti = kind === "tax-full" ? (input.taxInvoice ?? null) : null;
+  // ใบเต็มรูป: ตราตามสถานะ**ใบ** (ใบยกเลิกแล้วพิมพ์ซ้ำต้องบอก) · ชนิดอื่น: ตามสถานะบิลเหมือนเดิม
+  const voidStamp = ti
+    ? (ti.status === "ยกเลิก" ? TAX_VOID_STAMP : null)
+    : input.status === "ยกเลิก" ? "บิลนี้ถูกยกเลิก" : null;
 
   // 🚨 ถอดภาษีจาก **ยอดสุทธิ** เท่านั้น (หลังส่วนลด + ปัดเศษ) — ดูเหตุผลใน vat.ts
+  //    ใบเต็มรูป: ใช้ยอดที่**แช่ไว้บนใบ** (= แถวในบัญชี · I4) ไม่คิดใหม่
   const isVat = Boolean(input.seller.isVat);
-  const vat = isVat ? vatFromGross(input.totals.grandTotal) : null;
+  const vat = ti
+    ? { base: ti.base, vat: ti.vat, gross: ti.gross }
+    : isVat ? vatFromGross(input.totals.grandTotal) : null;
+  const docNo = ti ? ti.taxNo : kind === "receipt" ? (input.rcptNo ?? input.saleNo) : input.saleNo;
+  const buyer: ReceiptBuyer | null = ti
+    ? { name: ti.buyer.name, address: ti.buyer.address, taxId: ti.buyer.taxId, branch: ti.buyer.branch }
+    : (input.buyer ?? null);
 
   /**
    * 🚨 กติกาที่บังคับตามกฎหมาย (บรรทัดที่ปิดไม่ได้เมื่อจด VAT) ตัดสินใน
    *    `resolveLayout()` **ที่เดียว** — ห้ามให้หน้าจอกับกระดาษตัดสินคนละที่
    */
-  const layout = resolveLayout(input.layout, { isVat });
+  const layout = resolveLayout(input.layout, { isVat, taxFull: kind === "tax-full" });
 
   /**
    * ★ ตัวแปรในข้อความหัว/ท้าย แทนค่าที่นี่ **ก่อนถึงกระดาษ**
@@ -210,18 +257,23 @@ export function buildReceipt(input: ReceiptInput): ReceiptDoc {
     // ★ ตัวแปร {ชื่อร้าน} = ชื่อที่พิมพ์บนหัวกระดาษ ไม่ใช่ชื่อกิจการ
     //   (ผู้ใช้กดแทรกตัวแปรแล้วต้องได้ชื่อเดียวกับที่ตาเห็นข้างบน)
     ชื่อร้าน: shopName,
-    เลขบิล: kind === "receipt" ? (input.rcptNo ?? input.saleNo) : input.saleNo,
+    เลขบิล: docNo,
     ยอด: input.totals.grandTotal.toLocaleString("en-US", {
       minimumFractionDigits: 2, maximumFractionDigits: 2,
     }),
     วันที่: formatDate(input.closedAt ?? input.printedAt, input.dateFormat),
-    ชื่อลูกค้า: input.buyer?.name ?? "",
+    ชื่อลูกค้า: buyer?.name ?? "",
   };
 
   return {
     kind,
     title: (isVat ? TITLE_VAT : TITLE)[kind],
-    docNo: kind === "receipt" ? (input.rcptNo ?? input.saleNo) : input.saleNo,
+    docNo,
+    docDate: ti ? formatDate(ti.issueDate, input.dateFormat) : null,
+    refLines: ti ? taxRefLines(ti) : [],
+    sellerBranch: ti ? branchText(input.seller.branch, "seller") : null,
+    buyerBranch: ti ? branchText(ti.buyer.branch, "buyer") : null,
+    replacedStamp: !ti && kind !== "bill-unpaid" ? replacedStampText(input.replacedBy) : null,
     lines: live.map((l) => ({
       name: l.menuName,
       qty: l.qty,
@@ -231,7 +283,7 @@ export function buildReceipt(input: ReceiptInput): ReceiptDoc {
     })),
     totals: input.totals,
     seller: input.seller,
-    buyer: input.buyer ?? null,
+    buyer,
     hasQr,
     qrPayload: hasQr ? (input.qrPayload ?? null) : null,
     layout,

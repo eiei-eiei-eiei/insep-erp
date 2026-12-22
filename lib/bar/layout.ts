@@ -83,6 +83,12 @@ const ALWAYS_ON_REASON: Partial<Record<BlockKey, string>> = {
  */
 const VAT_REQUIRED: BlockKey[] = ["sellerTaxId", "docNo", "printedAt", "vat"];
 
+/**
+ * D224 — ใบกำกับภาษี**เต็มรูป** (DocKind `tax-full`) ต้องมีชื่อ/ที่อยู่/เลขภาษี/สาขาผู้ซื้อ (ม.86/4)
+ * 🚨 ผังเดียวกับสลิปปกติ (ผู้ใช้ปิดบล็อกลูกค้าไว้ได้) ⇒ ใบเต็มรูปต้องบังคับเปิดเองที่นี่ ไม่งั้นใบไม่มีผู้ซื้อ
+ */
+const TAX_FULL_REQUIRED: BlockKey[] = ["buyer"];
+
 /** บล็อกที่เริ่มมาในสภาพ **ปิด** — เปิดเองได้ */
 const DEFAULT_OFF: BlockKey[] = ["logo", "channel", "headText"];
 
@@ -174,7 +180,7 @@ const readKey = (x: unknown): BlockKey | null => {
  */
 export function resolveLayout(
   saved: Partial<ReceiptLayout> | null | undefined,
-  opts: { isVat: boolean },
+  opts: { isVat: boolean; taxFull?: boolean },
 ): ResolvedLayout {
   const savedOrder: BlockKey[] = Array.isArray(saved?.order)
     ? saved!.order.map(readKey).filter((k): k is BlockKey => k !== null)
@@ -196,11 +202,17 @@ export function resolveLayout(
       ? saved!.off.map(readKey).filter((k): k is BlockKey => k !== null)
       : DEFAULT_OFF,
   );
-  const required = new Set<BlockKey>([...ALWAYS_ON, ...(opts.isVat ? VAT_REQUIRED : [])]);
+  const taxFull = Boolean(opts.taxFull);
+  const required = new Set<BlockKey>([
+    ...ALWAYS_ON,
+    ...(opts.isVat ? VAT_REQUIRED : []),
+    ...(taxFull ? TAX_FULL_REQUIRED : []),
+  ]);
 
   // ★ `ALWAYS_ON` มาก่อนเสมอ — บล็อกที่อยู่ทั้งสองชุดต้องได้เหตุผลที่จริงกว่า
   const lockReason = (k: BlockKey): string | null => {
     if (ALWAYS_ON.includes(k)) return ALWAYS_ON_REASON[k] ?? "ปิดไม่ได้ — ไม่มีแล้วไม่ใช่บิล";
+    if (taxFull && TAX_FULL_REQUIRED.includes(k)) return "ปิดไม่ได้ — ใบกำกับภาษีเต็มรูปต้องมีข้อมูลผู้ซื้อ";
     if (opts.isVat && VAT_REQUIRED.includes(k)) return "ปิดไม่ได้ — ใบกำกับภาษีต้องมี";
     return null;
   };
