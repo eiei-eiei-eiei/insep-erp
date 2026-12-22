@@ -20,7 +20,7 @@ import {
 } from "@/lib/bar/stockBatch";
 import type { BarGarnish, BarMenu, BarRecipeLine, CartLine, HouseSlot, SaleWindow } from "@/lib/bar/types";
 import { recipeRpcLines } from "@/lib/bar/recipe";
-import { buyerError, buyerFromForm, buyerMissingText, type TaxBuyerForm } from "@/lib/bar/taxInvoice";
+import { buyerError, buyerFromForm, buyerMissingText, issueBlockReason, sellerMissingFields, type TaxBuyerForm } from "@/lib/bar/taxInvoice";
 import type { SlotDraft } from "@/lib/bar/houseSlot";
 import { garnishPayload, type GarnishDraft } from "@/lib/bar/quickPick";
 import type { ReceiveRecord } from "@/lib/bar/receiveHistory";
@@ -929,6 +929,20 @@ export async function issueTaxInvoiceAction(entityId: string, input: {
   const buyer = buyerFromForm(input.buyer);
   const bad = buyerError(buyer);
   if (bad) return { ok: false, error: bad };
+  // F2-5 — ฝาแฝดของปุ่มเทาบนจอ: ผู้ขายไม่มีที่อยู่/เลขภาษี = ใบที่ใช้ไม่ได้ (ม.86/4) · RPC 0132 ไม่ได้ตรวจ (แก้ SQL = migration)
+  {
+    const sb = await createClient();
+    const { data: ent, error } = await sb.from("entities").select("name, address, tax_id").eq("entity_id", entity).maybeSingle();
+    if (error) return { ok: false, error: mapDbError(error) };
+    const missing = sellerMissingFields(ent ? { name: ent.name, address: ent.address, taxId: ent.tax_id } : null);
+    if (missing.length) {
+      const why = issueBlockReason({
+        isVat: true, canWrite: true, sellerMissing: missing, status: "ปกติ",
+        dayPosted: false, hasLive: false, businessDate: null, grandTotal: 1,
+      });
+      return { ok: false, error: why ?? "ข้อมูลกิจการยังไม่ครบ" };
+    }
+  }
   const r = await rpc("fn_bar_issue_tax_invoice", {
     p_entity: entity,
     p_sale_no: input.saleNo,

@@ -87,7 +87,15 @@ const VAT_REQUIRED: BlockKey[] = ["sellerTaxId", "docNo", "printedAt", "vat"];
  * D224 — ใบกำกับภาษี**เต็มรูป** (DocKind `tax-full`) ต้องมีชื่อ/ที่อยู่/เลขภาษี/สาขาผู้ซื้อ (ม.86/4)
  * 🚨 ผังเดียวกับสลิปปกติ (ผู้ใช้ปิดบล็อกลูกค้าไว้ได้) ⇒ ใบเต็มรูปต้องบังคับเปิดเองที่นี่ ไม่งั้นใบไม่มีผู้ซื้อ
  */
-const TAX_FULL_REQUIRED: BlockKey[] = ["buyer"];
+const TAX_FULL_REQUIRED: BlockKey[] = ["buyer", "sellerAddress"];
+/**
+ * F2-5 — เจอบนจอ: ร้านปิดบล็อกที่อยู่ผู้ขายไว้ (ใบอย่างย่อไม่บังคับ ม.86/6) → สลิปเต็มรูป 80 มม. ไม่มีที่อยู่ผู้ขาย
+ *    ทั้งที่ ม.86/4 บังคับ (A4 พิมพ์ที่อยู่เสมอ แต่ 80 มม. ใช้ผังเดียวกับสลิปปกติ)
+ */
+const TAX_FULL_REASON: Partial<Record<BlockKey, string>> = {
+  buyer: "ปิดไม่ได้ — ใบกำกับภาษีเต็มรูปต้องมีข้อมูลผู้ซื้อ",
+  sellerAddress: "ปิดไม่ได้ — ใบกำกับภาษีเต็มรูปต้องมีที่อยู่ผู้ขาย",
+};
 
 /** บล็อกที่เริ่มมาในสภาพ **ปิด** — เปิดเองได้ */
 const DEFAULT_OFF: BlockKey[] = ["logo", "channel", "headText"];
@@ -212,7 +220,7 @@ export function resolveLayout(
   // ★ `ALWAYS_ON` มาก่อนเสมอ — บล็อกที่อยู่ทั้งสองชุดต้องได้เหตุผลที่จริงกว่า
   const lockReason = (k: BlockKey): string | null => {
     if (ALWAYS_ON.includes(k)) return ALWAYS_ON_REASON[k] ?? "ปิดไม่ได้ — ไม่มีแล้วไม่ใช่บิล";
-    if (taxFull && TAX_FULL_REQUIRED.includes(k)) return "ปิดไม่ได้ — ใบกำกับภาษีเต็มรูปต้องมีข้อมูลผู้ซื้อ";
+    if (taxFull && TAX_FULL_REQUIRED.includes(k)) return TAX_FULL_REASON[k] ?? "ปิดไม่ได้ — ใบกำกับภาษีเต็มรูปต้องมี";
     if (opts.isVat && VAT_REQUIRED.includes(k)) return "ปิดไม่ได้ — ใบกำกับภาษีต้องมี";
     return null;
   };

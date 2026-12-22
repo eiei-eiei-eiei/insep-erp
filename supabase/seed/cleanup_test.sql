@@ -86,6 +86,19 @@ begin
   delete from transactions     where tenant_id = v_tenant and (entity_id = 'EID99' or advance_for_entity = 'EID99');
   delete from bank_accounts    where tenant_id = v_tenant and account_name like '%ทดสอบ%';
   delete from app_settings     where tenant_id = v_tenant and value like '%ทดสอบ%';
+  -- ★ D224 — ใบกำกับภาษีเต็มรูปบาร์ (0132) อ้าง contacts + bar_sale แบบ**ไม่ cascade** ⇒ ต้องลบก่อนคู่ค้า (ที่นี่) และก่อนบิลบาร์ (ข้อ 2.7)
+  --    จับด้วย ผู้ซื้อชื่อมี "ทดสอบ" หรือ บิลทดสอบ (โต๊ะ/ลูกค้า/เมนูทดสอบ — ชุดเดียวกับ _t_bar_sales ข้างล่าง)
+  delete from bar_tax_invoice where tenant_id = v_tenant and (
+       buyer_name like '%ทดสอบ%'
+    or sale_no in (select sale_no from bar_sale where tenant_id = v_tenant and (tab_name like '%ทดสอบ%' or customer_id like 'T-%'))
+    or sale_no in (select sale_no from bar_sale_item where tenant_id = v_tenant and menu_id like 'T-%'));
+  -- ★ D224 — แถวบัญชีบาร์ที่**ถอนแล้ว** (ยกเลิก) ที่อ้างคู่ค้าทดสอบ ค้าง = ลบคู่ค้าไม่ได้ (FK) · SQL Editor (postgres) ผ่าน trg_bar_tx_guard
+  --    🚨 แถวสถานะปกติไม่แตะ (ต้องกด ถอนการลงบัญชี ที่ บาร์ → แดชบอร์ด ก่อน) — ค้างอยู่ = บรรทัดลบ contacts ล้มดัง ๆ ซึ่งถูกแล้ว
+  delete from transaction_items where tenant_id = v_tenant and tx_id in (
+    select tx_id from transactions where tenant_id = v_tenant and source = 'bar' and status = 'ยกเลิก'
+       and contact_id in (select contact_id from contacts where tenant_id = v_tenant and (name like '%ทดสอบ%' or contact_id like 'T-C%')));
+  delete from transactions where tenant_id = v_tenant and source = 'bar' and status = 'ยกเลิก'
+     and contact_id in (select contact_id from contacts where tenant_id = v_tenant and (name like '%ทดสอบ%' or contact_id like 'T-C%'));
   delete from contacts         where tenant_id = v_tenant and (name like '%ทดสอบ%' or contact_id like 'T-C%');
 
   -- 4) master + กิจการทดสอบ

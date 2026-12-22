@@ -74,7 +74,7 @@ export function TaxInvoiceDialog({
 
   const amt = taxInvoiceAmounts(sale.grandTotal);
   const missing = buyerMissingText(f);
-  const warn = Array.isArray(filed) ? filedMonthWarn(sale.businessDate, filed) : null;
+  const warn = Array.isArray(filed) ? filedMonthWarn(sale.businessDate, filed, df.month) : null;
   const set = (p: Partial<TaxBuyerForm>) => setF((x) => ({ ...x, ...p }));
 
   async function submit() {
@@ -90,7 +90,7 @@ export function TaxInvoiceDialog({
       const rec = d.invoice ? taxInvoiceFromRow(d.invoice) : null;
       setDone({ taxNo: d.taxNo, rec, readError: d.readError });
       if (rec) onIssuedRecord?.(rec);
-      showToast({ ok: true, text: issuedText(d.taxNo, sale.businessDate) });
+      showToast({ ok: true, text: issuedText(d.taxNo, sale.businessDate, df.date) });
       await onIssued();
     } finally {
       setBusy(false);

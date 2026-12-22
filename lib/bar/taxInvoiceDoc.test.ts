@@ -120,6 +120,17 @@ describe("80 มม. — DocKind tax-full", () => {
     expect(resolveLayout({ off: ["buyer"] }, { isVat: true }).on("buyer")).toBe(false);
   });
 
+  it("🚨 F2-5 ที่อยู่ผู้ขายเปิดบังคับ แม้ร้านปิดไว้ (siamdist ปิดอยู่จริง) — ใบอย่างย่อยังปิดได้", () => {
+    const d = buildReceipt(r80({ layout: { off: ["sellerAddress", "buyer"] } }));
+    expect(d.layout.on("sellerAddress")).toBe(true);
+    expect(d.layout.lockReason("sellerAddress")).toBe("ปิดไม่ได้ — ใบกำกับภาษีเต็มรูปต้องมีที่อยู่ผู้ขาย");
+    expect(d.layout.lockReason("buyer")).toBe("ปิดไม่ได้ — ใบกำกับภาษีเต็มรูปต้องมีข้อมูลผู้ซื้อ");
+    expect(receiptHtml(d)).toContain(SELLER.address);
+    const abbr = buildReceipt(r80({ taxInvoice: null, layout: { off: ["sellerAddress"] } }));
+    expect(abbr.layout.on("sellerAddress")).toBe(false);
+    expect(receiptHtml(abbr)).not.toContain(SELLER.address);
+  });
+
   it("กระดาษมีครบ: เลขที่ · วันที่ · อ้างอิง · เลขภาษี+สาขาผู้ขาย · VAT แยก", () => {
     const html = receiptHtml(buildReceipt(r80()));
     for (const t of [

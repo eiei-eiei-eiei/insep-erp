@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { DB_LOCKED_SOURCES, systemTxLock } from "./txLock";
+import { DB_LOCKED_SOURCES, LOCKED_META_FIELDS, LOCKED_META_BUTTON, lockedMetaPatch, systemTxLock } from "./txLock";
 import { sourceFixText } from "./entityMove";
 
 /**
@@ -37,5 +37,34 @@ describe("systemTxLock", () => {
     expect(src).toMatch(/disabled=\{pending \|\| Boolean\(lock\)\}[^\n]*>แก้ไข</);
     expect(src).toMatch(/disabled=\{pending \|\| Boolean\(lock\)\}[^\n]*>ยกเลิก</);
     expect(src).toMatch(/lock && <span[^>]*>\{lock\}<\/span>/);
+  });
+});
+
+describe("F2-5 — แถวที่ล็อกยังแก้หมวด/รายละเอียดได้ (แผนข้อ 112)", () => {
+  it("ข้อความล็อกบอกทางแก้หมวด", () => {
+    expect(systemTxLock({ source: "bar" })).toContain(`หมวดหมู่/รายละเอียดแก้ได้ที่ปุ่ม ${LOCKED_META_BUTTON}`);
+  });
+  it("patch มีแค่ category/description · หมวดว่าง = ไม่บันทึก", () => {
+    expect(lockedMetaPatch({ category: "  รายได้บาร์ ", description: " x " })).toEqual({
+      ok: true, patch: { category: "รายได้บาร์", description: "x" },
+    });
+    expect(lockedMetaPatch({ category: " ", description: "x" })).toEqual({ ok: false, error: "เลือกหมวดหมู่" });
+    const r = lockedMetaPatch({ category: "a", description: null });
+    expect(r.ok && Object.keys(r.patch).sort()).toEqual([...LOCKED_META_FIELDS].sort());
+  });
+  it("🚨 ฝาแฝด SQL: ช่องที่ปล่อยแก้ ไม่อยู่ในรายชื่อด่าน IS DISTINCT FROM ของ 0132", () => {
+    const fn = SQL_0132.match(/function trg_bar_tx_guard\(\)[\s\S]*?end \$fn\$;/)?.[0] ?? "";
+    expect(fn).toContain("is distinct from");
+    for (const f of LOCKED_META_FIELDS) expect(fn, f).not.toMatch(new RegExp(`new\\.${f}\\b`));
+    for (const f of ["net_amount", "vat_amount", "transaction_date", "status"]) expect(fn, f).toMatch(new RegExp(`new\\.${f}\\b`));
+  });
+  it("action เขียนด้วย patch จาก lockedMetaPatch เท่านั้น · จอมีปุ่มบนแถวที่ล็อก (อ่านซอร์ส)", () => {
+    const act = read("app/(app)/accounting/actions.ts");
+    const body = act.match(/export async function updateLockedTxMetaAction[\s\S]*?\r?\n}\r?\n/)?.[0] ?? "";
+    expect(body).toContain("lockedMetaPatch(input)");
+    expect(body).toContain(".update(v.patch)");
+    const src = read("app/(app)/accounting/_components/BillsTab.tsx");
+    expect(src).toMatch(/!readOnly && lock && <button onClick=\{\(\) => setMetaRow\(r\)\}/);
+    expect(src).toContain("updateLockedTxMetaAction(row.tx_id, { category, description })");
   });
 });

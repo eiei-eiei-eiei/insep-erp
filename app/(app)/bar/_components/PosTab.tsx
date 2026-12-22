@@ -45,7 +45,7 @@ import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { businessDate } from "@/lib/bar/businessDate";
-import { issueBlockReason, type TaxInvoiceRecord } from "@/lib/bar/taxInvoice";
+import { issueBlockReason, sellerMissingFields, type TaxInvoiceRecord } from "@/lib/bar/taxInvoice";
 import { showToast } from "@/lib/shared/toast";
 import { TaxInvoiceDialog } from "./TaxInvoiceDialog";
 import { printTaxInvoice80, printTaxInvoiceA4 } from "./taxInvoicePrint";
@@ -797,6 +797,8 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                     canWrite={canWrite}
                     taxWhy={issueBlockReason({
                       isVat: Boolean(data.seller?.isVat),
+                      sellerMissing: sellerMissingFields(data.seller),
+                      fmtDate: df.date,
                       status: "ปกติ",
                       // ★ บิลเพิ่งปิด — วันขายยังไม่ลงบัญชีแทบทุกกรณี · ถ้าลงแล้วจริง RPC บอกเหตุผลเอง
                       dayPosted: false,

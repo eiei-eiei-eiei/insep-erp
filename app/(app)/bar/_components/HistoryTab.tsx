@@ -11,6 +11,7 @@ import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction, voidTaxInvoiceAction } from "../actions";
 import {
   issueBlockReason,
+  sellerMissingFields,
   liveInvoiceLockText,
   taxInvoiceFromRow,
   voidBlockReason,
@@ -338,6 +339,8 @@ export function HistoryTab({
                 const dayPosted = Boolean(s.business_date && posted.has(s.business_date));
                 const issueWhy = issueBlockReason({
                   isVat: Boolean(boot.seller?.isVat),
+                  sellerMissing: sellerMissingFields(boot.seller),
+                  fmtDate: df.date,
                   status: s.status,
                   dayPosted,
                   hasLive: Boolean(liveInv),
@@ -345,7 +348,7 @@ export function HistoryTab({
                   businessDate: s.business_date,
                   grandTotal: Number(s.grand_total),
                 });
-                const voidWhy = voidBlockReason({ canConfig: boot.canConfig, dayPosted, businessDate: s.business_date });
+                const voidWhy = voidBlockReason({ canConfig: boot.canConfig, dayPosted, businessDate: s.business_date, fmtDate: df.date });
                 return (
                   // 🐛 D96 — เดิม map คืน <> ซึ่ง **ใส่ key ไม่ได้** → React ฟ้อง
                   //    "unique key prop" ทุกครั้งที่เปิดแท็บนี้ · key ที่ใส่ไว้อยู่ที่ลูก ไม่ใช่ตัวนอกสุด

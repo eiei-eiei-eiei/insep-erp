@@ -11,12 +11,14 @@ import {
   filedMonthWarn,
   isValidBranch,
   issueBlockReason,
+  issuedText,
   issueDateOf,
   normalizeTaxId,
   postedDayText,
   replacedStampText,
   replacesAbbrText,
   replacesFullText,
+  sellerMissingFields,
   taxInvoiceAmounts,
   voidBlockReason,
   type IssueState,
@@ -123,6 +125,7 @@ describe("B31 — Q3 วันที่ใบ + เดือนที่ยื�
 describe("B31 — ปุ่มเทาบอกเหตุผล (Q8/Q10)", () => {
   const OK: IssueState = {
     isVat: true,
+    sellerMissing: [],
     status: "ปกติ",
     dayPosted: false,
     hasLive: false,
@@ -143,6 +146,23 @@ describe("B31 — ปุ่มเทาบอกเหตุผล (Q8/Q10)", ()
     expect(issueBlockReason({ ...OK, dayPosted: true })).toBe(
       "ยอดวันที่ 20/12/2026 ลงบัญชีไปแล้ว — ถอนการลงบัญชีวันนั้นก่อน (แท็บแดชบอร์ด) แล้วออกใบกำกับภาษีเต็มรูป แล้วลงบัญชีใหม่",
     );
+  });
+  it("🚨 F2-5 ข้อมูลผู้ขายไม่ครบ = ออกไม่ได้ + บอกช่องที่ขาด (ม.86/4)", () => {
+    expect(sellerMissingFields({ name: "บริษัท ก", address: "1 ถนน", taxId: "0-1055-00000-00-1" })).toEqual([]);
+    expect(sellerMissingFields({ name: "โรงที่สอง", address: null, taxId: null })).toEqual(["ที่อยู่", "เลขผู้เสียภาษี 13 หลัก"]);
+    expect(sellerMissingFields({ name: "x", address: "  ", taxId: "123" })).toEqual(["ที่อยู่", "เลขผู้เสียภาษี 13 หลัก"]);
+    expect(sellerMissingFields(null)).toEqual(["ชื่อกิจการ", "ที่อยู่", "เลขผู้เสียภาษี 13 หลัก"]);
+    expect(issueBlockReason({ ...OK, sellerMissing: ["ที่อยู่"] })).toBe(
+      "ข้อมูลกิจการยังไม่ครบ: ที่อยู่ — ใบกำกับภาษีเต็มรูปต้องมีชื่อ ที่อยู่ และเลขผู้เสียภาษีของผู้ขาย (กรอกที่ ตั้งค่า → กิจการ)",
+    );
+  });
+  it("F2-5 วันที่ในข้อความตามรูปแบบหน้าจอ (D161) · ไม่ส่ง = DD/MM/YYYY เดิม", () => {
+    const be = (iso: string) => `[${iso}]`;
+    expect(issueBlockReason({ ...OK, dayPosted: true, fmtDate: be })).toContain("ยอดวันที่ [2026-12-20] ลงบัญชีไปแล้ว");
+    expect(voidBlockReason({ canConfig: true, dayPosted: true, businessDate: "2026-12-20", fmtDate: be })).toContain("[2026-12-20]");
+    expect(issuedText("BT261222-001", "2026-12-22", be)).toBe("ออกใบกำกับภาษีเต็มรูป BT261222-001 แล้ว (ลงวันที่ [2026-12-22] = วันขาย)");
+    expect(issuedText("BT261222-001", "2026-12-22")).toContain("22/12/2026");
+    expect(filedMonthWarn("2026-12-05", ["2026-12"], (p) => `<${p}>`)).toContain("ภพ.30 เดือน <2026-12> ยื่นไปแล้ว");
   });
   it("บิลยอด 0 (แถมทั้งบิล) ออกไม่ได้", () => {
     expect(issueBlockReason({ ...OK, grandTotal: 0 })).toMatch(/ยอด 0 บาท/);

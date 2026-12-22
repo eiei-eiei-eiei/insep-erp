@@ -1,5 +1,6 @@
 /**
  * bar-snapshot — ลายนิ้วมือ "ข้อมูลบาร์ทุกตาราง + ยอดลงบัญชีรายวันของบาร์ + ค่าตั้งบาร์ + เลขบิลบาร์ถัดไป" (D191 · อ่านอย่างเดียว)
+ *   D224: + `bar_tax_invoice` + เลข `bar_tax` (ใบกำกับภาษีเต็มรูป · 0132)
  *
  * ใช้พิสูจน์ว่าลง migration 0120 แล้ว **ข้อมูลบาร์ + ยอดลงบัญชีของ DB เดิมเหมือนก่อนเฟสเป๊ะ**:
  *   ก่อนลง:  npx tsx scripts/bar-snapshot.ts --env=.env.local.production-backup --precheck --out=D:/insep-erp-backup/bar-before-owner.json
@@ -67,6 +68,8 @@ const BAR: Record<string, string[]> = {
   bar_prep: ["item_id"], bar_prep_input: ["item_id", "input_item_id"], bar_prep_batch: ["batch_id"],
   bar_prep_batch_line: ["batch_id", "line_no"],
   bar_receive: ["id"], bar_sale: ["sale_no"], bar_sale_item: ["sale_no", "line_no"], bar_move: ["id"], bar_post: ["id"],
+  // D224 (0132) — ใบกำกับภาษีเต็มรูป · 🪤 เติมหลังลง 0132 แล้ว: snapshot ก่อนหน้านี้ไม่มีคีย์นี้ (เทียบกับไฟล์เก่า = ขึ้นต่าง 1 คีย์ ตามคาด)
+  bar_tax_invoice: ["id"],
 };
 /** ค่าตั้งบาร์ที่ 0120 ย้ายไปผูกกิจการ (ฝาแฝด BAR_SETTING_KINDS — bar_entity ไม่อยู่ในนี้) */
 const BAR_KINDS = [
@@ -126,7 +129,7 @@ async function snapshot(db: SupabaseClient) {
     const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
     const next: Record<string, string> = {};
     for (const e of [...barEnts].sort()) {
-      for (const dt of ["bar_bill", "bar_rcpt"]) {
+      for (const dt of ["bar_bill", "bar_rcpt", "bar_tax"]) {   // bar_tax = D224 (0132)
         const cfg = await db.rpc("fn_doc_cfg_get", { p_tenant: t, p_type: dt, p_entity: e });
         if (cfg.error) throw new Error(`fn_doc_cfg_get ${dt}: ${cfg.error.message}`);
         const c = cfg.data as Record<string, unknown>;

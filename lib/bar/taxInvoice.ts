@@ -107,8 +107,30 @@ export function taxInvoiceAmounts(grandTotal: number): VatSplit {
 
 // ── ปุ่ม: ออกได้ไหม / ยกเลิกได้ไหม — เหตุผลบนจอ (D83 · Q10: เทา + เหตุผล ไม่ซ่อน) ─────────
 
+/** ตัวจัดรูปวันที่บนจอ (D161 · `useDateFmt().date`) — ไม่ส่ง = DD/MM/YYYY ค.ศ. (ตรงกับข้อความจาก SQL ก่อนแปลง D198) */
+export type DateText = (iso: string) => string;
+
+/**
+ * F2-5 — ใบเต็มรูปต้องมีชื่อ **ที่อยู่** และเลขผู้เสียภาษีของผู้ขาย (ม.86/4)
+ * 🐛 เจอบนจอ: กิจการที่ 2 ของ siamdist ไม่มีที่อยู่ในทะเบียน → ใบออกได้แต่ใช้ไม่ได้ ไม่มีอะไรฟ้อง
+ * @returns ชื่อช่องที่ยังว่าง (ว่าง = ครบ)
+ */
+export function sellerMissingFields(
+  seller: { name?: string | null; address?: string | null; taxId?: string | null } | null | undefined,
+): string[] {
+  const blank = (v: string | null | undefined) => !String(v ?? "").trim();
+  const out: string[] = [];
+  if (!seller || blank(seller.name)) out.push("ชื่อกิจการ");
+  if (!seller || blank(seller.address)) out.push("ที่อยู่");
+  if (!seller || String(seller.taxId ?? "").replace(/\D/g, "").length !== 13) out.push("เลขผู้เสียภาษี 13 หลัก");
+  return out;
+}
+
 export type IssueState = {
   isVat: boolean;
+  /** `sellerMissingFields(seller)` — ข้อมูลผู้ขายที่ยังว่าง */
+  sellerMissing: readonly string[];
+  fmtDate?: DateText;
   status: "เปิดอยู่" | "ปกติ" | "ยกเลิก";
   /** วันขายของบิลลงบัญชีแล้ว (มี bar_post ปกติ) */
   dayPosted: boolean;
@@ -125,11 +147,13 @@ export type IssueState = {
 export function issueBlockReason(s: IssueState): string | null {
   if (!s.isVat) return "กิจการนี้ไม่ได้จด VAT — ออกใบกำกับภาษีไม่ได้ตามกฎหมาย (ใช้ใบเสร็จรับเงินแทน)";
   if (!s.canWrite) return "ไม่มีสิทธิ์ขายในโมดูลบาร์";
+  if (s.sellerMissing.length)
+    return `ข้อมูลกิจการยังไม่ครบ: ${s.sellerMissing.join(" · ")} — ใบกำกับภาษีเต็มรูปต้องมีชื่อ ที่อยู่ และเลขผู้เสียภาษีของผู้ขาย (กรอกที่ ตั้งค่า → กิจการ)`;
   if (s.status === "เปิดอยู่") return "บิลยังไม่ได้รับเงิน — ปิดบิลก่อนแล้วจึงออกใบกำกับภาษีเต็มรูป";
   if (s.status === "ยกเลิก") return "บิลนี้ถูกยกเลิกแล้ว";
   if (s.hasLive) return "บิลนี้ออกใบกำกับภาษีเต็มรูปไปแล้ว — ถ้าข้อมูลผิด ให้ยกเลิกใบเดิมแล้วออกใหม่";
   if (!(s.grandTotal > 0)) return "บิลยอด 0 บาท — ไม่มีภาษีให้ออกใบกำกับภาษี";
-  if (s.dayPosted) return postedDayText(s.businessDate, "ออกใบกำกับภาษีเต็มรูป");
+  if (s.dayPosted) return postedDayText(s.businessDate, "ออกใบกำกับภาษีเต็มรูป", s.fmtDate);
   return null;
 }
 
@@ -138,18 +162,19 @@ export type VoidState = {
   canConfig: boolean;
   dayPosted: boolean;
   businessDate: string | null;
+  fmtDate?: DateText;
 };
 
 /** null = ยกเลิกใบได้ */
 export function voidBlockReason(s: VoidState): string | null {
   if (!s.canConfig) return "ยกเลิกใบกำกับภาษีได้เฉพาะหัวหน้าบาร์หรือเจ้าของ";
-  if (s.dayPosted) return postedDayText(s.businessDate, "ยกเลิกใบกำกับภาษีเต็มรูป");
+  if (s.dayPosted) return postedDayText(s.businessDate, "ยกเลิกใบกำกับภาษีเต็มรูป", s.fmtDate);
   return null;
 }
 
 /** ประโยคเดียวกับด่านใน SQL (ขั้นตอน: ถอน → ทำ → ลงใหม่) */
-export function postedDayText(businessDate: string | null, action: string): string {
-  const d = businessDate ? dmy(businessDate) : "ของบิลนี้";
+export function postedDayText(businessDate: string | null, action: string, fmtDate: DateText = dmy): string {
+  const d = businessDate ? fmtDate(businessDate) : "ของบิลนี้";
   return `ยอดวันที่ ${d} ลงบัญชีไปแล้ว — ถอนการลงบัญชีวันนั้นก่อน (แท็บแดชบอร์ด) แล้ว${action} แล้วลงบัญชีใหม่`;
 }
 
@@ -157,12 +182,16 @@ export function postedDayText(businessDate: string | null, action: string): stri
  * Q3 — เดือนของวันขายยื่น ภพ.30 ไปแล้ว ⇒ **เตือนเหลือง ไม่บล็อก**
  * @param filedMonths งวด 'yyyy-MM' ที่มี `tax_filings kind='vat'` ยังไม่ถูกถอน
  */
-export function filedMonthWarn(businessDate: string | null, filedMonths: readonly string[]): string | null {
+export function filedMonthWarn(
+  businessDate: string | null,
+  filedMonths: readonly string[],
+  fmtMonth: (period: string) => string = (p) => `${p.slice(5, 7)}/${p.slice(0, 4)}`,
+): string | null {
   if (!businessDate) return null;
   const m = businessDate.slice(0, 7);
   if (!filedMonths.includes(m)) return null;
   return (
-    `ภพ.30 เดือน ${m.slice(5, 7)}/${m.slice(0, 4)} ยื่นไปแล้ว — ยอดภาษีรวมของเดือนไม่เปลี่ยน ` +
+    `ภพ.30 เดือน ${fmtMonth(m)} ยื่นไปแล้ว — ยอดภาษีรวมของเดือนไม่เปลี่ยน ` +
     "แต่รายงานภาษีขายจะมีแถวผู้ซื้อรายนี้แยกออกมา (แถวรวมรายวันลดลงเท่ากัน) · ถ้าต้องยื่นเพิ่มเติม ปรึกษาผู้ทำบัญชี"
   );
 }
@@ -199,8 +228,8 @@ export function taxFullDayText(n: number, posted: boolean): string | null {
 }
 
 /** ใบที่ออกแล้ว: ประโยค toast (บอกเลขที่ + วันที่บนใบ = วันขาย) */
-export function issuedText(taxNo: string, businessDate: string | null): string {
-  return `ออกใบกำกับภาษีเต็มรูป ${taxNo} แล้ว${businessDate ? ` (ลงวันที่ ${dmy(businessDate)} = วันขาย)` : ""}`;
+export function issuedText(taxNo: string, businessDate: string | null, fmtDate: DateText = dmy): string {
+  return `ออกใบกำกับภาษีเต็มรูป ${taxNo} แล้ว${businessDate ? ` (ลงวันที่ ${fmtDate(businessDate)} = วันขาย)` : ""}`;
 }
 
 // ── Q6 — ข้อความอ้างอิงบนกระดาษ ────────────────────────────────────────────────
