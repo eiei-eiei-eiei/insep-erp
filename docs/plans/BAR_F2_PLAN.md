@@ -1,6 +1,6 @@
 # แผน D224 — ใบกำกับภาษีเต็มรูปในโมดูลบาร์ ("เฟส F2" ของ D96)
 
-> สถานะ: **ร่างแผนรอบ 3 (รีวิวผู้คุมรอบ 1 + คำตัดสิน Q1–Q10 ของเจ้าของ 2026-12-22) รออนุมัติ · ค้าง Q11** — ยังไม่แตะโค้ด ยังไม่มี migration
+> สถานะ: ✅ **อนุมัติแล้ว 2026-12-22** (ผู้คุม) · Q11 = ทาง ก เฉพาะ `source='bar'` + เงื่อนไข 2 ข้อ (ข้อ 0.7) · กำลังลงมือ
 > เลขที่จองไว้: decision **D224** · migration **0132** (0131 = cron สต็อก — แตะแค่ `integration_log_cap` + `fn_stock_drift` ไม่ชนฟังก์ชันของงานนี้) ·
 > TESTING ส่วนที่ **167** · golden **B31** (ตรวจแล้วว่าว่าง: grep ใน `lib/bar` + DECISIONS + PROGRESS_LOG เลขสูงสุดที่ใช้คือ **B30**)
 > อ้างอิง: `docs/BAR_POS_PLAN.md` ข้อ 25.3-25.5 · `docs/NEXT_STEPS.md` ข้อ 0.-9 "ยังไม่ทำ" ก. ·
@@ -85,6 +85,36 @@ create policy bar_tax_invoice_sel on bar_tax_invoice for select
 - ใช้โหมดปกติ + `--compare` (**ไม่ใช้** `--precheck`/`--verify-bound` — สองโหมดนั้นเป็นด่านของ 0120)
 - 🚫 ไม่แก้สคริปต์ก่อนลง 0132 (เติมตารางใหม่ = คีย์แฮชเปลี่ยน เทียบก่อน/หลังไม่ได้) — เติม `bar_tax_invoice` + `bar_tax` ทีหลังใน F2-6
 - ด่านเข้า F2-1/F2-2 อยู่ในตารางข้อ 11 · การรันกับ DB จริงทั้ง 2 ก้อน (`--env=.env.local.production-backup` ฯลฯ) **ผู้คุมขออนุญาตเจ้าของ** ก่อน — เวิร์กทรีนี้ไม่รันกับ DB จริงเอง
+
+### 0.7 ✅ Q11 ตัดสินแล้ว — ล็อกแถว `source='bar'` (ทาง ก) + เงื่อนไขของผู้คุม
+
+- ล็อกเฉพาะ `source='bar'` ใน 0132 · `category`/`description`/`account_name` แก้ได้ · source อื่น (sales/payroll/tax) = งานแยกใน NEXT_STEPS
+- **ออกแบบ trigger** `trg_bar_tx_guard` (BEFORE UPDATE OR DELETE on `transactions` FOR EACH ROW · `when (old.source = 'bar')`):
+  - บล็อกเมื่อ **`current_user` เป็น `authenticated` หรือ `anon`** เท่านั้น (= คนที่ล็อกอินยิงตรง หรือผ่าน RPC แบบ invoker เช่น `fn_void_transaction` · `fn_edit_transaction`)
+  - UPDATE: บล็อกเมื่อช่องที่มีผลต่อเงิน/ภาษีเปลี่ยน (`IS DISTINCT FROM`): `status` `transaction_date` `type` `entity_id` `contact_id` `contact_name` `base_amount` `discount` `amount_after_discount` `vat_amount` `wht_rate` `wht_amount` `wht_base` `net_amount` `tax_invoice_no` `tax_invoice_date` `ap_ar_status` `source` · ช่องอื่น (`account_name` `category` `description` …) ผ่าน
+  - DELETE: บล็อกทุกครั้ง (จากผู้ใช้)
+  - 🔁 **เปลี่ยนจากแผนรอบ 2** (ธง `set_config`): ไม่ต้องใช้ธง เพราะทางที่ถูกต้องทุกทางรันเป็น role อื่นอยู่แล้ว ⇒ **ไม่ต้องยก `fn_bar_unpost_day`** และ `fn_bar_post_day` ไม่ต้องเติมธง
+- **เงื่อนไข 1 — ทางลบ/แก้ที่ถูกต้องต้องไม่พัง** (ไล่ทั้ง repo · grep `delete from` / `.delete()` / `fn_mig_truncate`):
+
+  | ทาง | รันเป็น | ผ่าน trigger เพราะ | เทสยืนยัน |
+  |---|---|---|---|
+  | `fn_bar_post_day` / `fn_bar_unpost_day` | definer (owner = postgres) | ไม่ใช่ authenticated | ลง → ถอน → ลงใหม่ ใน `bar-tax-invoice.test.ts` |
+  | `fn_mig_truncate` (restore:tenant `scripts/restore-tenant.ts` · harness test:tenant) | definer | ไม่ใช่ authenticated | เทสเรียก `fn_mig_truncate` บน tenant ทดสอบที่มีแถวบาร์ลงบัญชีแล้ว → แถวหายครบ (+ harness cleanup ทุกรอบเป็นหลักฐานซ้ำ) |
+  | เก็บกวาด tenant `zz-test-*` (`harness.ts` → `fn_mig_truncate` แล้ว `tenants.delete()` ด้วย service role) | service_role | ไม่ใช่ authenticated | ข้อบน + `test:tenant` ทั้งชุดจบโดย cleanup ไม่ error |
+  | คืนข้อมูล D82 (`scripts/restore-tenant.ts`: `fn_mig_truncate` → insert) · ดาวน์โหลด (`settings/data` อ่านอย่างเดียว) | service_role | insert ไม่ถูกตรวจ · ลบผ่าน definer | ครอบโดยเทส `fn_mig_truncate` · insert แถว `source='bar'` ด้วย service role ได้ |
+  | ลบ tenant/กิจการจาก `/platform` | — | **ไม่มีทางนี้ในแอป** (grep: `/platform` ลบแค่ `subscription_payments` · `connector_users`) | — |
+  | เปลี่ยนชื่อบัญชี (`fn_rename_bank_account` 0089 · อัปเดต `account_name` ทุกแถว) | — | `account_name` ไม่อยู่ในช่องที่ล็อก | เปลี่ยนชื่อบัญชีที่แถวบาร์ใช้ → ได้ |
+  | ลบ `transactions` แบบ bulk อื่น | — | ไม่มีใน migration/TS (grep) | — |
+  | SQL Editor / สคริปต์ซ่อมด้วย service role | postgres / service_role | ไม่ใช่ authenticated | — (ไม่ล็อกคนที่มีกุญแจ DB อยู่แล้ว) |
+
+  - ทางที่ต้อง **โดนบล็อก** (เทสคู่ตรงข้าม): หัวหน้าบัญชีเรียก `fn_void_transaction` / `fn_edit_transaction` (แก้ยอด) / `.from('transactions').update|delete` ตรง บนแถวบาร์ → error ไทย · แก้ `category` ผ่าน `fn_edit_transaction` → ผ่าน · แถว `source='ui'` → ทำได้เหมือนเดิมทุกทาง
+  - 🪤 RPC แบบ definer ฝั่งบัญชีในอนาคตจะข้ามล็อกนี้ได้ — จดเป็นกติกาใน CLAUDE.md: RPC definer ที่แก้ `transactions` ต้องกรอง `source` เอง
+- **เงื่อนไข 2 — หาแถวบาร์ที่ถูกแก้/ยกเลิกจากฝั่งบัญชีในอดีต ก่อนลง trigger**: `scripts/bar-tx-audit.ts` (อ่านอย่างเดียว · service role · `--env=`) ต่อ tenant/กิจการ:
+  1. `bar_post` ปกติ ที่ `tx_ids` มีแถว `status <> 'ปกติ'` หรือหายไป
+  2. ยอด `Σ net_amount` ของ `tx_ids` ≠ `Σ grand_total` ของบิลปกติในวันนั้น
+  3. แถว `source='bar'` สถานะปกติ ที่ไม่อยู่ใน `tx_ids` ของ `bar_post` ปกติใด ๆ (กำพร้า)
+  4. แถว `source='bar'` ที่ `edit_log` มีการแก้ (audit trigger `audit_transactions`) หลังสร้าง
+  - รายงานเป็นรายการ (วัน · tx_id · ยอดต่าง) — **ไม่ซ่อม** · ผู้คุมรันกับ 2 DB ก่อนลง 0132
 
 ### 0.6 นอกขอบเขตงานนี้ (จดไว้ ไม่ทำ)
 
