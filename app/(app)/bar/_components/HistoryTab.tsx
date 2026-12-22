@@ -8,7 +8,18 @@ import { buildReceipt } from "@/lib/bar/receipt";
 import { customerLabel } from "@/lib/bar/customerName";
 import { Card, TextInput, Field, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
-import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction } from "../actions";
+import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction, voidTaxInvoiceAction } from "../actions";
+import {
+  issueBlockReason,
+  sellerMissingFields,
+  liveInvoiceLockText,
+  taxInvoiceFromRow,
+  voidBlockReason,
+  type TaxInvoiceRecord,
+} from "@/lib/bar/taxInvoice";
+import { showToast } from "@/lib/shared/toast";
+import { TaxInvoiceDialog, VoidTaxInvoiceModal } from "./TaxInvoiceDialog";
+import { printTaxInvoice80, printTaxInvoiceA4 } from "./taxInvoicePrint";
 import { businessDate } from "@/lib/bar/businessDate";
 import { EditSaleModal } from "./EditSaleModal";
 import { useReloadWhenShown } from "./useReloadWhenShown";
@@ -84,6 +95,10 @@ export function HistoryTab({
   // D163 — แก้วันขาย/วิธีรับเงิน · วันที่ลงบัญชีแล้วมากับผลค้น
   const [posted, setPosted] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<SaleRow | null>(null);
+  // D224 — ใบกำกับภาษีเต็มรูปของบิลที่แสดง (ทั้งปกติและยกเลิก) · ป๊อปอัพออกใบ / ยกเลิกใบ
+  const [taxInvoices, setTaxInvoices] = useState<TaxInvoiceRecord[]>([]);
+  const [issuing, setIssuing] = useState<SaleRow | null>(null);
+  const [voidingTax, setVoidingTax] = useState<string | null>(null);
 
   // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 300 บิล · ค้นใหม่ (เปลี่ยนช่วง/กดค้น) = กลับไปเริ่ม 300 · โหลดซ้ำหลังแก้บิล = คงจำนวนเดิม
   const [limit, setLimit] = useState(SALE_STEP);
@@ -98,11 +113,12 @@ export function HistoryTab({
         setMsg({ ok: false, text: r.error ?? "ค้นไม่สำเร็จ" });
         return;
       }
-      const d = r.data as { sales: SaleRow[]; lines: LineRow[]; postedDates?: string[]; total?: number };
+      const d = r.data as { sales: SaleRow[]; lines: LineRow[]; postedDates?: string[]; total?: number; taxInvoices?: Record<string, unknown>[] };
       setSales(d.sales);
       setTotal(d.total ?? d.sales.length);
       setLines(d.lines);
       setPosted(new Set(d.postedDates ?? []));
+      setTaxInvoices((d.taxInvoices ?? []).map(taxInvoiceFromRow));
       setLoaded(true);
     } finally {
       setBusy(false);
@@ -133,6 +149,36 @@ export function HistoryTab({
     } finally {
       setBusy(false);
     }
+  }
+
+  /** รายการ + ยอดของบิลจากค่าที่บันทึกไว้ (R4) — ใช้ทั้งพิมพ์ซ้ำและใบเต็มรูป */
+  function billOf(s: SaleRow) {
+    const ls: (CartLine & { voidedAt?: string | null })[] = lines
+      .filter((l) => l.sale_no === s.sale_no)
+      .map((l) => ({
+        menuId: l.menu_id,
+        menuName: l.menu_name,
+        qty: Number(l.qty),
+        price: Number(l.price),
+        lineDiscount: Number(l.line_discount),
+        isComp: l.is_comp,
+        voidedAt: l.voided_at,
+      }));
+    const t = barTotals(ls.filter((l) => !l.voidedAt), { discount: Number(s.discount), savedRounding: Number(s.rounding) });
+    return { lines: ls, totals: t };
+  }
+
+  /** D224 — พิมพ์ใบเต็มรูป · A4 ต้องเปิดหน้าต่างในจังหวะกด (sync) */
+  function printTaxA4(s: SaleRow, rec: TaxInvoiceRecord) {
+    const err = printTaxInvoiceA4(rec, { seller: boot.seller, ...billOf(s), dateFormat: df.docFmt });
+    if (err) showToast({ ok: false, text: err });
+  }
+  async function printTax80(s: SaleRow, rec: TaxInvoiceRecord) {
+    const err = await printTaxInvoice80(rec, {
+      seller: boot.seller, ...billOf(s), dateFormat: df.docFmt,
+      layout: boot.layout, footer: boot.settings.footer, channel: s.channel,
+    });
+    if (err) showToast({ ok: false, text: err });
   }
 
   async function reprint(s: SaleRow, wantReceipt: boolean) {
@@ -172,6 +218,8 @@ export function HistoryTab({
       qrPayload: null,
       layout: boot.layout,
       channel: s.channel,
+      // D224 Q6 — บิลที่มีใบเต็มรูปปกติ: ใบอย่างย่อที่พิมพ์ซ้ำมีตรา "ถูกแทนด้วย…"
+      replacedBy: taxInvoices.find((i) => i.saleNo === s.sale_no && i.status === "ปกติ")?.taxNo ?? null,
     });
     const { receiptHtml, openPrint80, receiptCss } = await import("@/lib/bar/print80");
     if (
@@ -189,6 +237,35 @@ export function HistoryTab({
   return (
     <div className="space-y-4">
       {confirmNode}
+      {issuing && (
+        <TaxInvoiceDialog
+          entityId={entityId}
+          sale={{
+            saleNo: issuing.sale_no,
+            label: issuing.tab_name || issuing.sale_no,
+            businessDate: issuing.business_date,
+            grandTotal: Number(issuing.grand_total),
+          }}
+          customer={boot.customers.find((c) => c.customerId === issuing.customer_id) ?? null}
+          onClose={() => setIssuing(null)}
+          onIssued={async () => {
+            await Promise.all([search(limit), onReload()]);
+          }}
+          onPrintA4={(rec) => printTaxA4(issuing, rec)}
+          onPrint80={(rec) => void printTax80(issuing, rec)}
+        />
+      )}
+      {voidingTax && (
+        <VoidTaxInvoiceModal
+          taxNo={voidingTax}
+          busy={busy}
+          onClose={() => setVoidingTax(null)}
+          onConfirm={async (reason) => {
+            const r = await run(() => voidTaxInvoiceAction(entityId, { taxNo: voidingTax, reason }), `ยกเลิกใบกำกับภาษี ${voidingTax} แล้ว`);
+            if (r) setVoidingTax(null);
+          }}
+        />
+      )}
       {editing && (
         <EditSaleModal
           sale={editing}
@@ -256,6 +333,22 @@ export function HistoryTab({
               {sales.map((s) => {
                 const mine = lines.filter((l) => l.sale_no === s.sale_no);
                 const canEditLines = s.status === "ปกติ" && !s.rcpt_no;
+                // D224 — ใบเต็มรูปของบิลนี้ (ใหม่สุดก่อน) · ใบปกติมีได้ใบเดียว
+                const invs = taxInvoices.filter((i) => i.saleNo === s.sale_no).reverse();
+                const liveInv = invs.find((i) => i.status === "ปกติ") ?? null;
+                const dayPosted = Boolean(s.business_date && posted.has(s.business_date));
+                const issueWhy = issueBlockReason({
+                  isVat: Boolean(boot.seller?.isVat),
+                  sellerMissing: sellerMissingFields(boot.seller),
+                  fmtDate: df.date,
+                  status: s.status,
+                  dayPosted,
+                  hasLive: Boolean(liveInv),
+                  canWrite: boot.canWrite,
+                  businessDate: s.business_date,
+                  grandTotal: Number(s.grand_total),
+                });
+                const voidWhy = voidBlockReason({ canConfig: boot.canConfig, dayPosted, businessDate: s.business_date, fmtDate: df.date });
                 return (
                   // 🐛 D96 — เดิม map คืน <> ซึ่ง **ใส่ key ไม่ได้** → React ฟ้อง
                   //    "unique key prop" ทุกครั้งที่เปิดแท็บนี้ · key ที่ใส่ไว้อยู่ที่ลูก ไม่ใช่ตัวนอกสุด
@@ -281,6 +374,11 @@ export function HistoryTab({
                           {s.status}
                         </Badge>
                         {s.rcpt_no && <div className="text-xs text-muted">ใบเสร็จ {s.rcpt_no}</div>}
+                        {liveInv && (
+                          <div className="mt-0.5">
+                            <Badge tone="ok">เต็มรูป {liveInv.taxNo}</Badge>
+                          </div>
+                        )}
                       </td>
                       <td className="text-right text-xs">
                         <button type="button" onClick={() => setOpen(open === s.sale_no ? null : s.sale_no)} className="text-muted underline">
@@ -341,6 +439,32 @@ export function HistoryTab({
                               </p>
                             )}
 
+                            {/* ── D224 ใบกำกับภาษีเต็มรูป ── */}
+                            {invs.map((inv) => (
+                              <div key={inv.taxNo} className="mt-3 flex flex-wrap items-center gap-2 rounded border border-line p-2 text-sm">
+                                <span className={inv.status === "ยกเลิก" ? "text-faint line-through" : "text-ink"}>
+                                  ใบกำกับภาษีเต็มรูป <b>{inv.taxNo}</b> · {inv.buyer.name}
+                                </span>
+                                {inv.status === "ยกเลิก" && <Badge tone="crit">ยกเลิก</Badge>}
+                                <span className="ml-auto flex flex-wrap gap-2">
+                                  <Button tone="secondary" size="sm" type="button" disabled={busy} onClick={() => printTaxA4(s, inv)}>
+                                    ใบกำกับภาษี (A4)
+                                  </Button>
+                                  <Button tone="secondary" size="sm" type="button" disabled={busy} onClick={() => void printTax80(s, inv)}>
+                                    80 มม.
+                                  </Button>
+                                  {inv.status === "ปกติ" && (
+                                    <Button tone="danger" size="sm" type="button" disabled={busy || Boolean(voidWhy)} onClick={() => setVoidingTax(inv.taxNo)}>
+                                      ยกเลิกใบ
+                                    </Button>
+                                  )}
+                                </span>
+                                {inv.status === "ปกติ" && voidWhy && <p className="w-full text-xs text-muted">ยกเลิกใบไม่ได้: {voidWhy}</p>}
+                                {inv.status === "ยกเลิก" && inv.voidReason && <p className="w-full text-xs text-faint">เหตุผล: {inv.voidReason}</p>}
+                              </div>
+                            ))}
+                            {liveInv && s.status === "ปกติ" && <p className="mt-2 text-xs text-warn">{liveInvoiceLockText(liveInv.taxNo)}</p>}
+
                             <div className="mt-3 flex flex-wrap gap-2">
                               <Button tone="secondary"
                                 type="button"
@@ -348,6 +472,14 @@ export function HistoryTab({
                                 onClick={() => reprint(s, false)}>
                                 พิมพ์ซ้ำ
                               </Button>
+                              {s.status !== "เปิดอยู่" && !liveInv && (
+                                <Button tone="secondary"
+                                  type="button"
+                                  disabled={busy || Boolean(issueWhy)}
+                                  onClick={() => setIssuing(s)}>
+                                  ออกใบกำกับภาษีเต็มรูป
+                                </Button>
+                              )}
                               {s.status === "ปกติ" && (
                                 <Button tone="secondary"
                                   type="button"
@@ -371,7 +503,7 @@ export function HistoryTab({
                               {s.status !== "ยกเลิก" && (
                                 <Button tone="danger"
                                   type="button"
-                                  disabled={busy || !boot.canConfig}
+                                  disabled={busy || !boot.canConfig || Boolean(liveInv)}
                                   title={boot.canConfig ? undefined : "ยกเลิกทั้งบิลเป็นสิทธิ์ของหัวหน้าบาร์ขึ้นไป"}
                                   onClick={async () => {
                                     const ok = await ask({
@@ -387,6 +519,10 @@ export function HistoryTab({
                                 </Button>
                               )}
                             </div>
+                            {/* D224 — ปุ่มออกใบเต็มรูปเทา: เหตุผลบนจอ ไม่ใช่ใน title (D83) · ซ่อนแค่ตอนมีใบอยู่แล้ว (ปุ่มยกเลิกใบอยู่ข้างบน) */}
+                            {s.status !== "เปิดอยู่" && !liveInv && issueWhy && (
+                              <p className="mt-2 text-xs text-muted">ออกใบกำกับภาษีเต็มรูปไม่ได้: {issueWhy}</p>
+                            )}
                           </div>
                         </td>
                       </tr>

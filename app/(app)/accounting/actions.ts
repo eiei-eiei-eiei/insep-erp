@@ -106,6 +106,7 @@ export async function getWht50ContextAction(entityId: string, contactName: strin
 // ── A3/A4 บันทึกบิล (+ forward ต้นทุนสุรา T6) ────────────────────────────────
 // D141 — ชนิดอยู่ใน lib (Claude connector ฝั่ง server ใช้ร่วม)
 import type { TxItemInput, SaveTxInput } from "@/lib/accounting/itemInputs";
+import { lockedMetaPatch } from "@/lib/accounting/txLock";
 export type { TxItemInput, SaveTxInput };
 
 export async function saveTransactionAction(input: SaveTxInput, items: TxItemInput[]): Promise<SaveResult> {
@@ -126,6 +127,22 @@ export async function updateTransactionAction(txId: string, input: SaveTxInput, 
   if (!res.ok) return fail(res.error ?? "แก้ไขไม่สำเร็จ");
   revalidatePath("/accounting");
   return { ok: true, data: res };
+}
+
+/**
+ * D224 F2-5 — บิลที่ระบบล็อก (สรุปยอดขายบาร์): แก้ได้แค่หมวดหมู่/รายละเอียด
+ * ★ เขียนตรงด้วย patch ที่มีแค่ `LOCKED_META_FIELDS` — ห้ามส่งยอด/วันที่/คู่ค้า (trigger `trg_bar_tx_guard` บล็อกอยู่แล้ว ที่นี่กันตั้งแต่ต้นทาง)
+ * ★ audit: trigger `audit_transactions` ลง edit_log ให้เอง
+ */
+export async function updateLockedTxMetaAction(txId: string, input: { category: string; description: string }): Promise<SaveResult> {
+  const v = lockedMetaPatch(input);
+  if (!v.ok) return fail(v.error);
+  const supabase = await db();
+  const { data, error } = await supabase.from("transactions").update(v.patch).eq("tx_id", txId).select("tx_id");
+  if (error) return fail(mapDbError(error));
+  if (!data?.length) return fail("ไม่พบบิลนี้ หรือบัญชีผู้ใช้นี้ไม่มีสิทธิ์แก้");
+  revalidatePath("/accounting");
+  return { ok: true, data: { ok: true } };
 }
 
 // ── A6 แบ่งงวด (money math จาก lib ฝั่ง client → ส่ง rows มา insert) ────────────

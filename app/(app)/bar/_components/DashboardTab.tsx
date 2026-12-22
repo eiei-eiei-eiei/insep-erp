@@ -15,6 +15,7 @@ import { businessDate } from "@/lib/bar/businessDate";
 import { Card, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { dashboardAction, postDayAction, unpostDayAction } from "../actions";
+import { taxFullCountByDay, taxFullDayText } from "@/lib/bar/taxInvoice";
 import { labSummary, labDashboardText, labCategories, type LabUse } from "@/lib/bar/lab";
 import { unpostedText, unpostedTotal } from "@/lib/bar/posting";
 import { CASH_METHOD, accountForMethod } from "@/lib/bar/payMethods";
@@ -73,6 +74,8 @@ export function DashboardTab({
   const [prevSales, setPrevSales] = useState<SaleRow[]>([]);
   const [items, setItems] = useState<SaleItemRow[]>([]);
   const [posts, setPosts] = useState<PostRow[]>([]);
+  // D224 — จำนวนใบกำกับภาษีเต็มรูปต่อวันขาย
+  const [taxFull, setTaxFull] = useState<Map<string, number>>(new Map());
   const [customers, setCustomers] = useState<CustRow[]>([]);
   const [openBills, setOpenBills] = useState(0);
   const [labText, setLabText] = useState("");
@@ -102,6 +105,7 @@ export function DashboardTab({
         prevSales: Record<string, unknown>[];
         lines: Record<string, unknown>[];
         posts: PostRow[];
+        taxFull?: { issue_date: string; status: string }[];
         customers: CustRow[];
         openBills: number;
         labUses: Record<string, unknown>[];
@@ -121,6 +125,7 @@ export function DashboardTab({
         })),
       );
       setPosts(d.posts);
+      setTaxFull(taxFullCountByDay(d.taxFull ?? []));
       setCustomers(d.customers);
       setOpenBills(d.openBills ?? 0);
       setLabText(
@@ -346,6 +351,9 @@ export function DashboardTab({
                                 {m.method} {fmt(m.revenue)} <span className="text-faint">({m.bills})</span>
                               </div>
                             ))}
+                            {taxFullDayText(taxFull.get(d.date) ?? 0, d.state === "posted") && (
+                              <div className="whitespace-nowrap text-brand">{taxFullDayText(taxFull.get(d.date) ?? 0, d.state === "posted")}</div>
+                            )}
                           </td>
                           <td className={`text-right ${d.profit >= 0 ? "" : "text-crit"}`}>
                             {fmt(d.profit)}

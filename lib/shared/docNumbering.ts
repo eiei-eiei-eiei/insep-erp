@@ -25,6 +25,8 @@ export const DOC_TYPES = [
   "sales_cn",
   "bar_bill",
   "bar_rcpt",
+  // D224 — ใบกำกับภาษีเต็มรูปของบาร์ (0132)
+  "bar_tax",
   // เฟส 2 (0077) — เลขที่ "เสนอให้ในฟอร์ม แล้วผู้ใช้แก้ได้" (fn_suggest_doc_no ไม่กินเลข)
   "acct_wht",
   "prod_batch",
@@ -55,6 +57,11 @@ export const DOC_TYPE_INFO: Record<DocType, { label: string; modules: ModuleKey[
     label: "ใบกำกับภาษีอย่างย่อ / ใบเสร็จ (บาร์)",
     modules: ["bar"],
     hint: "จด VAT = ใบกำกับภาษีอย่างย่อ ออกทุกบิล · ไม่จด VAT = ใบเสร็จ ออกเมื่อลูกค้าขอ",
+  },
+  bar_tax: {
+    label: "ใบกำกับภาษีเต็มรูป (บาร์)",
+    modules: ["bar"],
+    hint: "ใช้เมื่อกิจการจด VAT · ออกเมื่อลูกค้าขอ · ทะเบียนเลขร่วมกับใบกำกับอย่างย่อ — ตั้งตัวนำหน้าซ้ำกันก็ไม่ได้เลขชน",
   },
   acct_wht: {
     label: "หนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ)",
@@ -104,7 +111,7 @@ export const DOC_GROUPS: {
   },
   {
     title: "บาร์",
-    types: ["bar_bill", "bar_rcpt"],
+    types: ["bar_bill", "bar_rcpt", "bar_tax"],
     perEntity: true,
     entityParam: "bar",
     note: "เลขบิลรันแยกตามกิจการที่ขาย",

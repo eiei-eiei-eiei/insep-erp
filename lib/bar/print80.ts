@@ -150,17 +150,24 @@ export function receiptHtml(doc: ReceiptDoc, qrMarkup?: string | null): string {
       (doc.legalName ? line("sm", esc(doc.legalName)) : "") +
       `</div>`,
     sellerAddress: () => (s.address ? line("c sm", esc(s.address)) : ""),
+    // D224 — ใบเต็มรูปต้องมีสาขาผู้ขายด้วย (ม.86/4) · ชนิดอื่นหน้าตาเดิม
     sellerTaxId: () =>
-      s.taxId ? line("c sm", `เลขประจำตัวผู้เสียภาษี ${esc(s.taxId)}`) : "",
+      s.taxId
+        ? line("c sm", `เลขประจำตัวผู้เสียภาษี ${esc(s.taxId)}${doc.sellerBranch ? ` (${esc(doc.sellerBranch)})` : ""}`)
+        : "",
     sellerPhone: () => (s.phone ? line("c sm", `โทร ${esc(s.phone)}`) : ""),
     headText: () => (doc.headText ? line("c sm", esc(doc.headText)) : ""),
-    docNo: () => line("sm", `เลขที่ ${esc(doc.docNo)}`),
+    docNo: () =>
+      line("sm", `เลขที่ ${esc(doc.docNo)}`) +
+      (doc.docDate ? line("sm", `วันที่ ${esc(doc.docDate)}`) : "") +
+      doc.refLines.map((t) => line("sm", esc(t))).join(""),
     printedAt: () => line("sm", `พิมพ์ ${esc(doc.printedAt)}`),
     buyer: () =>
       doc.buyer
-        ? `<hr>${line("sm b", "ลูกค้า")}${line("sm", esc(doc.buyer.name))}` +
+        ? `<hr>${line("sm b", doc.kind === "tax-full" ? "ผู้ซื้อ" : "ลูกค้า")}${line("sm", esc(doc.buyer.name))}` +
           (doc.buyer.address ? line("sm", esc(doc.buyer.address)) : "") +
-          (doc.buyer.taxId ? line("sm", `เลขประจำตัวผู้เสียภาษี ${esc(doc.buyer.taxId)}`) : "")
+          (doc.buyer.taxId ? line("sm", `เลขประจำตัวผู้เสียภาษี ${esc(doc.buyer.taxId)}`) : "") +
+          (doc.buyerBranch ? line("sm", esc(doc.buyerBranch)) : "")
         : "",
     // ★ ป้ายช่องทาง/งาน — ผู้ใช้เคยสั่งว่าห้ามพิมพ์ จึง **เริ่มมาในสภาพปิด**
     //   ตอนนี้เปิดเองได้แล้ว แต่ต้องเป็นการตัดสินใจของเขา ไม่ใช่ของเรา
@@ -183,8 +190,10 @@ export function receiptHtml(doc: ReceiptDoc, qrMarkup?: string | null): string {
         : "",
     // 🚫 ไม่มีตรา "ชำระแล้ว · วิธีจ่าย · เวลา" แล้ว (ผู้ใช้สั่งตัดออก) —
     //    เหลือเฉพาะบิลที่ถูกยกเลิก ซึ่ง **ต้องเขียนบนกระดาษเสมอ**
+    // D224 Q6 — ใบอย่างย่อที่ถูกแทนด้วยใบเต็มรูปแล้ว ก็ต้องบอกบนกระดาษ (บล็อกนี้ปิดไม่ได้)
     voidStamp: () =>
-      doc.voidStamp ? `<div class="c"><span class="stamp b">${esc(doc.voidStamp)}</span></div>` : "",
+      (doc.voidStamp ? `<div class="c"><span class="stamp b">${esc(doc.voidStamp)}</span></div>` : "") +
+      (doc.replacedStamp ? `<div class="c"><span class="stamp sm">${esc(doc.replacedStamp)}</span></div>` : ""),
     footer: () => (doc.footer ? `<hr>${line("c sm", esc(doc.footer))}` : ""),
   };
 

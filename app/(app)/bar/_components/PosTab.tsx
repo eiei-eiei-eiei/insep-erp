@@ -44,6 +44,11 @@ import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { businessDate } from "@/lib/bar/businessDate";
+import { issueBlockReason, sellerMissingFields, type TaxInvoiceRecord } from "@/lib/bar/taxInvoice";
+import { showToast } from "@/lib/shared/toast";
+import { TaxInvoiceDialog } from "./TaxInvoiceDialog";
+import { printTaxInvoice80, printTaxInvoiceA4 } from "./taxInvoicePrint";
 
 // D116 — เหลือ เงินสด · โอน/QR (ไม่รับบัตร · โอนกับ QR เคยทำงานเหมือนกันทุกอย่าง)
 const METHODS: readonly string[] = PAY_METHODS;
@@ -137,7 +142,13 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
      *     ไม่แช่ = ใบที่พิมพ์ซ้ำยอดสูงกว่าที่ลูกค้าจ่ายจริง (ตระกูล D75) */
     discount: DiscountInput;
     method: string;
+    /** D224 — วันขายที่บิลถูกปิดเข้า (วันที่บนใบเต็มรูป · เตือน ภพ.30 ยื่นแล้ว) */
+    businessDate: string;
+    /** D224 — ใบกำกับภาษีเต็มรูปที่เพิ่งออกให้บิลนี้ */
+    taxInv?: TaxInvoiceRecord | null;
   } | null>(null);
+  /** D224 — ป๊อปอัพออกใบกำกับภาษีเต็มรูปของบิลที่เพิ่งปิด */
+  const [taxIssuing, setTaxIssuing] = useState(false);
 
   const sale = data.openSales.find((s) => s.saleNo === saleNo) ?? null;
   // D112 — สลับไปบิลอื่นแล้วฟอร์มแก้บิลต้องไม่ค้าง (ไม่งั้นแก้ผิดบิลได้)
@@ -332,27 +343,35 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
   }
 
   // ── เอกสาร ────────────────────────────────────────────────────────────────
+  /** รายการ + ยอดของบิล (ส่วนลดที่แช่ไว้ตอนปิด · ปัดเศษตามค่าตั้ง) — ใช้ทั้งพิมพ์ปกติและใบเต็มรูป */
+  function billOf(target: BarOpenSale, discount?: DiscountInput) {
+    const lines: (CartLine & { voidedAt?: string | null })[] = target.lines.map((l) => ({
+      menuId: l.menuId, menuName: l.menuName, qty: l.qty, price: l.price,
+      lineDiscount: l.lineDiscount, isComp: l.isComp, voidedAt: l.voidedAt,
+    }));
+    const live = lines.filter((l) => !l.voidedAt);
+    const d = discount ?? discounts[target.saleNo] ?? NO_DISCOUNT;
+    const totals = barTotals(live, {
+      discount: discountBaht(d, barTotals(live, {}).subTotal),
+      roundCash: data.settings.roundCash,
+    });
+    return { lines, totals, d };
+  }
+
   async function printDoc(
     target: BarOpenSale,
     opts: {
       paid?: boolean; receipt?: boolean; rcptNo?: string | null; method?: string;
       discount?: DiscountInput;
+      /** D224 Q6 — บิลมีใบเต็มรูปแล้ว: ใบอย่างย่อที่พิมพ์ซ้ำมีตรา "ถูกแทนด้วย…" */
+      replacedBy?: string | null;
     } = {},
   ) {
     if (!data.seller) {
       setMsg({ ok: false, text: "ยังไม่ได้ตั้งกิจการของบาร์ — พิมพ์เอกสารไม่ได้" });
       return;
     }
-    const lines: (CartLine & { voidedAt?: string | null })[] = target.lines.map((l) => ({
-      menuId: l.menuId, menuName: l.menuName, qty: l.qty, price: l.price,
-      lineDiscount: l.lineDiscount, isComp: l.isComp, voidedAt: l.voidedAt,
-    }));
-    const live = lines.filter((l) => !l.voidedAt);
-    const d = opts.discount ?? discounts[target.saleNo] ?? NO_DISCOUNT;
-    const t = barTotals(live, {
-      discount: discountBaht(d, barTotals(live, {}).subTotal),
-      roundCash: data.settings.roundCash,
-    });
+    const { lines, totals: t, d } = billOf(target, opts.discount);
     const cust = data.customers.find((c) => c.customerId === target.customerId) ?? null;
     const doc = buildReceipt({
       status: opts.paid ? "ปกติ" : "เปิดอยู่",
@@ -371,6 +390,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
       discountLabel: discountLabel(d),
       layout: data.layout,
       channel: target.channel,
+      replacedBy: opts.replacedBy ?? null,
     });
     // 🔴 โหลด lib พิมพ์/QR แบบ dynamic — ไม่งั้นทุกคนที่เปิดแอปโหลดตาม (D61/D82)
     const { receiptHtml, openPrint80, qrSvg, receiptCss } = await import("@/lib/bar/print80");
@@ -741,6 +761,33 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                   />
                 )}
 
+                {justClosed && taxIssuing && (
+                  <TaxInvoiceDialog
+                    entityId={entityId}
+                    sale={{
+                      saleNo: justClosed.sale.saleNo,
+                      label: justClosed.sale.tabName || justClosed.sale.saleNo,
+                      businessDate: justClosed.businessDate,
+                      grandTotal: billOf(justClosed.sale, justClosed.discount).totals.grandTotal,
+                    }}
+                    customer={data.customers.find((c) => c.customerId === justClosed.sale.customerId) ?? null}
+                    onClose={() => setTaxIssuing(false)}
+                    onIssued={() => onReload()}
+                    onPrintA4={(rec) => {
+                      const err = printTaxInvoiceA4(rec, { seller: data.seller, ...billOf(justClosed.sale, justClosed.discount), dateFormat: df.docFmt });
+                      if (err) showToast({ ok: false, text: err });
+                    }}
+                    onPrint80={async (rec) => {
+                      const err = await printTaxInvoice80(rec, {
+                        seller: data.seller, ...billOf(justClosed.sale, justClosed.discount), dateFormat: df.docFmt,
+                        layout: data.layout, footer: data.settings.footer, channel: justClosed.sale.channel,
+                      });
+                      if (err) showToast({ ok: false, text: err });
+                    }}
+                    onIssuedRecord={(rec) => setJustClosed((j) => (j ? { ...j, taxInv: rec } : j))}
+                  />
+                )}
+
                 {justClosed && (
                   <ClosedPanel
                     info={justClosed}
@@ -748,6 +795,32 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                     isVat={Boolean(data.seller?.isVat)}
                     busy={busy}
                     canWrite={canWrite}
+                    taxWhy={issueBlockReason({
+                      isVat: Boolean(data.seller?.isVat),
+                      sellerMissing: sellerMissingFields(data.seller),
+                      fmtDate: df.date,
+                      status: "ปกติ",
+                      // ★ บิลเพิ่งปิด — วันขายยังไม่ลงบัญชีแทบทุกกรณี · ถ้าลงแล้วจริง RPC บอกเหตุผลเอง
+                      dayPosted: false,
+                      hasLive: Boolean(justClosed.taxInv),
+                      canWrite,
+                      businessDate: justClosed.businessDate,
+                      grandTotal: billOf(justClosed.sale, justClosed.discount).totals.grandTotal,
+                    })}
+                    onTaxIssue={() => setTaxIssuing(true)}
+                    onTaxA4={() => {
+                      if (!justClosed.taxInv) return;
+                      const err = printTaxInvoiceA4(justClosed.taxInv, { seller: data.seller, ...billOf(justClosed.sale, justClosed.discount), dateFormat: df.docFmt });
+                      if (err) showToast({ ok: false, text: err });
+                    }}
+                    onTax80={async () => {
+                      if (!justClosed.taxInv) return;
+                      const err = await printTaxInvoice80(justClosed.taxInv, {
+                        seller: data.seller, ...billOf(justClosed.sale, justClosed.discount), dateFormat: df.docFmt,
+                        layout: data.layout, footer: data.settings.footer, channel: justClosed.sale.channel,
+                      });
+                      if (err) showToast({ ok: false, text: err });
+                    }}
                     onPrint={() =>
                       printDoc(justClosed.sale, {
                         paid: true,
@@ -756,6 +829,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                         rcptNo: justClosed.rcptNo,
                         discount: justClosed.discount,
                         method: justClosed.method,
+                        replacedBy: justClosed.taxInv?.taxNo ?? null,
                       })
                     }
                     onIssue={async () => {
@@ -772,7 +846,10 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                         });
                       }
                     }}
-                    onClose={() => setJustClosed(null)}
+                    onClose={() => {
+                      setJustClosed(null);
+                      setTaxIssuing(false);
+                    }}
                   />
                 )}
 
@@ -952,6 +1029,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                   rcptNo: rcpt,
                   discount: disc,
                   method,
+                  businessDate: businessDate(new Date(), data.settings.window),
                 });
                 clearTray(BOOTH);
                 setPaying(false);
@@ -976,7 +1054,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
               // ★ กิจการจด VAT: `fn_bar_close_sale` ออกเลขใบกำกับอย่างย่อให้ตั้งแต่ปิดบิล
               //   (ไม่ต้องรอลูกค้ากดขอ) — รับมาโชว์เลยจะได้พิมพ์ใบที่ถูกต้องทันที
               const rcpt = (r.data as { rcpt_no?: string | null } | undefined)?.rcpt_no ?? null;
-              setJustClosed({ sale, rcptNo: rcpt, discount: disc, method });
+              setJustClosed({ sale, rcptNo: rcpt, discount: disc, method, businessDate: pickedDate ?? businessDate(new Date(), data.settings.window) });
               clearTray(sale.saleNo);
               setSaleNo(null);
               setPaying(false);
@@ -1372,9 +1450,14 @@ function PayScreen({
 
 /** บิลที่เพิ่งปิด — ลูกค้ามักขอใบเสร็จหลังจ่ายไปแล้วสองสามวินาที */
 function ClosedPanel({
-  info, booth, isVat, busy, canWrite, onPrint, onIssue, onClose,
+  info, booth, isVat, busy, canWrite, onPrint, onIssue, onClose, taxWhy, onTaxIssue, onTaxA4, onTax80,
 }: {
-  info: { sale: BarOpenSale; rcptNo: string | null };
+  info: { sale: BarOpenSale; rcptNo: string | null; taxInv?: TaxInvoiceRecord | null };
+  /** D224 — ทำไมออกใบเต็มรูปไม่ได้ (null = ได้) · บอกบนจอ ไม่ซ่อนปุ่ม (Q10 · D86) */
+  taxWhy: string | null;
+  onTaxIssue: () => void;
+  onTaxA4: () => void;
+  onTax80: () => void;
   /** โหมดบูธไม่เคยมี "บิล" ให้ผู้ใช้เห็น — คำว่า "ปิดบิล" จึงไม่ตรงกับสิ่งที่เขาเพิ่งทำ */
   booth: boolean;
   /** กิจการจด VAT — ใบเสร็จคือ **ใบกำกับภาษีอย่างย่อ** และออกเลขให้แล้วตั้งแต่ปิดบิล */
@@ -1415,10 +1498,31 @@ function ClosedPanel({
             <IconPrint size={15} /> ลูกค้าขอใบเสร็จรับเงิน
           </Button>
         )}
+        {/* D224 — ลูกค้าขอใบกำกับภาษีเต็มรูป (มีชื่อ/เลขภาษีบริษัท) · ออกแล้วปุ่มกลายเป็นพิมพ์ */}
+        {info.taxInv ? (
+          <>
+            <Button tone="secondary" type="button" disabled={busy} onClick={onTaxA4}>
+              <IconPrint size={15} /> ใบกำกับภาษี (A4)
+            </Button>
+            <Button tone="secondary" type="button" disabled={busy} onClick={onTax80}>
+              <IconPrint size={15} /> ใบกำกับภาษี (80 มม.)
+            </Button>
+          </>
+        ) : (
+          <Button tone="secondary" type="button" disabled={busy || Boolean(taxWhy)} onClick={onTaxIssue}>
+            ออกใบกำกับภาษีเต็มรูป
+          </Button>
+        )}
         <button type="button" onClick={onClose} className="ml-auto text-sm text-muted underline">
           ปิด
         </button>
       </div>
+      {info.taxInv && (
+        <p className="mt-2 text-xs text-muted">
+          ใบกำกับภาษีเต็มรูปเลขที่ <b>{info.taxInv.taxNo}</b> · {info.taxInv.buyer.name} — ใบอย่างย่อที่พิมพ์ซ้ำจะมีตรา &quot;ถูกแทนด้วย…&quot;
+        </p>
+      )}
+      {!info.taxInv && taxWhy && <p className="mt-2 text-xs text-muted">ออกใบกำกับภาษีเต็มรูปไม่ได้: {taxWhy}</p>}
     </div>
   );
 }

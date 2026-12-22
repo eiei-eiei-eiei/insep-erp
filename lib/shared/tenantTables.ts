@@ -28,6 +28,8 @@ export const TENANT_TABLES = [
   // D130 — ของทำเอง (แม่ก่อนลูก: prep → input · batch → batch_line)
   "bar_prep", "bar_prep_input", "bar_prep_batch", "bar_prep_batch_line",
   "bar_receive", "bar_sale", "bar_sale_item", "bar_move", "bar_post",
+  // D224 — ใบกำกับภาษีเต็มรูป (FK ไป bar_sale + contacts)
+  "bar_tax_invoice",
   "pay_inputs", "pay_components", "pay_rates", "pay_variables", "pay_post_legs",
   "employees", "payroll_periods", "payroll_items",
   "report_runs", "excise_month_close", "doc_numbering", "edit_log", "profiles",
@@ -96,6 +98,7 @@ export const TABLE_LABEL_TH: Partial<Record<TenantTable, string>> = {
   bar_sale_item: "รายการในบิลบาร์",
   bar_move: "ความเคลื่อนไหวสต็อกบาร์",
   bar_post: "ลงบัญชียอดขายบาร์",
+  bar_tax_invoice: "ใบกำกับภาษีเต็มรูป (บาร์)",
   pay_inputs: "ช่องกรอกเงินเดือน",
   pay_components: "รายการคำนวณเงินเดือน",
   pay_rates: "อัตราตามกฎหมาย",
@@ -194,4 +197,6 @@ export const ENTITY_SCOPED_TABLES: readonly TenantTable[] = [
   // D130 — ของทำเอง (แม่ก่อนลูก: prep → input · batch → batch_line)
   "bar_prep", "bar_prep_input", "bar_prep_batch", "bar_prep_batch_line",
   "bar_receive", "bar_sale", "bar_sale_item", "bar_move", "bar_post",
+  // D224 — FK ตรงไป entities
+  "bar_tax_invoice",
 ];
