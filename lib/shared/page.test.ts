@@ -44,7 +44,7 @@ describe("D184 ไล่ทั้งแอป — ทุกโมดูลใช
     const s = code(`app/(app)/${f}.tsx`);
     expect(s).toContain("<PageHeader");
     expect(s).toContain("<ModuleTabs");
-    expect(s).not.toMatch(/<h1/);
+    expect(s).not.toMatch(/<h1\b/);
     expect(s).not.toMatch(/rounded-t-lg px-4 py-2/); // คลาสแถบแท็บที่เขียนเองแบบเดิม
   });
   it("ไม่เหลือ 'กำลังโหลด…' ตัวหนังสือเป็นที่ยึดทั้งก้อน (เหลือได้แค่ป้ายเล็ก ๆ ในบรรทัด)", () => {
