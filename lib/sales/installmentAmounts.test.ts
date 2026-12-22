@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   planAmounts, planRowAmounts, planError, planSum, rowPercent, percentToStore, rowsFromPlan,
-  netFromExVat, exVatFromNet, exVatFromInput, inputFromExVat, planTermsLines, fillLastRow,
+  netFromExVat, exVatFromNet, exVatFromInput, inputFromExVat, planTermsLines, fillLastRow, planSummaryText,
   type Installment, type PlanRowInput, type VatCtx,
 } from "./installments";
 import { quotationTotals } from "./calc";
@@ -186,5 +186,25 @@ describe("S24 ทุกจุดส่ง VAT/หัก ณ ที่จ่า�
     const pp = readFileSync("app/(app)/sales/_components/PlanPanel.tsx", "utf8");
     expect(pp).toContain("ctx={ctx}");
     expect(pp).toContain("rowsFromPlan(plan.filter((i) => !isLocked(i)), net, ctx, sent)");
+  });
+});
+
+describe("D226 B2 บรรทัดสรุป ลูกค้าจ่าย = ยอดที่จะบันทึกจริง", () => {
+  const inst = (seq: number, amount: number, percent: number | null): Installment => ({
+    seq, label: `งวด ${seq}`, percent, amount, dueDate: "", invNo: "", invDate: "", shipPoint: false, paid: false,
+  });
+  it("เปิดแผน 30,000 + 77,000 กลับมา → ลูกค้าจ่าย ฿107,000.00 (เดิมขึ้น 106,997.20) · ยอดที่บันทึกไม่เปลี่ยน", () => {
+    const rows = rowsFromPlan([inst(1, 30000, 28.0374), inst(2, 77000, 71.9626)], 107000, VAT);
+    expect(planSum(rows, 107000, 107000, VAT).intended).not.toBe(107000); // ต้นเหตุ: ยอดตามที่กรอกของงวดสุดท้าย (71.96%)
+    expect(planSummaryText(rows, 107000, 107000, VAT)).toBe("รวม 100% · ลูกค้าจ่าย ฿107,000.00");
+    expect(planRowAmounts(107000, rows, 107000, VAT)).toEqual([30000, 77000]); // ★ ยอดที่บันทึกเหมือนเดิมเป๊ะ
+  });
+  it("ทิศกลับ: แผนยังไม่พอดี → ยอดตามที่กรอก (ไม่แอบเติมให้ครบ)", () => {
+    const rows = [money(30000, "incl", VAT), pct(50)];
+    expect(planSummaryText(rows, 107000, 107000, VAT)).toBe("รวม 78.04% · ลูกค้าจ่าย ฿83,500.00");
+  });
+  it("แผน % ล้วน → บอกแค่ % เหมือนเดิม", () => {
+    expect(planSummaryText([pct(50), pct(50)], 100000, 100000, VAT)).toBe("รวม 100%");
+    expect(planSummaryText([pct(50), pct(30)], 100000, 100000, VAT)).toBe("รวม 80%");
   });
 });

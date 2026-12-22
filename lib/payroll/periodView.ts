@@ -139,6 +139,17 @@ export function tableCaption(locked: boolean): string {
     : "ตัวเลขบนตารางคือผลคำนวณสด — กดบันทึกเพื่อแช่ค่าไว้ก่อนลงบัญชี";
 }
 
+/**
+ * แถบเหลืองบนงวดที่ล็อก (D226 B8) — ประโยคตามสถานะจริงของงวด
+ * 🪤 เดิมเขียน "ลงบัญชีไปแล้วบางส่วน" ทุกกรณี แม้งวดที่ดร็อปดาวน์บอก "ลงบัญชีครบ" (ทุกขาลงแล้ว)
+ * ★ ร่าง = ไม่มีแถบ (null) · บางส่วน/ครบ ต่างกันแค่คำ — ทางแก้เหมือนกัน (ถอนให้ครบก่อน)
+ */
+export function lockedBannerText(status: "draft" | "partial" | "posted"): string | null {
+  if (status === "draft") return null;
+  const what = status === "posted" ? "ลงบัญชีครบทุกขาแล้ว" : "ลงบัญชีไปแล้วบางส่วน";
+  return `งวดนี้${what} — แก้ตัวเลขไม่ได้จนกว่าจะถอนการลงบัญชีให้ครบ (ถ้าแก้ได้ ยอดที่ยื่นไปแล้วจะไม่ตรงกับที่บันทึก)`;
+}
+
 /** ค่าที่กรอกของ 1 แถวในตารางงวด — รูปเดียวกับ `LineInput` ใน payroll/actions.ts (ไม่ import ข้าม "use server") */
 export type PeriodDraftLine = {
   workDaysOverride: number | null;

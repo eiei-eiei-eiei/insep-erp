@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   shownLine, differsFromStored, round2, employeeForCalc, tableCaption,
-  carriedValues, overStdEmpIds, rebaseNotice, periodDraftDirty, type PeriodDraftLine,
+  carriedValues, overStdEmpIds, rebaseNotice, periodDraftDirty, lockedBannerText, type PeriodDraftLine,
 } from "./periodView";
 import { readFileSync } from "node:fs";
 import type { PayrollLine } from "./types";
@@ -232,5 +232,31 @@ describe("D197 — หน้างวดจ่าย: อ่านไม่ไ�
       const body = src.slice(s, src.indexOf("\n}\n", s));
       expect(body).toMatch(/try \{[\s\S]*getPeriodDetail\(entity, periodId\)[\s\S]*\} catch \(e\) \{\s*return fail\(/);
     }
+  });
+});
+
+describe("D226 B8 แถบเหลืองงวดที่ล็อก บอกสถานะจริง", () => {
+  it("ลงครบ ≠ บางส่วน · ร่างไม่มีแถบ", () => {
+    expect(lockedBannerText("draft")).toBeNull();
+    expect(lockedBannerText("partial")).toContain("ลงบัญชีไปแล้วบางส่วน");
+    expect(lockedBannerText("posted")).toContain("ลงบัญชีครบทุกขาแล้ว");
+    expect(lockedBannerText("posted")).not.toContain("บางส่วน");
+  });
+  it("จอใช้ตัวตัดสินนี้ ไม่เขียนประโยคเอง", () => {
+    const src = readFileSync("app/(app)/payroll/_components/PeriodTab.tsx", "utf8");
+    expect(src).toContain("lockedBannerText(period.status)");
+    expect(src).not.toMatch(/>\s*งวดนี้ลงบัญชีไปแล้วบางส่วน/);
+  });
+});
+
+describe("D226 B7 เปิดงวดแล้วไม่แวบ \"ยังไม่มีพนักงาน\" ก่อนอ่านเสร็จ", () => {
+  const src = readFileSync("app/(app)/payroll/_components/PeriodTab.tsx", "utf8");
+  it("มีงวดให้เปิด = กำลังอ่านตั้งแต่ render แรก · ฟอร์มเริ่มจากงวดนั้น", () => {
+    expect(src).toContain("useState(Boolean(periods[0]?.periodId))");
+    expect(src).toContain("useState(periods[0]?.month ?? now.getMonth() + 1)");
+  });
+  it("ระหว่างอ่าน ปุ่มคำนวณ & บันทึก / พิมพ์ กดไม่ได้", () => {
+    expect(src).toContain("disabled={loading || locked || !rates || items.length === 0}");
+    expect(src).toContain("disabled={loading || items.length === 0}");
   });
 });

@@ -88,7 +88,11 @@ export function Nav({
             ))}
           </nav>
 
-          <div className="ml-auto flex shrink-0 items-center gap-2 text-sm">
+          {/* D226 (B1) — จอ < md กลุ่มขวาต้อง**หดได้** (min-w-0 + shrink): เดิม shrink-0 ทุกจอ ⇒ ชื่อ 6rem + ตัวสลับกิจการ 12rem
+              + ปุ่ม = ต้องการ ~412px ⇒ จอ 320-411 (มือถือเกือบทุกรุ่น) แถบบนล้น ทั้งหน้าเลื่อนแนวนอนได้ + แถบเมนูล่างยืดตาม
+              · ที่หดคือกล่องเลือกกิจการ (truncate) ปุ่มโหมด/ออกยังเต็มขนาด · md+ คง shrink-0 ตาม D165/D206 (มีที่พอ)
+              · 🪤 ห้ามแก้ด้วย overflow-x hidden ทั้งหน้า (D165) */}
+          <div className="ml-auto flex min-w-0 shrink items-center gap-2 text-sm md:shrink-0">
             {entitySwitch && <EntitySwitcher {...entitySwitch} />}
             {/* D206 — ชื่อผู้ใช้ยาว (เช่น "เจ้าของบริษัท … จำกัด") เดิมไม่มีเพดาน กินที่จนเมนูตกบรรทัด
                 · แถบบนกว้างสุด max-w-6xl (1152px) ทุกจอ: เมนู 6 ตัว ~570 + ตัวสลับกิจการ 192 + ชื่อผู้ใช้ 192 + ปุ่ม = ไม่พอ

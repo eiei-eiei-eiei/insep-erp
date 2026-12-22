@@ -14,8 +14,8 @@
 --    แต่ **SQL Editor รันเป็น role postgres ไม่มี JWT** → คืน null → ชน not null ทันที
 --    (ตรวจแล้วด้วย service role: select my_tenant() = null) — seed รุ่นก่อน ๆ ตกจุดนี้
 --
--- 🪤 และ `on conflict` ต้องระบุ **คีย์ประกอบ** `(tenant_id, material_id)` — 0027 ผ่าตัด PK
---    เป็น composite ไปแล้ว · ใช้คอลัมน์เดียวจะได้ 42P10 "no unique constraint matching"
+-- 🪤 และ `on conflict` ต้องระบุ **คีย์ประกอบ** `(tenant_id, entity_id, material_id)` — 0027 ผ่าตัด PK
+--    เป็น composite แล้ว D189 (0116) เติม entity_id เข้า PK (ทะเบียนแยกต่อกิจการ) · ขาดคอลัมน์ไหนจะได้ 42P10 "no unique constraint matching"
 -- ============================================================================
 
 do $$
@@ -51,12 +51,12 @@ begin
     (v_tenant, v_entity, 'T-MAT01', 'น้ำอ้อยทดสอบ',   'ลิตร'),
     (v_tenant, v_entity, 'T-HERB1', 'จูนิเปอร์ทดสอบ', 'กก.'),
     (v_tenant, v_entity, 'T-HERB2', 'ผักชีทดสอบ',     'กก.')
-  on conflict (tenant_id, material_id) do nothing;
+  on conflict (tenant_id, entity_id, material_id) do nothing;
 
   -- ── สินค้า: ต้องเป็น "สุรากลั่น" ไม่งั้นแท็บกลั่นซ้ำไม่ให้เลือก ────────────────
   insert into products (tenant_id, entity_id, product_id, name, degree, bottle_size_l, liquor_type, liquor_kind)
   values (v_tenant, v_entity, 'T-GIN70', 'ยินทดสอบ', 40, 0.700, 'สุรากลั่น', 'ยิน')
-  on conflict (tenant_id, product_id) do update
+  on conflict (tenant_id, entity_id, product_id) do update
     set name = excluded.name, degree = excluded.degree,
         bottle_size_l = excluded.bottle_size_l, liquor_type = excluded.liquor_type;
 

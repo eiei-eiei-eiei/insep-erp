@@ -47,11 +47,13 @@ export const PDF_PRINT_HINT = "กดปุ่ม \"พิมพ์\" ที่�
  * - ครบทุกฟอร์ม = เขียว · ได้บางฟอร์ม = **เหลือง** (D79 — สำเร็จบางส่วนห้ามเขียว และห้ามแดงทั้งที่ได้ไฟล์ไปแล้ว)
  * - ไม่ได้สักฟอร์ม = แดง
  * - `opened` = เปิดหน้าต่างเอกสารได้ไหม · ถูกบล็อก = ดาวน์โหลดไฟล์ให้ตรง ๆ แทน (ทางเดิม) แล้วบอกว่าไปอยู่ไหน
+ * - `skipped` = ฟอร์มที่ข้ามเพราะไม่มีรายการในทะเบียน (D226 B5 · planExciseJobs) — มี = เหลือง + บอกชื่อ
  */
 export function pdfBatchResult(
   okFiles: string[],
   failed: { name: string; error: string }[],
   opened: boolean,
+  skipped: string[] = [],
 ): { tone: "ok" | "warn" | "err"; text: string } {
   const total = okFiles.length + failed.length;
   const failText = failed.map((f) => `${f.name}: ${f.error}`).join(" · ");
@@ -61,10 +63,13 @@ export function pdfBatchResult(
   const where = opened
     ? "ดูตัวอย่าง · ดาวน์โหลด · พิมพ์ · แชร์ ได้ในแท็บใหม่"
     : "เบราว์เซอร์บล็อกหน้าต่างใหม่ จึงดาวน์โหลดไฟล์ให้ตรง ๆ (ดูในโฟลเดอร์ดาวน์โหลด)";
-  if (failed.length === 0) return { tone: opened ? "ok" : "warn", text: `สร้างฟอร์มแล้ว ${okFiles.length} ไฟล์ — ${where}` };
+  const skipText = skipped.length ? ` · ข้าม ${skipped.length} ฟอร์มเพราะไม่มีรายการ: ${skipped.join(", ")}` : "";
+  if (failed.length === 0) {
+    return { tone: opened && !skipped.length ? "ok" : "warn", text: `สร้างฟอร์มแล้ว ${okFiles.length} ไฟล์ — ${where}${skipText}` };
+  }
   return {
     tone: "warn",
-    text: `สร้างได้ ${okFiles.length} จาก ${total} ฟอร์ม — ${where} · ไม่สำเร็จ: ${failText} (ฟอร์มที่ได้แล้วติ๊กเช็กลิสต์ให้แล้ว · กดสร้างใหม่เฉพาะฟอร์มที่เหลือได้)`,
+    text: `สร้างได้ ${okFiles.length} จาก ${total} ฟอร์ม — ${where} · ไม่สำเร็จ: ${failText} (ฟอร์มที่ได้แล้วติ๊กเช็กลิสต์ให้แล้ว · กดสร้างใหม่เฉพาะฟอร์มที่เหลือได้)${skipText}`,
   };
 }
 
