@@ -9,6 +9,7 @@ import { EXCISE_TEMPLATE_KEY, FONT_KEY, type ExciseKind } from "@/lib/pdf/keys";
 import { downloadBlob, MIME } from "@/lib/shared/download";
 import { showPdfWaiting, showPdfWindow } from "@/lib/shared/pdfViewer";
 import { pdfBatchResult, type PdfFile } from "@/lib/shared/pdfDoc";
+import { planExciseJobs, type ExciseJobCandidate } from "@/lib/production/exciseJobs";
 import { getPdfAssetUrl } from "../../actions";
 import {
   getExciseOptionsAction, getExciseReportData, getExciseReportRunsAction, markExciseRunAction,
@@ -247,15 +248,15 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
   async function generate() {
     if (!month) { setMsg({ ok: false, text: "เลือกเดือนก่อน" }); return; }
     if (!entityId) { setMsg({ ok: false, text: "เลือกกิจการก่อน" }); return; }
-    const jobs: { kind: ExciseKind; ids: string[]; file: string; label: string }[] = [];
-    if (en["0701"]) jobs.push({ kind: "0701", ids: sel0701, file: "ภส07-01_วัตถุดิบ", label: "ภส.07-01 วัตถุดิบ" });
-    if (en["0702_1"] && options.productNamesDistilled.length > 0) jobs.push({ kind: "0702_1", ids: sel0702_1, file: "ภส07-02-1_ผลิตสุรากลั่น", label: "ภส.07-02/1 ผลิตสุรากลั่น" });
-    if (en["0702_1_chae"] && options.productNamesFermented.length > 0) jobs.push({ kind: "0702_1_chae", ids: sel0702_1_chae, file: "ภส07-02-1_ผลิตสุราแช่", label: "ภส.07-02/1 ผลิตสุราแช่" });
-    if (en["0702_2"]) jobs.push({ kind: "0702_2", ids: sel0702_2, file: "ภส07-02-2_สุราขวด", label: "ภส.07-02/2 สุราขวด" });
-    if (en["0704"]) jobs.push({ kind: "0704", ids: [""], file: "ภส07-04_งบเดือน", label: "ภส.07-04 งบเดือน" });
-    if (jobs.length === 0) { setMsg({ ok: false, text: "ยังไม่ได้เลือกฟอร์ม" }); return; }
-    const empty = jobs.find((j) => j.kind !== "0704" && j.ids.length === 0);
-    if (empty) { setMsg({ ok: false, text: `ฟอร์ม ${empty.file} ยังไม่ได้เลือกรายการ` }); return; }
+    // D226 (B5) — ฟอร์มที่ไม่มีรายการในทะเบียนเลย = ข้าม + บอกในผลลัพธ์ (เหลือง) แทนบล็อกทั้งชุด · กติกาอยู่ planExciseJobs
+    const candidates: ExciseJobCandidate<ExciseKind>[] = [];
+    if (en["0701"]) candidates.push({ kind: "0701", ids: sel0701, available: options.materials.length, file: "ภส07-01_วัตถุดิบ", label: "ภส.07-01 วัตถุดิบ" });
+    if (en["0702_1"] && options.productNamesDistilled.length > 0) candidates.push({ kind: "0702_1", ids: sel0702_1, available: options.productNamesDistilled.length, file: "ภส07-02-1_ผลิตสุรากลั่น", label: "ภส.07-02/1 ผลิตสุรากลั่น" });
+    if (en["0702_1_chae"] && options.productNamesFermented.length > 0) candidates.push({ kind: "0702_1_chae", ids: sel0702_1_chae, available: options.productNamesFermented.length, file: "ภส07-02-1_ผลิตสุราแช่", label: "ภส.07-02/1 ผลิตสุราแช่" });
+    if (en["0702_2"]) candidates.push({ kind: "0702_2", ids: sel0702_2, available: options.products.length, file: "ภส07-02-2_สุราขวด", label: "ภส.07-02/2 สุราขวด" });
+    if (en["0704"]) candidates.push({ kind: "0704", ids: [""], available: null, file: "ภส07-04_งบเดือน", label: "ภส.07-04 งบเดือน" });
+    const { jobs, skipped, error: planErr } = planExciseJobs(candidates);
+    if (planErr) { setMsg({ ok: false, text: planErr }); return; }
 
     const w = window.open("", "_blank");
     if (w) showPdfWaiting(w, "กำลังสร้างฟอร์ม ภส.…");
@@ -298,7 +299,7 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
           await new Promise((r) => setTimeout(r, 400));
         }
       }
-      const r = pdfBatchResult(done.map((f) => f.fileName), failed, !!w && !w.closed);
+      const r = pdfBatchResult(done.map((f) => f.fileName), failed, !!w && !w.closed, skipped);
       setMsg({ ok: r.tone !== "err", warn: r.tone === "warn", text: r.text });
       loadRuns();
     } catch (e) {

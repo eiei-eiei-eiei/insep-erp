@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { previousVat, type InstallmentRow, type TaxReport, type TaxSummaryRow } from "@/lib/accounting/calc";
 import { mapDbError, mustRead } from "@/lib/shared/dbError";
+import { CONTACT_REF_TABLES, contactDeleteErrorText, type ContactRefCount } from "@/lib/shared/contactRefs";
 import { canPay, taxPayBillDescription, surchargeTxDescription, type TaxKind } from "@/lib/accounting/taxPay";
 import {
   getDashboardRange,
@@ -565,10 +566,25 @@ export async function updateContactAction(input: {
   revalidatePath("/accounting");
   return { ok: true };
 }
+/**
+ * D226 B9 — นับรายการที่อ้างคู่ค้า ก่อนเปิดกล่องลบ (ลิสต์ตารางอยู่ที่ `CONTACT_REF_TABLES` ที่เดียว)
+ * ★ นับด้วยสิทธิ์ของผู้ใช้ (RLS) ⇒ เห็นเท่าที่บัญชีนี้เห็น · อ่านพลาดตัวเดียว = คืน null (D89 — ห้ามเดาว่า 0)
+ */
+export async function getContactRefsAction(contactId: string): Promise<ContactRefCount[] | null> {
+  const supabase = await db();
+  const res = await Promise.all(CONTACT_REF_TABLES.map((t) =>
+    supabase.from(t.table).select(t.column, { count: "exact", head: true }).eq(t.column, contactId)));
+  // ตารางที่ DB ก้อนนี้ยังไม่มี (เช่น bar_tax_invoice ก่อนลง 0132) = ไม่มีใครอ้างได้ → 0 ไม่ใช่ "อ่านไม่ได้"
+  const missing = (r: (typeof res)[number]) => r.error?.code === "42P01" || r.error?.code === "PGRST205";
+  if (res.some((r) => !missing(r) && (r.error || r.count == null))) return null;
+  return CONTACT_REF_TABLES.map((t, i) => ({ table: t.table, count: missing(res[i]) ? 0 : res[i].count ?? 0 }));
+}
+
 export async function deleteContactAction(contactId: string): Promise<SaveResult> {
   const supabase = await db();
   const { error } = await supabase.from("contacts").delete().eq("contact_id", contactId);
-  if (error) return fail(mapDbError(error));
+  // D226 B9 — DB ยังฟ้องว่าถูกอ้าง (แถวที่ RLS ซ่อน / เพิ่งบันทึก) → บอกชื่อตารางเป็นคำไทย ไม่ใช่ "ลบแล้ว"
+  if (error) return fail(contactDeleteErrorText(error) ?? mapDbError(error));
   revalidatePath("/accounting");
   return { ok: true };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { Modal, ModalCancel } from "@/lib/shared/ui";
 import { showToast } from "@/lib/shared/toast";
 import { fmt, NumInput, TextInput, todayISO, useSaver } from "./ui";
@@ -135,7 +136,10 @@ export function PlanPanel({
         </div>
       )}
 
-      {invoiceFor && (
+      {/* D226 (B3) — ป๊อปอัพทั้ง 2 ไปวางที่ body (portal): PlanPanel ถูกวาด 2 ที่ (แถวตารางจอคอม `hidden md:block` +
+          การ์ดมือถือ `md:hidden`) · เดิมป๊อปอัพอยู่ในกรอบนั้น ⇒ เปิดค้างแล้วย่อ/ขยายจอข้าม md ป๊อปอัพหายไปกับกรอบ
+          แต่ Modal ยังล็อกเลื่อนหน้า (body overflow hidden) จนกว่าจะกด Esc · อยู่ที่ body = ไม่หายตามกรอบ */}
+      {invoiceFor && createPortal(
         <InstallmentInvoiceDialog
           order={order}
           inst={invoiceFor}
@@ -146,9 +150,10 @@ export function PlanPanel({
             onChanged();
             showToast({ ok: true, text: `ออกใบแจ้งหนี้งวดที่ ${seq} แล้ว — กดปุ่ม ใบแจ้งหนี้ ของงวดเพื่อพิมพ์` });
           }}
-        />
+        />,
+        document.body,
       )}
-      {replan && <ReplanDialog order={order} onClose={() => setReplan(false)} onDone={() => { setReplan(false); onChanged(); }} />}
+      {replan && createPortal(<ReplanDialog order={order} onClose={() => setReplan(false)} onDone={() => { setReplan(false); onChanged(); }} />, document.body)}
     </div>
   );
 }

@@ -8,7 +8,9 @@ import {
   addContactAction,
   updateContactAction,
   deleteContactAction,
+  getContactRefsAction,
 } from "../actions";
+import { contactDeleteVerdict } from "@/lib/shared/contactRefs";
 import Link from "next/link";
 import { FORWARD_CAT_KIND, DEFAULT_FORWARD_CATS } from "@/lib/accounting/forwardCats";
 import { ContactFields, blankContactForm, contactPayload, toContactForm, type ContactForm } from "./ContactFields";
@@ -190,9 +192,22 @@ function Contacts({ initial, onCount }: { initial: Contact[]; onCount: (n: numbe
       });
     }
   }
+  const [checking, setChecking] = useState<string | null>(null);
   async function del(c: Contact) {
     // 🪤 ไม่ใช้ window.confirm() — เบราว์เซอร์บล็อกแล้วคืน false เงียบ ๆ (D96 ภาค 2)
-    const ok = await ask({ title: `ลบคู่ค้า "${c.name}"?`, detail: "บิลเก่าที่ใช้ชื่อนี้ยังอยู่ครบ แต่จะไม่มีเลขภาษี/ที่อยู่ให้ดึงไปใส่รายงาน", confirmText: "ลบ", danger: true });
+    // D226 B9 — นับรายการที่อ้างก่อน แล้วบอกตามจริง (เดิมสัญญา "บิลเก่ายังอยู่ครบ" แล้ว DB ปฏิเสธทีหลัง)
+    setMsg(null);
+    setChecking(c.contact_id);
+    const counts = await getContactRefsAction(c.contact_id).catch(() => null);
+    setChecking(null);
+    const v = contactDeleteVerdict(c.name, counts);
+    if (v.kind === "unknown") { setMsg({ ok: false, text: `${v.title} — ${v.detail}` }); return; }
+    if (v.kind === "blocked") {
+      // ลบไม่ได้ = ไม่มีปุ่มลบ · ปุ่มหลักพาไปทางเลือก (แก้ชื่อ/ข้อมูลแทน)
+      if (await ask({ title: v.title, detail: v.detail, confirmText: "แก้ชื่อ/ข้อมูลแทน", cancelText: "ปิด" })) openEdit(c);
+      return;
+    }
+    const ok = await ask({ title: v.title, detail: v.detail, confirmText: "ลบ", danger: true });
     if (!ok) return;
     run(() => deleteContactAction(c.contact_id), "ลบแล้ว", () => { setRows((p) => p.filter((x) => x.contact_id !== c.contact_id)); router.refresh(); });
   }
@@ -226,7 +241,7 @@ function Contacts({ initial, onCount }: { initial: Contact[]; onCount: (n: numbe
             actions={
               <>
                 <IconBtn onClick={() => openEdit(c)} aria-label={`แก้ไข ${c.name}`} title="แก้ไข"><IconEdit size={16} /></IconBtn>
-                <IconBtn tone="red" onClick={() => del(c)} aria-label={`ลบ ${c.name}`} title="ลบ"><IconTrash size={16} /></IconBtn>
+                <IconBtn tone="red" onClick={() => del(c)} disabled={pending || checking != null} aria-label={`ลบ ${c.name}`} title="ลบ"><IconTrash size={16} /></IconBtn>
               </>
             }
           />

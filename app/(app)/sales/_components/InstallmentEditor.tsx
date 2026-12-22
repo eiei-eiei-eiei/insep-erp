@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { fmt, NumBox, TextInput } from "./ui";
 import {
-  exVatFromInput, exVatFromNet, fillLastRow, inputFromExVat, intendedNet, planError, planRowAmounts, planSum, rowPercent,
+  exVatFromInput, exVatFromNet, fillLastRow, inputFromExVat, intendedNet, planError, planRowAmounts, planSum, planSummaryText, rowPercent,
   type AmountBasis, type PlanRowInput, type VatCtx,
 } from "@/lib/sales/installments";
 
@@ -127,7 +127,8 @@ export function InstallmentEditor({
               return (
                 <tr key={i} className="border-t border-line">
                   <td className="py-1 text-muted">{startSeq + i}</td>
-                  <td className="py-1 pr-1"><TextInput value={r.label} onChange={(e) => set(i, { label: e.target.value })} className="h-8 text-xs" /></td>
+                  {/* D226 (B6) — ชื่องวดมีความกว้างขั้นต่ำ: จอ 360/320 เดิมถูกบีบเหลือ ~13-25px มองไม่เห็นชื่อ · ตารางอยู่ในกรอบ overflow-x-auto ⇒ เลื่อนแทนหด */}
+                  <td className="py-1 pr-1"><TextInput value={r.label} onChange={(e) => set(i, { label: e.target.value })} className="h-8 min-w-[7rem] text-xs" /></td>
                   <td className="py-1 pl-1">
                     <div className="ml-auto w-20" title={fixed(r) ? "คิดจากจำนวนเงินที่กรอก — พิมพ์ % ใหม่เพื่อกลับไปกรอกเป็น %" : undefined}>
                       <NumBox
@@ -180,7 +181,7 @@ export function InstallmentEditor({
         <Button tone="secondary" size="sm" type="button" onClick={add}>+ เพิ่มงวด</Button>
         {/* ส่วนที่ขาด/เกินบอกในบรรทัดเหลืองด้านล่าง (planError) — ไม่พูดซ้ำตรงนี้ */}
         <span className={sum.ok ? "text-faint" : "font-semibold text-warn"}>
-          รวม {sum.sumPct}%{sum.fixed ? ` · ลูกค้าจ่าย ฿${fmt(sum.intended)}` : ""}
+          {planSummaryText(rows, net, remain, ctx)}
         </span>
       </div>
       {!sent && !rows.some((r) => r.shipPoint) && (

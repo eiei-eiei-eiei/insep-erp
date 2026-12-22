@@ -10,7 +10,7 @@ import { ratesOn } from "@/lib/payroll/sso";
 import { printSlips, slipCompany, type SlipCompany, type SlipData } from "@/lib/payroll/slip";
 import type { FilingEntity } from "@/lib/payroll/filingHtml";
 import { legCoverage, legTotal, suggestLegDate } from "@/lib/payroll/legs";
-import { shownLine, differsFromStored, employeeForCalc, tableCaption, overStdEmpIds, rebaseNotice, periodDraftDirty } from "@/lib/payroll/periodView";
+import { shownLine, differsFromStored, employeeForCalc, tableCaption, overStdEmpIds, rebaseNotice, periodDraftDirty, lockedBannerText } from "@/lib/payroll/periodView";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { notInPeriodReason } from "@/lib/payroll/employment";
 import { formulaWorkDays, overrideFromInput, resolveWorkDays, ruleOf, storedOverride, workDayCaption } from "@/lib/payroll/workDays";
@@ -73,17 +73,20 @@ export function PeriodTab({
   const [draft, setDraft] = useState<Record<string, LineInput>>({});
   /** ค่าที่โหลดมาตอนเปิดงวด/หลังบันทึก — ไว้เทียบว่ามีอะไรแก้ค้าง (D173 งานค้าง ข้อ 1) */
   const [baseline, setBaseline] = useState<Record<string, LineInput>>({});
-  const [loading, setLoading] = useState(false);
+  // D226 (B7) — มีงวดให้เปิดตั้งแต่แรก = "กำลังอ่าน" ตั้งแต่ render แรก (เดิม false → ก่อน effect ยิงอ่าน จอแวบ
+  //   "ยังไม่มีพนักงานในงวดนี้" + เดือนปัจจุบัน ~0.5 วิ · อ่านยังไม่เสร็จ ≠ ไม่มีข้อมูล D89)
+  const [loading, setLoading] = useState(Boolean(periods[0]?.periodId));
   /** D89/D197 — อ่านงวดไม่สำเร็จ (อ่านไม่ได้ ≠ งวดว่าง) */
   const [loadErr, setLoadErr] = useState(false);
   /** งวดที่ข้อมูลบนจอ (items/draft) เป็นของมันจริง ๆ — ไว้ตัดสินตอนโหลดพลาดว่าจะคงตารางไว้ได้ไหม */
   const shownId = useRef<string | null>(null);
 
   // ฟอร์มสร้างงวด
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
-  const [workDaysStd, setWorkDaysStd] = useState(30);
-  const [payDate, setPayDate] = useState("");
+  // D226 (B7) — ฟอร์มเริ่มจากงวดที่เปิดอยู่ (เดิมโชว์เดือนปัจจุบันจนกว่าอ่านเสร็จ)
+  const [year, setYear] = useState(periods[0]?.year ?? now.getFullYear());
+  const [month, setMonth] = useState(periods[0]?.month ?? now.getMonth() + 1);
+  const [workDaysStd, setWorkDaysStd] = useState(periods[0]?.workDaysStd ?? 30);
+  const [payDate, setPayDate] = useState(periods[0]?.payDate ?? "");
   const [postDate, setPostDate] = useState("");
 
   const load = useCallback((id: string) => {
@@ -401,11 +404,8 @@ export function PeriodTab({
 
       {period && (
         <>
-          {locked && (
-            <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
-              งวดนี้ลงบัญชีไปแล้วบางส่วน — แก้ตัวเลขไม่ได้จนกว่าจะถอนการลงบัญชีให้ครบ
-              (ถ้าแก้ได้ ยอดที่ยื่นไปแล้วจะไม่ตรงกับที่บันทึก)
-            </div>
+          {lockedBannerText(period.status) && (
+            <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">{lockedBannerText(period.status)}</div>
           )}
           {drifted > 0 && (
             <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
@@ -574,10 +574,10 @@ export function PeriodTab({
             )}
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <SaveButton pending={pending} onClick={doSave} disabled={locked || !rates || items.length === 0}>
+              <SaveButton pending={pending} onClick={doSave} disabled={loading || locked || !rates || items.length === 0}>
                 คำนวณ &amp; บันทึก
               </SaveButton>
-              <Button tone="secondary" onClick={() => doPrint()} disabled={items.length === 0}>
+              <Button tone="secondary" onClick={() => doPrint()} disabled={loading || items.length === 0}>
                 พิมพ์สลิปทั้งงวด
               </Button>
               <span className="text-xs text-faint">{tableCaption(locked)}</span>
