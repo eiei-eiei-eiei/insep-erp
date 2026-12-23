@@ -250,8 +250,8 @@ describe("งวด (D145) — ยอดงวดกลับเท่าก่�
   it("รับงวด 1 ไม่เต็ม (ส่วนต่างไปงวดสุดท้าย) แล้วยกเลิก → ยอดงวดคืน · รับงวด 1 ใหม่ได้", async () => {
     await newOrder(QU);
     must("แผนงวด", await admin().from("sales_installments").insert([
-      { tenant_id: A.tenantId, qu_no: QU, seq: 1, label: "ทดสอบ D230 งวด 1", percent: 50, amount: 500 },
-      { tenant_id: A.tenantId, qu_no: QU, seq: 2, label: "ทดสอบ D230 งวด 2", percent: 50, amount: 500 },
+      { tenant_id: A.tenantId, entity_id: A.entityId, qu_no: QU, seq: 1, label: "ทดสอบ D230 งวด 1", percent: 50, amount: 500 },
+      { tenant_id: A.tenantId, entity_id: A.entityId, qu_no: QU, seq: 2, label: "ทดสอบ D230 งวด 2", percent: 50, amount: 500 },
     ]));
     await pay(QU, `ORD-${QU}-i1`, 400, { status: "กำลังผ่อนชำระ", deposit: 400, outstandingBalance: 600 }, { inst: 1, label: "งวดที่ 1" });
     expect(await inst(QU)).toEqual([[1, 400], [2, 600]]);
