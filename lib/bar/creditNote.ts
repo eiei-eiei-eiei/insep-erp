@@ -203,12 +203,33 @@ export function cnIssueBlockReason(s: {
   return null;
 }
 
-/** ปุ่ม "ยกเลิกใบลดหนี้" เทาไหม */
+/**
+ * D231 ข้อ 2 — ยกเลิกได้เฉพาะใบลดหนี้ที่ออกล่าสุดของใบกำกับเดียวกัน (ฝาแฝด fn_bar_void_credit_note · 0136)
+ * ใบที่ออกทีหลังพิมพ์ "หัก ลดหนี้ครั้งก่อน" ด้วยยอดของใบนี้ไว้แล้ว
+ */
+export const CN_VOID_LATER_TAIL = "ก่อน — ใบนั้นหักยอดของใบนี้ไว้แล้ว (ยกเลิกจากใบล่าสุดย้อนลงมา)";
+export function cnVoidLaterText(laterNos: readonly string[]): string {
+  return `ยกเลิกใบลดหนี้เลขที่ ${laterNos.join(", ")} ${CN_VOID_LATER_TAIL}`;
+}
+/**
+ * ใบลดหนี้ปกติของใบกำกับเดียวกันที่ออก **หลัง** ใบนี้ — เรียงใบล่าสุดก่อน (= ลำดับที่ต้องยกเลิก)
+ * "หลัง" = `id` มากกว่า (bigserial = ลำดับที่ออกจริง) · 🚨 ห้ามเทียบ cn_no: เลขรันตามวันที่ใบที่เลือกย้อนได้
+ */
+export function laterLiveCnNos(cns: readonly BarCnRecord[], cn: Pick<BarCnRecord, "id" | "taxNo">): string[] {
+  return cns
+    .filter((c) => c.taxNo === cn.taxNo && c.status === "ปกติ" && c.id > cn.id)
+    .sort((a, b) => b.id - a.id)
+    .map((c) => c.cnNo);
+}
+
+/** ปุ่ม "ยกเลิกใบลดหนี้" เทาไหม (ลำดับเดียวกับด่าน SQL: สิทธิ์ → เดือนยื่นแล้ว → มีใบหลังยังปกติ) */
 export function cnVoidBlockReason(s: {
   canConfig: boolean; cnDate: string; filedMonths: readonly string[] | null; fmtMonth?: (period: string) => string;
+  laterLiveCnNos?: readonly string[];
 }): string | null {
   if (!s.canConfig) return "ยกเลิกใบลดหนี้ได้เฉพาะหัวหน้าบาร์หรือเจ้าของ";
   if (s.filedMonths && s.filedMonths.includes(monthOf(s.cnDate))) return cnVoidFiledText(s.cnDate, s.fmtMonth);
+  if (s.laterLiveCnNos?.length) return cnVoidLaterText(s.laterLiveCnNos);
   return null;
 }
 
@@ -229,14 +250,37 @@ export function replaceBlockReason(s: {
   return null;
 }
 
+/**
+ * D231 ข้อ 1 — รายละเอียดของแถวบัญชีหลังเปลี่ยนใบ (ฝาแฝด fn_bar_replace_tax_invoice · 0136)
+ *   '… ใบกำกับภาษีเต็มรูป <เดิม> (บิล …)' → '… ใบกำกับภาษีเต็มรูป <ใหม่> (ออกแทน <เดิม>) (บิล …)'
+ * 🚨 จับท่อนแบบตัวอักษรตรง ห้าม `new RegExp(เลข)` — รูปแบบเลขตั้งเองได้ (D100) มี . / ( + ได้
+ * · ต้องตามด้วยช่องว่างหรือจบข้อความ (BT-1 ไม่ไปเจอใน BT-10)
+ * · ตัดท่อน " (ออกแทน <oldReplacesNo>)" ของรอบก่อน (เปลี่ยนซ้ำไม่พอกวงเล็บ) — ใช้เลขที่แช่ไว้ ไม่เดาจากวงเล็บ
+ * · ไม่เจอ (คนแก้ผ่าน "แก้หมวด" แล้ว) = คงข้อความที่คนเขียน
+ */
+export const FULL_INVOICE_DESC_LABEL = "ใบกำกับภาษีเต็มรูป ";
+export function replacedDescription(desc: string | null, oldNo: string, newNo: string, oldReplacesNo: string | null): string | null {
+  if (desc == null) return desc;
+  const find = FULL_INVOICE_DESC_LABEL + oldNo;
+  const pos = desc.indexOf(find);
+  if (pos < 0) return desc;
+  let tail = desc.slice(pos + find.length);
+  if (!(tail === "" || tail.startsWith(" "))) return desc;
+  const prev = ` (ออกแทน ${oldReplacesNo})`;
+  if (oldReplacesNo != null && tail.startsWith(prev)) tail = tail.slice(prev.length);
+  return `${desc.slice(0, pos)}${FULL_INVOICE_DESC_LABEL}${newNo} (ออกแทน ${oldNo})${tail}`;
+}
+
 // ── ค่าแช่ของใบลดหนี้ (แถว `bar_credit_note`) ───────────────────────────────────────
 /** คอลัมน์ที่จอ/ใบพิมพ์ใช้ (server action อ่านด้วยรายการนี้) */
 export const BAR_CN_COLS =
-  "cn_no, tax_no, sale_no, cn_date, kind, reason, detail, reason_text, buyer_name, buyer_address, buyer_tax_id, buyer_branch, " +
+  "id, cn_no, tax_no, sale_no, cn_date, kind, reason, detail, reason_text, buyer_name, buyer_address, buyer_tax_id, buyer_branch, " +
   "ref_date, ref_base, ref_vat, original_value, correct_value, diff_value, vat_amount, total_amount, items, restocked, " +
   "refund_account, status, void_reason, created_at";
 
 export type BarCnRecord = {
+  /** ลำดับที่ออกจริง (bigserial) — ตัดสิน "ใบล่าสุด" ตอนยกเลิก (D231) */
+  id: number;
   cnNo: string;
   taxNo: string;
   saleNo: string;
@@ -267,6 +311,7 @@ export function barCnFromRow(r: Record<string, unknown>): BarCnRecord {
   const items = Array.isArray(r.items) ? (r.items as Record<string, unknown>[]) : [];
   const kind = String(r.kind ?? "");
   return {
+    id: Number(r.id ?? 0),
     cnNo: String(r.cn_no ?? ""),
     taxNo: String(r.tax_no ?? ""),
     saleNo: String(r.sale_no ?? ""),

@@ -23,6 +23,7 @@ import {
   cnBadgeText,
   cnIssueBlockReason,
   cnVoidBlockReason,
+  laterLiveCnNos,
   defaultRefundAccount,
   liveCnNos,
   replaceBlockReason,
@@ -589,7 +590,11 @@ export function HistoryTab({
                                 )}
                                 {saleCns.filter((c) => c.taxNo === inv.taxNo).map((cn) => {
                                   const cnVoidWhy = cn.status === "ปกติ"
-                                    ? cnVoidBlockReason({ canConfig: boot.canConfig, cnDate: cn.cnDate, filedMonths: filedMonths ?? null, fmtMonth: df.month })
+                                    ? cnVoidBlockReason({
+                                        canConfig: boot.canConfig, cnDate: cn.cnDate, filedMonths: filedMonths ?? null, fmtMonth: df.month,
+                                        // D231 — ยกเลิกได้เฉพาะใบล่าสุดของใบกำกับ (ฝาแฝด fn_bar_void_credit_note 0136)
+                                        laterLiveCnNos: laterLiveCnNos(creditNotes, cn),
+                                      })
                                     : null;
                                   return (
                                     <div key={cn.cnNo} className="flex w-full flex-wrap items-center gap-2 border-t border-line pt-2">
