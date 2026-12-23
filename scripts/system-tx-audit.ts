@@ -116,11 +116,29 @@ async function auditTenant(db: SupabaseClient, tenant: string): Promise<{ findin
   }
   const txById = new Map(txs.map((t) => [s(t.tx_id), t]));
   const txOf = (src: Src) => txs.filter((t) => t.source === src);
+  /**
+   * 🐛 รอบแรก (04217a4) โหลดแค่ 3 source ที่ล็อก ⇒ บิลที่ต้นทางชี้แต่เป็น source อื่น (เช่น บิลเงินเดือนที่ย้ายจาก GAS
+   *    ลงเป็น `migration` · tenant aim) ถูกรายงานว่า "หาย" ทั้งที่อยู่ครบ — ต้องโหลดบิลที่ถูกอ้างถึงจากทุก source
+   */
+  const loadRefs = async (ids: unknown[]) => {
+    const want = [...new Set(ids.map(s).filter((id) => id && !txById.has(id)))];
+    for (let k = 0; k < want.length; k += 100) {
+      const { data, error } = await db.from("transactions")
+        .select("tx_id, entity_id, transaction_date, type, status, net_amount, tax_invoice_no, ap_ar_status, idempotency_key, source, account_name")
+        .eq("tenant_id", tenant).in("tx_id", want.slice(k, k + 100));
+      if (error) throw new Error(`transactions (อ้างถึง): ${error.message}`);
+      for (const t of (data ?? []) as Row[]) txById.set(s(t.tx_id), t);
+    }
+  };
+  /** บิลที่ 0135 ล็อก — เทียบยอด/วันที่/เลขเฉพาะพวกนี้ (source อื่นยังแก้ได้จากค้นบิลหลังล็อก ⇒ ล็อกไม่แช่ความต่าง) */
+  const isLocked = (t: Row) => (AUDIT_SOURCES as readonly string[]).includes(s(t.source));
+  const srcNote = (t: Row) => (isLocked(t) ? "" : ` [source ${s(t.source)} — ไม่อยู่ในล็อก 0135]`);
 
   // ══ ขาย ═══════════════════════════════════════════════════════════════════════
   const orders = await readAll(db, "sales_orders", "qu_no, order_no, entity_id, status, deposit, outstanding_balance", ["qu_no"], { tenant_id: tenant });
   const pays = await readAll(db, "sales_payments", "qu_no, seq, entity_id, label, amount, doc_date, doc_no, tx_id", ["qu_no", "seq"], { tenant_id: tenant });
   const cns = await readAll(db, "sales_credit_notes", "cn_no, qu_no, entity_id, cn_date, kind, refund_amount, tx_id", ["cn_no"], { tenant_id: tenant });
+  await loadRefs([...pays.map((p) => p.tx_id), ...cns.map((c) => c.tx_id)]);
   const orderBy = new Map(orders.map((o) => [s(o.qu_no), o]));
   const salesLinked = new Set<string>([...pays.map((p) => s(p.tx_id)), ...cns.map((c) => s(c.tx_id))].filter(Boolean));
   const fullCnOrders = new Set(cns.filter((c) => s(c.kind || "cancel") === "cancel").map((c) => s(c.qu_no)));
@@ -143,7 +161,7 @@ async function auditTenant(db: SupabaseClient, tenant: string): Promise<{ findin
       if (!t || t.status !== LIVE) {
         if (!cancelled) {
           voidedSum = num(voidedSum + num(p.amount));
-          voided.push(`ครั้งที่ ${s(p.seq)} (${s(p.label)}) ยอด ${money(p.amount)} บิล ${id} ${t ? `สถานะ "${s(t.status)}"` : "หาย"}`);
+          voided.push(`ครั้งที่ ${s(p.seq)} (${s(p.label)}) ยอด ${money(p.amount)} บิล ${id} ${t ? `สถานะ "${s(t.status)}"${srcNote(t)}` : "หาย"}`);
         }
         continue;
       }
@@ -151,7 +169,8 @@ async function auditTenant(db: SupabaseClient, tenant: string): Promise<{ findin
       if (cancelled && !fullCnOrders.has(qu)) {
         add({ check: 3, entity: ent, date, tx: id, detail: `ออเดอร์ ${qu} ยกเลิกแล้ว (ไม่มีใบลดหนี้) แต่บิลรายรับครั้งที่ ${s(p.seq)} ยอด ${money(t.net_amount)} ยังปกติ` });
       }
-      // ข้อ 2 — บิลปกติต้องตรงกับแถวการรับเงิน
+      // ข้อ 2 — บิลปกติต้องตรงกับแถวการรับเงิน (เฉพาะบิลที่ 0135 ล็อก)
+      if (!isLocked(t)) continue;
       const diffs: string[] = [];
       if (num(t.net_amount) !== num(p.amount)) diffs.push(`ยอดบิล ${money(t.net_amount)} ≠ ยอดรับ ${money(p.amount)}`);
       if (s(t.transaction_date) !== date) diffs.push(`วันที่บิล ${s(t.transaction_date)} ≠ วันที่รับ ${date}`);
@@ -175,9 +194,10 @@ async function auditTenant(db: SupabaseClient, tenant: string): Promise<{ findin
     const ent = s(c.entity_id);
     const date = s(c.cn_date);
     if (!t || t.status !== LIVE) {
-      add({ check: 4, entity: ent, date, tx: id, detail: `ใบลดหนี้ ${s(c.cn_no)} (ออเดอร์ ${s(c.qu_no)}) ยังอยู่ แต่บิล ${t ? `สถานะ "${s(t.status)}"` : "หาย"} — สต็อกที่คืน/ด่านยกเลิกออเดอร์ยังนับใบนี้` });
+      add({ check: 4, entity: ent, date, tx: id, detail: `ใบลดหนี้ ${s(c.cn_no)} (ออเดอร์ ${s(c.qu_no)}) ยังอยู่ แต่บิล ${t ? `สถานะ "${s(t.status)}"${srcNote(t)}` : "หาย"} — สต็อกที่คืน/ด่านยกเลิกออเดอร์ยังนับใบนี้` });
       continue;
     }
+    if (!isLocked(t)) continue;
     const diffs: string[] = [];
     if (num(t.net_amount) !== num(c.refund_amount)) diffs.push(`ยอดบิล ${money(t.net_amount)} ≠ ยอดคืนบนใบ ${money(c.refund_amount)}`);
     if (s(t.tax_invoice_no) !== s(c.cn_no)) diffs.push(`เลขบนบิล "${s(t.tax_invoice_no)}" ≠ เลขใบ ${s(c.cn_no)}`);
@@ -195,6 +215,7 @@ async function auditTenant(db: SupabaseClient, tenant: string): Promise<{ findin
 
   // ══ เงินเดือน ═══════════════════════════════════════════════════════════════════
   const periods = await readAll(db, "payroll_periods", "period_id, entity_id, status, post_state", ["period_id"], { tenant_id: tenant });
+  await loadRefs(periods.flatMap((p) => Object.values((p.post_state ?? {}) as Record<string, unknown>).flatMap(legTxIds)));
   const payrollLive = new Set<string>();
   for (const p of periods) {
     const ent = s(p.entity_id);
@@ -205,9 +226,10 @@ async function auditTenant(db: SupabaseClient, tenant: string): Promise<{ findin
         payrollLive.add(id);
         const t = txById.get(id);
         if (!t || t.status !== LIVE) {
-          add({ check: 6, entity: ent, date, tx: id, detail: `งวด ${s(p.period_id)} ขา ${kind} ลงบัญชีอยู่ แต่บิล ${t ? `สถานะ "${s(t.status)}"` : "หาย"}` });
+          add({ check: 6, entity: ent, date, tx: id, detail: `งวด ${s(p.period_id)} ขา ${kind} ลงบัญชีอยู่ แต่บิล ${t ? `สถานะ "${s(t.status)}"${srcNote(t)}` : "หาย"}` });
           continue;
         }
+        if (!isLocked(t)) continue;
         const diffs: string[] = [];
         if (date && s(t.transaction_date) !== date) diffs.push(`วันที่บิล ${s(t.transaction_date)} ≠ วันที่ลงขา ${date}`);
         if (s(t.entity_id) !== ent) diffs.push(`กิจการบิล ${s(t.entity_id)} ≠ กิจการงวด ${ent}`);
@@ -226,6 +248,7 @@ async function auditTenant(db: SupabaseClient, tenant: string): Promise<{ findin
     db, "tax_payments", "id, entity_id, kind, period, amount, surcharge, pay_date, account_name, tx_id, surcharge_tx_id, status",
     ["id"], { tenant_id: tenant },
   );
+  await loadRefs(taxPays.flatMap((p) => [p.tx_id, p.surcharge_tx_id]));
   const taxLive = new Set<string>();
   const taxVoided = new Set<string>();
   for (const p of taxPays) {
@@ -240,9 +263,10 @@ async function auditTenant(db: SupabaseClient, tenant: string): Promise<{ findin
     for (const [what, id, amt] of legs) {
       const t = id ? txById.get(id) : undefined;
       if (!t || t.status !== LIVE) {
-        add({ check: 8, entity: ent, date, tx: id || "-", detail: `${label} ยังปกติ แต่บิล${what} ${id ? (t ? `สถานะ "${s(t.status)}"` : "หาย") : "ไม่ถูกผูก"}` });
+        add({ check: 8, entity: ent, date, tx: id || "-", detail: `${label} ยังปกติ แต่บิล${what} ${id ? (t ? `สถานะ "${s(t.status)}"${srcNote(t)}` : "หาย") : "ไม่ถูกผูก"}` });
         continue;
       }
+      if (!isLocked(t)) continue;
       const diffs: string[] = [];
       if (num(t.net_amount) !== num(amt)) diffs.push(`ยอดบิล ${money(t.net_amount)} ≠ ยอดที่บันทึกจ่าย ${money(amt)}`);
       if (s(t.transaction_date) !== date) diffs.push(`วันที่บิล ${s(t.transaction_date)} ≠ วันที่จ่าย ${date}`);
