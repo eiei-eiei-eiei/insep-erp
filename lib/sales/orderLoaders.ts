@@ -4,6 +4,7 @@ import type { OrderState } from "@/lib/sales/orders";
 import type { SalesPayment } from "@/lib/sales/payments";
 import type { Installment } from "@/lib/sales/installments";
 import { mustRead } from "@/lib/shared/dbError";
+import { fillMissingStock } from "@/lib/shared/productStock";
 
 /**
  * ตัวโหลดออเดอร์ที่รับ client จากผู้เรียก (D172)
@@ -152,7 +153,13 @@ export async function warehouseStockFor(supabase: SalesDb) {
   const nameMap = new Map<string, string>();
   for (const p of mustRead(prods, "ทะเบียนสินค้า")) nameMap.set(p.product_id as string, p.name as string);
   // 🚨 D89 — สต็อกโชว์ 0 เพราะอ่านไม่ได้ = ตัดสินใจสั่งผลิต/รับออเดอร์ผิด
-  const liquor = mustRead(stockP, "สต็อกสุรา").map((s) => ({
+  // ★ D227 — สุราในทะเบียนที่ไม่มีแถวสต็อก (ยังไม่เคยบรรจุ · 0133 ไม่สร้างแถว 0 แล้ว) ขึ้นยอด 0 ไม่ใช่หายจากลิสต์
+  const stockRows = fillMissingStock(
+    mustRead(stockP, "สต็อกสุรา") as { product_id: string; balance: unknown }[],
+    [...nameMap.keys()].map((product_id) => ({ product_id })),
+    (p) => ({ product_id: p.product_id, balance: 0 }),
+  );
+  const liquor = stockRows.map((s) => ({
     itemCode: s.product_id as string,
     itemName: nameMap.get(s.product_id as string) ?? (s.product_id as string),
     category: "สุรา",

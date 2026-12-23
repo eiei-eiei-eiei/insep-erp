@@ -52,6 +52,8 @@ const GUARDED = [
   "fn_receive_material", "fn_sell_product",
   "fn_excise_close_month", "fn_excise_reopen_month", "fn_excise_month_closed",
   "fn_excise_month_totals", "fn_excise_recompute_hidden",
+  // D227 (0133) — ลบสินค้า + แถวสต็อกยอด 0 (stock_product ไม่มี policy เขียน)
+  "fn_delete_product",
   // invoker ที่ค้นด้วยเลข batch/ล็อต
   "fn_save_ferment", "fn_close_batch", "fn_reopen_distill_batch", "fn_delete_ferment_batch", "fn_draw_fermented",
   "fn_open_redistill_lot", "fn_close_redistill_lot", "fn_reopen_redistill_lot", "fn_delete_redistill_lot",

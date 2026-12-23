@@ -5,6 +5,7 @@ import { fetchAllRows, fetchUpTo } from "@/lib/shared/paginate";
 import { pendingLotWindow } from "@/lib/production/redistill";
 import { LIST_STEP } from "@/lib/shared/loadMore";
 import { STOCK_CHECK_ACTION, type CheckRow, type StockCheckRead } from "@/lib/production/stockCheck";
+import { fillMissingStock } from "@/lib/shared/productStock";
 
 /**
  * D202 — อ่าน n แถวแรกตามลำดับของ query (ปุ่ม "โหลดเพิ่ม" ของรายการล่าสุดใต้ฟอร์ม)
@@ -187,16 +188,36 @@ export async function getRecentDraws(limit: number = LIST_STEP.prodRecent + 1) {
     .range(from, to), limit);
 }
 
-/** สต็อกขวดคงเหลือ (stock_product join ชื่อสินค้า) */
+/**
+ * สต็อกขวดคงเหลือ (stock_product join ชื่อสินค้า)
+ * ★ D227 — สินค้าในทะเบียนที่ไม่มีแถวสต็อก (ไม่เคยบรรจุ · 0133 ไม่สร้างแถว 0 ให้แล้ว) ขึ้นยอด 0
+ *   ไม่งั้นจอซ่อนสินค้านั้นไปเลย · "อัปเดตล่าสุด" เป็น null (จอโชว์ "—")
+ */
 export async function getProductStock() {
   const supabase = await createClient();
   // D212 — อ่านพลาดเดิมคืน [] = จอสต็อก "ไม่มีของ" · ตอนนี้ขึ้นหน้า error
-  return readAll("สต็อกขวด", (f, t) => supabase
-    .from("stock_product")
-    .select("product_id, balance, last_updated, products(name, degree, bottle_size_l)")
-    .order("product_id")
-    .range(f, t));
+  const [stock, products] = await Promise.all([
+    readAll("สต็อกขวด", (f, t) => supabase
+      .from("stock_product")
+      .select("product_id, balance, last_updated, products(name, degree, bottle_size_l)")
+      .order("product_id")
+      .range(f, t)),
+    readAll("ทะเบียนสินค้า", (f, t) => supabase.from("products").select("product_id, name, degree, bottle_size_l").order("product_id").range(f, t)),
+  ]);
+  return fillMissingStock(stock as unknown as StockListRow[], products as unknown as ProductLite[], (p) => ({
+    product_id: p.product_id,
+    balance: 0,
+    last_updated: null,
+    products: { name: p.name, degree: p.degree, bottle_size_l: p.bottle_size_l },
+  }));
 }
+type ProductLite = { product_id: string; name: string; degree: number | null; bottle_size_l: number | null };
+type StockListRow = {
+  product_id: string;
+  balance: number;
+  last_updated: string | null;
+  products: { name: string; degree: number | null; bottle_size_l: number | null } | null;
+};
 
 /**
  * D225 — รอบตรวจสต็อกอัตโนมัติล่าสุดของ tenant (แถว STOCK_CHECK ใน integration_log · RLS ให้ prod.read อ่านได้)

@@ -124,8 +124,10 @@ describe("D225 fn_stock_drift + recompute", () => {
   });
 
   it("e. แถวสต็อกที่ไม่มีประวัติเลย: ยอด ≠ 0 = เพี้ยน · ยอด 0 = ไม่เพี้ยน", async () => {
-    // recompute ข้อ c สร้างแถวยอด 0 ให้ทุกสินค้า (รวม P2 ที่ไม่มีประวัติ) — นี่คือที่มาของ follow-up "ลบสินค้าไม่ได้"
-    expect(await balance(A, A.entityId, P2)).toBe(0);
+    // D227 (0133): recompute ข้อ c ไม่สร้างแถว 0 ให้สินค้าที่ไม่มีประวัติแล้ว (เดิมสร้าง = ที่มาของ "ลบสินค้าไม่ได้")
+    expect(await balance(A, A.entityId, P2), "D227: ไม่มีแถวให้ P2").toBeNull();
+    // จำลองแถว 0 เก่าที่ recompute ก่อน 0133 สร้างไว้ (ข้อมูลจริงยังมีแบบนี้อยู่)
+    must("แถว 0 เก่าของ P2", await admin().from("stock_product").insert({ tenant_id: A.tenantId, entity_id: A.entityId, product_id: P2, balance: 0 }));
     expect(await drift(A)).toEqual([]);
     await setBalance(A, A.entityId, P2, 3);
     expect(await drift(A)).toEqual([{ entity_id: A.entityId, product_id: P2, stored: 3, expected: 0 }]);

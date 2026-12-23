@@ -59,6 +59,8 @@ const GUARDED = [
   "fn_save_quotation", "fn_update_quotation", "fn_quotation_close_revision", "fn_manual_stock_move",
   // เดิมผลิต (0116) — แตะ sales_orders ตอนหาออเดอร์ที่ยกเลิก
   "fn_excise_recompute_hidden",
+  // D227 (0133) — ลบสินค้า: นับ sale_menu ที่ผูกอยู่ก่อนลบ (อ่านอย่างเดียว)
+  "fn_delete_product",
 ] as const;
 
 /** แตะตารางขายแต่ไม่เรียก entity_guard โดยตั้งใจ (ต้องมีเหตุผลทุกตัว) */

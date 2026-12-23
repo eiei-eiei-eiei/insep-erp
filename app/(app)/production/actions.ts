@@ -489,12 +489,15 @@ export async function saveProductAction(input: {
 }
 
 // ── ซ่อม/คำนวณสต็อกใหม่ทั้งหมด (recompute_stock_product) ─────────────────────────
+// D227 (0133) — RPC คืน {before, fixed, after, by_entity} (นับด้วย fn_stock_drift) → ส่งต่อใน data
+//   ให้จอแปลงเป็นป้ายด้วย recomputeResultMessage · ปุ่มกดเองไม่จด STOCK_DRIFT (ผู้คุมตัดสิน)
+//   ★ ด่านจริงอยู่ใน SQL (0074 · tenant + prod.write) · ซ่อมทั้งลูกค้าทุกกิจการเหมือนเดิม
 export async function recomputeStockAction(): Promise<SaveResult> {
   const supabase = await db();
-  const { error } = await supabase.rpc("recompute_stock_product");
+  const { data, error } = await supabase.rpc("recompute_stock_product");
   if (error) return fail(error.message);
   revalidatePath("/production");
-  return { ok: true };
+  return { ok: true, data };
 }
 
 // ── D78 สุราแช่: รินน้ำสุราออกจากถังหมัก (+ ปรุงให้พร้อมบรรจุ) ────────────────────────

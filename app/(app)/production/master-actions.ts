@@ -51,6 +51,14 @@ export async function deleteMaster(
   const supabase = await createClient();
   const err = await guardScreenEntity(supabase, entityId, "prod.write");
   if (err) return { ok: false, error: err };
+  // ★ D227 (0133) — สินค้าลบผ่าน RPC: แถวสต็อกยอด 0 (ไม่มีประวัติ) ลบจากแอปตรง ๆ ไม่ได้ (stock_product
+  //   ไม่มี policy เขียน) ⇒ เคยติด FK ตลอดไป · RPC ด่าน entity_guard + บอกว่าติดอะไร/ไปแก้ที่ไหน (D83)
+  if (table === "products") {
+    const { error } = await supabase.rpc("fn_delete_product", { p_entity: entityId, p_product_id: id });
+    if (error) return { ok: false, error: error.message };
+    revalidatePath("/production");
+    return { ok: true };
+  }
   const { error } = await supabase.from(table).delete().eq(pk, id).eq("entity_id", entityId);
   if (error) {
     const msg = /foreign key|violates|referenced/i.test(error.message)
