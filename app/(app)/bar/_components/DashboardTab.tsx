@@ -15,7 +15,7 @@ import { businessDate } from "@/lib/bar/businessDate";
 import { Card, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { dashboardAction, postDayAction, unpostDayAction, vatFiledMonthsAction } from "../actions";
-import { unpostBlockReason, unpostConfirmDetail } from "@/lib/bar/creditNote";
+import { unpostBlockReason, unpostConfirmDetail, postDayConfirmDetail, postAllFiledWarn } from "@/lib/bar/creditNote";
 import { taxFullCountByDay, taxFullDayText } from "@/lib/bar/taxInvoice";
 import { cnByDay, cnDayText, cnPeriodText, cnNosByRefDay, cnUnpostLockText, type CnDashRow, type CnRefRow } from "@/lib/bar/creditNote";
 import { labSummary, labDashboardText, labCategories, type LabUse } from "@/lib/bar/lab";
@@ -210,6 +210,12 @@ export function DashboardTab({
    * 🚨 **ยิงทีละวัน ไม่รวบเป็นคำสั่งเดียว** — วันหนึ่งล้มต้องไม่ทำให้วันอื่นล้มตาม
    */
   async function postAll() {
+    // D231 — วันในเดือนที่ยื่น ภพ.30 แล้ว (หรืออ่านสถานะไม่ได้) = ถามครั้งเดียวพร้อมลิสต์วัน (เตือน ไม่บล็อก)
+    const warn = postAllFiledWarn(boot.unposted.map((d) => d.date), filedMonths, df.month, df.date);
+    if (warn) {
+      const ok = await ask({ title: `ลงบัญชีย้อนหลัง ${boot.unposted.length} วัน?`, detail: `⚠️ ${warn}`, confirmText: "ลงบัญชี" });
+      if (!ok) return;
+    }
     setBusy(true);
     setMsg(null);
     const failed: string[] = [];
@@ -230,9 +236,12 @@ export function DashboardTab({
   }
 
   async function postDay(day: DayRow) {
-    const warn = postConfirmText(day.state, openBills);
+    // D231 — เดือนที่ยื่น ภพ.30 แล้ว = ถามเสมอ (แม้ไม่มีบิลเปิด) · เตือน ไม่บล็อก
+    const open = postConfirmText(day.state, openBills);
+    const warn = postDayConfirmDetail(open, day.date, filedMonths, df.month);
     if (warn) {
-      const ok = await ask({ title: `ลงบัญชีวันขาย ${df.date(day.date)} ตอนนี้เลย?`, detail: warn, confirmText: "ลงบัญชี" });
+      const title = open ? `ลงบัญชีวันขาย ${df.date(day.date)} ตอนนี้เลย?` : `ลงบัญชีวันขาย ${df.date(day.date)}?`;
+      const ok = await ask({ title, detail: warn, confirmText: "ลงบัญชี" });
       if (!ok) return;
     }
     void run(() => postDayAction(entityId, day.date), `ลงบัญชีวันที่ ${df.date(day.date)} แล้ว`);

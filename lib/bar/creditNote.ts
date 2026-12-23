@@ -9,7 +9,7 @@
  *   Q4 คืนเงินตอนออกเสมอ (ไม่มีค้างจ่าย — แถวบาร์ล็อกจากฝั่งบัญชี ปุ่มชำระแก้ไม่ได้)
  * 🚨 ฝาแฝด SQL อยู่ใน migration 0134 — `creditNote.test.ts` อ่านซอร์ส SQL มาเทียบข้อความ/เงื่อนไข
  */
-import type { DateText } from "./taxInvoice";
+import { liveInvoiceLockText, type DateText } from "./taxInvoice";
 import {
   cnCommonError, partialRemaining, partialTotals, type PartialCtx, type PartialResult,
 } from "../shared/creditNote";
@@ -68,6 +68,51 @@ export const UNPOST_CONFIRM_BASE = "บิลบัญชีของวัน�
 export function unpostConfirmDetail(date: string, today: string, filedMonths: readonly string[] | null): string {
   const w = unpostWarnText(date, today, filedMonths);
   return w ? `${UNPOST_CONFIRM_BASE} · ⚠️ ${w}` : UNPOST_CONFIRM_BASE;
+}
+
+// ── D231 ข้อ 3 — เตือนตอน "ลงบัญชี" วันที่อยู่ในเดือนที่ยื่น ภพ.30 แล้ว (เตือน ไม่บล็อก) ─────────
+/**
+ * นโยบายทั้งแอป (D88/D132): ทางที่ *เพิ่ม* เงินไม่กันเดือนที่ยื่นแล้ว — มีแต่ทางถอน/ยกเลิกที่กัน
+ * ⇒ `fn_bar_post_day` ไม่เช็ค `tax_filings` (ไม่แตะ DB) · จอเตือนในกล่องยืนยันเสมอเมื่อเดือนนั้นยื่นแล้ว
+ * `filedMonths` null = อ่านไม่ได้ (ไม่มี acct.read / อ่านพลาด) → เตือนว่าเช็คไม่ได้ (D89 อ่านไม่ได้ ≠ ยังไม่ยื่น)
+ */
+export const POST_FILED_TAIL =
+  "ยื่นไปแล้ว — ลงบัญชีแล้วยอด ภพ.30 ของเดือนนั้นจะต่างจากที่ยื่น ต้องยื่นเพิ่มเติม (ถามผู้ทำบัญชีก่อน)";
+export const POST_FILED_UNKNOWN_TEXT =
+  "เช็คไม่ได้ว่าเดือนนั้นยื่น ภพ.30 ไปแล้วหรือยัง — ถ้ายื่นแล้ว ลงบัญชีแล้วยอด ภพ.30 จะต่างจากที่ยื่น (ถามผู้ทำบัญชีก่อน)";
+export function postFiledWarn(
+  date: string,
+  filedMonths: readonly string[] | null,
+  fmtMonth: (period: string) => string = mmYyyy,
+): string | null {
+  if (filedMonths === null) return POST_FILED_UNKNOWN_TEXT;
+  if (!filedMonths.includes(monthOf(date))) return null;
+  return `ภพ.30 เดือน ${fmtMonth(monthOf(date))} ${POST_FILED_TAIL}`;
+}
+/** ปุ่มลงบัญชีรายวัน: ประโยคเดิม (วันขายปัจจุบัน/บิลเปิด) + เตือนเดือนที่ยื่นแล้ว · null = ไม่ต้องถาม */
+export function postDayConfirmDetail(
+  openWarn: string | null,
+  date: string,
+  filedMonths: readonly string[] | null,
+  fmtMonth: (period: string) => string = mmYyyy,
+): string | null {
+  const w = postFiledWarn(date, filedMonths, fmtMonth);
+  if (!openWarn && !w) return null;
+  return [openWarn, w && `⚠️ ${w}`].filter(Boolean).join(" · ");
+}
+/** ปุ่ม "ลงบัญชีย้อนหลังทุกวันที่ค้าง" — เดิมไม่ถามเลย · มีวันในเดือนที่ยื่นแล้ว/อ่านไม่ได้ = ถามครั้งเดียวพร้อมลิสต์วัน */
+export function postAllFiledWarn(
+  dates: readonly string[],
+  filedMonths: readonly string[] | null,
+  fmtMonth: (period: string) => string = mmYyyy,
+  fmtDate: DateText = dmy,
+): string | null {
+  if (!dates.length) return null;
+  if (filedMonths === null) return POST_FILED_UNKNOWN_TEXT;
+  const hit = [...dates].filter((d) => filedMonths.includes(monthOf(d))).sort();
+  if (!hit.length) return null;
+  const months = [...new Set(hit.map(monthOf))].map(fmtMonth).join(", ");
+  return `ภพ.30 เดือน ${months} ${POST_FILED_TAIL} · วันที่อยู่ในเดือนนั้น: ${hit.map(fmtDate).join(", ")}`;
 }
 
 
@@ -240,6 +285,15 @@ export function cnVoidBlockReason(s: {
  * 🚨 ช่องผู้ซื้อที่ส่งเข้า RPC เป็น whitelist — ส่งคีย์อื่น (ยอด/วันที่) = ปฏิเสธ (ฝาแฝด SQL)
  */
 export const REPLACE_BUYER_KEYS = ["name", "address", "tax_id", "branch"] as const;
+/**
+ * D231 ข้อ 4 — ค่า `p_save_customer` ที่ส่งตอนเปลี่ยนใบ
+ * 🪤 SQL (fn_bar_issue_tax_invoice · 0132) ตีความ true + บิลไม่มีลูกค้าบาร์ = **สร้างลูกค้าใหม่แล้วผูกบิล**
+ *   บิลที่ไม่มีลูกค้าตอนเปลี่ยนใบ = ตอนออกใบเดิมมีคนเอาติ๊กออก ⇒ จอไม่แสดงช่อง และต้องส่ง false
+ *   (ซ่อนช่องแต่ค่ายังเป็น true = สร้างลูกค้าเงียบ ๆ)
+ */
+export function replaceSaveCustomer(hasBarCustomer: boolean, ticked: boolean): boolean {
+  return hasBarCustomer && ticked;
+}
 export function replaceBlockReason(s: {
   canConfig: boolean; dayPosted: boolean; liveCnNos: readonly string[]; fmtDate?: DateText; issueDate: string;
 }): string | null {
@@ -386,6 +440,31 @@ export function barVoidInvoiceReason(s: {
     return `ยอดวันที่ ${d} ลงบัญชีแล้ว และเดือนนั้น${filed ? "ยื่น ภพ.30 แล้ว" : "ผ่านไปแล้ว"} — ยกเลิกใบไม่ได้ · ${way}`;
   }
   return `ยอดวันที่ ${d} ลงบัญชีไปแล้ว — ${way} (หรือถอนการลงบัญชีวันนั้นก่อน แล้วยกเลิกใบ แล้วลงบัญชีใหม่)`;
+}
+
+/**
+ * D231 ข้อ 5 — ประโยคท้ายกล่องรายละเอียดบิล (บิลที่มีใบกำกับเต็มรูปปกติ): ทำไมยกเลิกบิล/ย้ายวันขายไม่ได้ และต้องทำอะไร
+ * ตัดสินตามสาเหตุจริง (เดิมขึ้น "ให้หัวหน้าบาร์ยกเลิกใบกำกับก่อน" เสมอ — ผิดเมื่อมีใบลดหนี้/เดือนยื่นแล้ว):
+ *   1. มีใบลดหนี้ปกติ → ข้อความเดียวกับด่าน SQL (cnLiveLockText)
+ *   2. วันลงบัญชีแล้ว + เดือนยื่น ภพ.30 แล้ว → ยกเลิก/ย้ายไม่ได้ ชี้ไปใบลดหนี้/เปลี่ยนใบ
+ *   3. วันลงบัญชีแล้ว → ต้องถอนการลงบัญชีก่อน แล้วยกเลิกใบ (หรือใช้ใบลดหนี้/เปลี่ยนใบ)
+ *   4. อื่น ๆ → ประโยคเดิม (ฝาแฝด fn_bar_void_sale · B31)
+ * `filedMonths` null (อ่านไม่ได้) = ไม่สรุปว่ายื่นแล้ว (DB ตัดสินตอนถอน)
+ */
+export function saleLockText(s: {
+  taxNo: string; liveCnNos: readonly string[]; dayPosted: boolean; businessDate: string | null;
+  filedMonths: readonly string[] | null; fmtDate?: DateText; fmtMonth?: (period: string) => string;
+}): string {
+  if (s.liveCnNos.length) return cnLiveLockText(s.liveCnNos);
+  if (!s.dayPosted || !s.businessDate) return liveInvoiceLockText(s.taxNo);
+  const head = `บิลนี้มีใบกำกับภาษีเต็มรูปเลขที่ ${s.taxNo} และยอดวันที่ ${(s.fmtDate ?? dmy)(s.businessDate)} ลงบัญชีแล้ว`;
+  const way = "ยอดลด/คืนของ ให้กด ออกใบลดหนี้ · ข้อมูลผู้ซื้อผิด ให้กด เปลี่ยนใบกำกับภาษี";
+  const keep = "(เปลี่ยนวิธีรับเงินยังทำได้)";
+  const m = monthOf(s.businessDate);
+  if (s.filedMonths?.includes(m)) {
+    return `${head} และ ภพ.30 เดือน ${(s.fmtMonth ?? mmYyyy)(m)} ยื่นแล้ว — ยกเลิกทั้งบิลหรือย้ายวันขายไม่ได้ · ${way} ${keep}`;
+  }
+  return `${head} — ยกเลิกทั้งบิลหรือย้ายวันขาย ต้องถอนการลงบัญชีวันนั้น แล้วให้หัวหน้าบาร์ยกเลิกใบกำกับภาษีก่อน · หรือ ${way} ${keep}`;
 }
 
 /** เตือนเหลืองในป๊อปอัพใบลดหนี้: วันที่ที่เลือกอยู่ในเดือนที่ยื่น ภพ.30 แล้ว (ไม่บล็อก — DB ไม่บล็อกการออก) */

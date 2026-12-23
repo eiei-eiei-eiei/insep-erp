@@ -12,7 +12,6 @@ import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, 
 import {
   issueBlockReason,
   sellerMissingFields,
-  liveInvoiceLockText,
   taxInvoiceFromRow,
   type TaxInvoiceRecord,
 } from "@/lib/bar/taxInvoice";
@@ -24,6 +23,7 @@ import {
   cnIssueBlockReason,
   cnVoidBlockReason,
   laterLiveCnNos,
+  saleLockText,
   defaultRefundAccount,
   liveCnNos,
   replaceBlockReason,
@@ -322,6 +322,7 @@ export function HistoryTab({
         <ReplaceTaxInvoiceDialog
           entityId={entityId}
           inv={replacing.inv}
+          hasBarCustomer={Boolean(replacing.sale.customer_id)}
           filedMonths={filedMonths}
           onClose={() => setReplacing(null)}
           onReplaced={async () => {
@@ -619,7 +620,15 @@ export function HistoryTab({
                                 })}
                               </div>
                             ))}
-                            {liveInv && s.status === "ปกติ" && <p className="mt-2 text-xs text-warn">{liveInvoiceLockText(liveInv.taxNo)}</p>}
+                            {liveInv && s.status === "ปกติ" && (
+                              <p className="mt-2 text-xs text-warn">
+                                {/* D231 — ตัดสินตามสาเหตุจริง (ใบลดหนี้ / เดือนยื่นแล้ว / ลงบัญชีแล้ว / มีใบเต็มรูป) */}
+                                {saleLockText({
+                                  taxNo: liveInv.taxNo, liveCnNos: liveCns, dayPosted, businessDate: s.business_date,
+                                  filedMonths: filedMonths ?? null, fmtDate: df.date, fmtMonth: df.month,
+                                })}
+                              </p>
+                            )}
 
                             <div className="mt-3 flex flex-wrap gap-2">
                               <Button tone="secondary"

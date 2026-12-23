@@ -12,7 +12,10 @@ import {
   barVoidInvoiceReason, cnDateFiledWarn, replaceFiledWarn, cnBadgeText, bangkokDate, cnByDay, cnDayText, cnPeriodText, cnNosByRefDay,
   type BarCnInvoice, type BarCnLine, type BarPriorCn, type BarCnRecord,
   replacedDescription, FULL_INVOICE_DESC_LABEL, laterLiveCnNos, cnVoidLaterText, CN_VOID_LATER_TAIL,
+  postFiledWarn, postDayConfirmDetail, postAllFiledWarn, POST_FILED_TAIL, POST_FILED_UNKNOWN_TEXT,
+  replaceSaveCustomer, saleLockText,
 } from "./creditNote";
+import { liveInvoiceLockText } from "./taxInvoice";
 import * as shared from "../shared/creditNote";
 import * as sales from "../sales/creditNote";
 
@@ -405,5 +408,78 @@ describe("B33 SQL ⇄ TS (0136)", () => {
   it("0136 ไม่แตะ trigger ล็อก / fn_mig_truncate / fn_doc_*", () => {
     const src = codeOnly(mig0136());
     expect(src).not.toMatch(/trg_bar_tx_guard|trg_system_tx_guard|fn_mig_truncate|fn_doc_/);
+  });
+});
+
+describe("B33 ข้อ 3 — เตือนตอนลงบัญชีวันในเดือนที่ยื่น ภพ.30 แล้ว (เตือน ไม่บล็อก)", () => {
+  it("postFiledWarn: เดือนยื่นแล้ว = เตือน · ยังไม่ยื่น = null · อ่านไม่ได้ = เตือนว่าเช็คไม่ได้ (D89)", () => {
+    expect(postFiledWarn("2026-12-05", ["2026-12"])).toBe(`ภพ.30 เดือน 12/2026 ${POST_FILED_TAIL}`);
+    expect(postFiledWarn("2026-12-05", ["2026-11"])).toBeNull();
+    expect(postFiledWarn("2026-12-05", [])).toBeNull();
+    expect(postFiledWarn("2026-12-05", null)).toBe(POST_FILED_UNKNOWN_TEXT);
+  });
+  it("postDayConfirmDetail: กล่องขึ้นแม้ไม่มีบิลเปิด · ต่อท้ายประโยคเดิม · ไม่มีอะไร = ไม่ถาม", () => {
+    expect(postDayConfirmDetail(null, "2026-12-05", ["2026-12"])).toBe(`⚠️ ภพ.30 เดือน 12/2026 ${POST_FILED_TAIL}`);
+    expect(postDayConfirmDetail("วันนี้ยังเป็นวันขายปัจจุบัน", "2026-12-05", ["2026-12"])).toBe(
+      `วันนี้ยังเป็นวันขายปัจจุบัน · ⚠️ ภพ.30 เดือน 12/2026 ${POST_FILED_TAIL}`,
+    );
+    expect(postDayConfirmDetail("วันนี้ยังเป็นวันขายปัจจุบัน", "2026-12-05", [])).toBe("วันนี้ยังเป็นวันขายปัจจุบัน");
+    expect(postDayConfirmDetail(null, "2026-12-05", [])).toBeNull();
+  });
+  it("postAllFiledWarn: ลิสต์เดือน + วันที่ตรงเดือนยื่นแล้ว (เรียงวัน) · ไม่มีวันค้าง = null", () => {
+    expect(postAllFiledWarn(["2026-12-03", "2026-11-30", "2026-11-02"], ["2026-11"])).toBe(
+      `ภพ.30 เดือน 11/2026 ${POST_FILED_TAIL} · วันที่อยู่ในเดือนนั้น: 02/11/2026, 30/11/2026`,
+    );
+    expect(postAllFiledWarn(["2026-12-03"], ["2026-11"])).toBeNull();
+    expect(postAllFiledWarn([], null)).toBeNull();
+    expect(postAllFiledWarn(["2026-12-03"], null)).toBe(POST_FILED_UNKNOWN_TEXT);
+  });
+  it("DashboardTab: ลงรายวันใช้ postDayConfirmDetail · ลงย้อนหลังถามก่อนวนลง · DB ไม่แตะ (ไม่บล็อก)", () => {
+    const src = readFileSync("app/(app)/bar/_components/DashboardTab.tsx", "utf8");
+    expect(src).toMatch(/postDayConfirmDetail\(open, day\.date, filedMonths/);
+    const all = src.slice(src.indexOf("async function postAll()"));
+    expect(all.indexOf("postAllFiledWarn(")).toBeGreaterThan(0);
+    expect(all.indexOf("postAllFiledWarn(")).toBeLessThan(all.indexOf("postDayAction("));
+  });
+});
+
+describe("B33 ข้อ 4 — ป๊อปอัพเปลี่ยนใบ: บิลไม่มีลูกค้าบาร์", () => {
+  it("ไม่มีลูกค้า = ส่ง false เสมอ (SQL 0132: true + ไม่มีลูกค้า = สร้างลูกค้าใหม่)", () => {
+    expect(replaceSaveCustomer(false, true)).toBe(false);
+    expect(replaceSaveCustomer(true, true)).toBe(true);
+    expect(replaceSaveCustomer(true, false)).toBe(false);
+  });
+  it("จอ: ช่องติ๊กอยู่ใต้ hasBarCustomer · ค่าที่ส่งผ่าน replaceSaveCustomer · HistoryTab ส่งจาก customer_id ของบิล", () => {
+    const src = readFileSync("app/(app)/bar/_components/CreditNoteDialog.tsx", "utf8").replace(/\r\n/g, "\n");
+    expect(src).toMatch(/\{hasBarCustomer && \(\s*<label[\s\S]{0,300}อัปเดตข้อมูลนี้เข้าลูกค้าบาร์/);
+    expect(src).toContain("saveCustomer: replaceSaveCustomer(hasBarCustomer, saveCustomer)");
+    expect(readFileSync("app/(app)/bar/_components/HistoryTab.tsx", "utf8")).toContain("hasBarCustomer={Boolean(replacing.sale.customer_id)}");
+  });
+});
+
+describe("B33 ข้อ 5 — ประโยคท้ายกล่องประวัติตามสาเหตุจริง (saleLockText)", () => {
+  const base = { taxNo: "BT261205-001", liveCnNos: [] as string[], dayPosted: true, businessDate: "2026-12-05", filedMonths: [] as string[] };
+  it("มีใบลดหนี้ = ข้อความเดียวกับด่าน SQL (มาก่อนเหตุอื่น)", () => {
+    expect(saleLockText({ ...base, liveCnNos: ["BCN261220-001"], filedMonths: ["2026-12"] })).toBe(cnLiveLockText(["BCN261220-001"]));
+  });
+  it("ลงบัญชีแล้ว + เดือนยื่นแล้ว = ไม่บอกให้ยกเลิกใบ · ชี้ใบลดหนี้/เปลี่ยนใบ", () => {
+    const t = saleLockText({ ...base, filedMonths: ["2026-12"] });
+    expect(t).toBe(
+      "บิลนี้มีใบกำกับภาษีเต็มรูปเลขที่ BT261205-001 และยอดวันที่ 05/12/2026 ลงบัญชีแล้ว และ ภพ.30 เดือน 12/2026 ยื่นแล้ว — " +
+        "ยกเลิกทั้งบิลหรือย้ายวันขายไม่ได้ · ยอดลด/คืนของ ให้กด ออกใบลดหนี้ · ข้อมูลผู้ซื้อผิด ให้กด เปลี่ยนใบกำกับภาษี (เปลี่ยนวิธีรับเงินยังทำได้)",
+    );
+    expect(t).not.toMatch(/ยกเลิกใบกำกับภาษีก่อน/);
+  });
+  it("ลงบัญชีแล้ว (ยังไม่ยื่น / อ่านไม่ได้) = ต้องถอนก่อน", () => {
+    expect(saleLockText(base)).toMatch(/ลงบัญชีแล้ว — ยกเลิกทั้งบิลหรือย้ายวันขาย ต้องถอนการลงบัญชีวันนั้น แล้วให้หัวหน้าบาร์ยกเลิกใบกำกับภาษีก่อน/);
+    expect(saleLockText({ ...base, filedMonths: null })).toBe(saleLockText(base));
+  });
+  it("ยังไม่ลงบัญชี = ประโยคเดิม (ฝาแฝด fn_bar_void_sale · B31)", () => {
+    expect(saleLockText({ ...base, dayPosted: false })).toBe(liveInvoiceLockText("BT261205-001"));
+  });
+  it("HistoryTab ใช้ saleLockText (ไม่เรียก liveInvoiceLockText ตรงแล้ว)", () => {
+    const src = readFileSync("app/(app)/bar/_components/HistoryTab.tsx", "utf8");
+    expect(src).toContain("saleLockText({");
+    expect(src).not.toContain("liveInvoiceLockText");
   });
 });
