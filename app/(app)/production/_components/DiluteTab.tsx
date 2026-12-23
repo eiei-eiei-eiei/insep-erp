@@ -2,7 +2,7 @@
 
 import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
-import { Combobox, useConfirm } from "@/lib/shared/ui";
+import { Combobox, useConfirm, TextBtn } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { useEffect, useState } from "react";
 import { diluteCalc, isFermented } from "@/lib/production/calc";
@@ -254,16 +254,16 @@ export function DiluteTab({ products }: { products: Product[] }) {
                         🪤 ปุ่มยัง render อยู่แต่ปิดไว้ + title บอกว่าต้องไปกดที่ไหน —
                            ซ่อนปุ่มแย่กว่าปุ่มเทา (D86) และทุกครั้งที่ปิดปุ่มต้องตอบได้ว่าให้กดอะไรแทน
                       */}
-                      <button onClick={() => startEdit(r)} disabled={pending || !!r.redistill_lot}
-                        className="text-muted hover:text-ink disabled:opacity-40"
+                      <TextBtn onClick={() => startEdit(r)} disabled={pending || !!r.redistill_lot}
+                        tone="muted" className="disabled:opacity-40"
                         title={r.redistill_lot ? "แถวนี้มาจากล็อตกลั่นซ้ำ — แก้ที่แท็บ กลั่นซ้ำ" : "แก้ไข"}>
                         <IconEdit size={16} />
-                      </button>
-                      <button onClick={() => del(r)} disabled={pending || !!r.redistill_lot}
-                        className="ml-2 text-crit hover:text-crit disabled:opacity-40"
+                      </TextBtn>
+                      <TextBtn onClick={() => del(r)} disabled={pending || !!r.redistill_lot}
+                        tone="crit" className="ml-2 disabled:opacity-40"
                         title={r.redistill_lot ? "แถวนี้มาจากล็อตกลั่นซ้ำ — ลบล็อตที่แท็บ กลั่นซ้ำ" : "ลบ"}>
                         <IconTrash size={16} />
-                      </button>
+                      </TextBtn>
                     </td>
                   </tr>
                 )

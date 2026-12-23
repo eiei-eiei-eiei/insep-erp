@@ -2,7 +2,7 @@
 
 import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
-import { Combobox, useConfirm } from "@/lib/shared/ui";
+import { Combobox, useConfirm, TextBtn } from "@/lib/shared/ui";
 import { useEffect, useState } from "react";
 import { diluteCalc, isFermented } from "@/lib/production/calc";
 import {
@@ -328,8 +328,8 @@ export function DrawTab({
                       <td className="num">{r.final_abv === null ? "—" : `${r.final_abv as number}°`}</td>
                       <td className="text-faint">{(r.note as string) ?? ""}</td>
                       <td className="whitespace-nowrap">
-                        <button onClick={() => startEdit(r)} disabled={busy} className="text-muted hover:text-ink" title="แก้ไข"><IconEdit size={16} /></button>
-                        <button onClick={() => del(r)} disabled={busy} className="ml-2 text-crit hover:text-crit" title="ลบ"><IconTrash size={16} /></button>
+                        <TextBtn onClick={() => startEdit(r)} disabled={busy} tone="muted" title="แก้ไข"><IconEdit size={16} /></TextBtn>
+                        <TextBtn onClick={() => del(r)} disabled={busy} tone="crit" className="ml-2" title="ลบ"><IconTrash size={16} /></TextBtn>
                       </td>
                     </tr>
                   )

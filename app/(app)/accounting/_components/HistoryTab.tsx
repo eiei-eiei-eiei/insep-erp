@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { getItemHistoryAction, searchPriceHistoryAction } from "../actions";
 import type { Bootstrap } from "./types";
 import { Card, Combobox, Field, RowBtn, TextInput, fmt, todayISO, useRead, LoadError } from "./ui";
+import { CellCheck } from "@/lib/shared/ui";
 import { showToast } from "@/lib/shared/toast";
 import { useDataVersion } from "@/lib/shared/dataChanged";
 import { copyText, downloadXlsx } from "@/lib/shared/tableExport";
@@ -186,14 +187,14 @@ export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entity
             <div className={`overflow-x-auto ${refreshing ? "opacity-60" : ""}`}>
               <table className="tbl">
                 <thead><tr className="text-left text-faint">
-                  <th className="w-8"><input type="checkbox" checked={allPicked} onChange={toggleAll} aria-label="เลือกทั้งหมดที่เห็น" /></th>
+                  <th className="w-8"><CellCheck checked={allPicked} onChange={toggleAll} aria-label="เลือกทั้งหมดที่เห็น" /></th>
                   <th>วันที่</th><th>รายการ</th><th>คู่ค้า</th><th>ประเภท</th><th>หมวด</th><th>งาน</th><th className="num">จำนวน</th>
                   <th className="num">ราคา/หน่วย (ex)</th><th className="num">รวม (ก่อน VAT)</th><th className="num">ราคา/หน่วยสุทธิ</th>
                 </tr></thead>
                 <tbody>
                   {shown.map((r) => (
                     <tr key={r.itemId} className={r.type === PRICE_CHECK_TYPE ? "text-faint" : undefined}>
-                      <td><input type="checkbox" checked={picked.has(r.itemId)} onChange={() => togglePick(r.itemId)} aria-label={`เลือก ${r.itemName}`} /></td>
+                      <td><CellCheck checked={picked.has(r.itemId)} onChange={() => togglePick(r.itemId)} aria-label={`เลือก ${r.itemName}`} /></td>
                       <td className="whitespace-nowrap">{d.date(r.date)}</td><td>{r.itemName}</td><td>{r.contactName}</td><td>{r.type}</td>
                       <td>{r.category}</td><td>{r.job}</td>
                       <td className="num">{fmt(r.quantity)}</td><td className="num">{fmt(r.exVat)}</td><td className="num">{fmt(r.totalPrice)}</td>

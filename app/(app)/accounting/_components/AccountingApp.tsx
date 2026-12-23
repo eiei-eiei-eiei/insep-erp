@@ -22,12 +22,9 @@ import { useTabUrl } from "../../_components/useTabUrl";
 import { can, toRole, ROLE_LABEL } from "@/lib/shared/roles";
 import type { ScreenEntity } from "@/lib/shared/screenEntity";
 import { ALL_ENTITIES, accountingDefaultEntity, accountingEntryEntity, accountingScopeNote } from "@/lib/accounting/entityDefault";
+import { SegmentedToggle } from "@/lib/shared/ui";
 
 type Tab = string;
-
-/** ปุ่มเลือก "เฉพาะกิจการนี้ / ทุกกิจการ" — ทรงเดียวกับชิปของ PeriodPicker */
-const scopeChip = (on: boolean) =>
-  `rounded-full border px-3 py-1 ${on ? "border-brand-line bg-brand-soft text-brand" : "border-line text-muted hover:bg-raised"}`;
 
 export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; screenEntity?: ScreenEntity | null }) {
   const sp = useSearchParams();
@@ -82,14 +79,16 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
       <PageHeader icon={<IconLedger size={24} />} title="บัญชี">
           {multiEntity && screenEntity && <ScreenEntityBadge entity={screenEntity} />}
           {multiEntity && (
-            <span className="flex items-center gap-1" role="group" aria-label="ขอบเขตข้อมูลที่ดู">
-              <button type="button" onClick={() => setViewAll(false)} aria-pressed={!viewAll} className={scopeChip(!viewAll)}>
-                เฉพาะกิจการนี้
-              </button>
-              <button type="button" onClick={() => setViewAll(true)} aria-pressed={viewAll} className={scopeChip(viewAll)}>
-                ทุกกิจการ
-              </button>
-            </span>
+            <SegmentedToggle
+              look="chip"
+              label="ขอบเขตข้อมูลที่ดู"
+              value={viewAll ? "all" : "one"}
+              onChange={(v) => setViewAll(v === "all")}
+              options={[
+                { value: "one", label: "เฉพาะกิจการนี้" },
+                { value: "all", label: "ทุกกิจการ" },
+              ]}
+            />
           )}
       </PageHeader>
 

@@ -81,7 +81,8 @@ describe("D204 ตั้งค่า → เลขเอกสาร: ทุก�
 describe("D204 บัญชี → บันทึก: ล้างฟอร์มกดแล้วล้างทันที", () => {
   const entry = code("app/(app)/accounting/_components/EntryTab.tsx");
   it("ปุ่มล้างฟอร์มเรียก clearForm ตรง ๆ ไม่ถามยืนยัน", () => {
-    expect(entry).toMatch(/<button type="button" onClick=\{clearForm\}[^>]*>[\s\S]{0,80}ล้างฟอร์ม<\/button>/);
+    // D229 — ปุ่มตัวหนังสือย้ายไป TextBtn ตัวกลาง (จอสัมผัส 44px)
+    expect(entry).toMatch(/<TextBtn type="button" onClick=\{clearForm\}[^>]*>[\s\S]{0,80}ล้างฟอร์ม<\/TextBtn>/);
     expect(entry).not.toContain("ล้างฟอร์มทั้งหมด?");
   });
 });

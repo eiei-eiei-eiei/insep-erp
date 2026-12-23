@@ -33,7 +33,7 @@ import {
 import type { Bootstrap, Contact } from "./types";
 import { Card, Field, NumBox, NumInput, SaveButton, Select, TextInput, fmt, todayISO, useSaver } from "./ui";
 import { ContactFields, blankContactForm, contactPayload, type ContactForm } from "./ContactFields";
-import { Modal, ModalCancel, SuggestInput, Combobox } from "@/lib/shared/ui";
+import { Modal, ModalCancel, SuggestInput, Combobox, TextBtn } from "@/lib/shared/ui";
 import { IconTrash } from "@/lib/shared/icons";
 import { forwardEntityError, isForwardCat } from "@/lib/accounting/forwardCats";
 import { ADVANCE_TYPE, advanceTargets } from "@/lib/accounting/advance";
@@ -430,7 +430,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
             </Field>
           )}
           {!isPC && <Field label="หมวดหมู่">
-            <input ref={catRef} list="bill-cat-list" value={category} onChange={(e) => { setCategory(e.target.value); setErrField(null); }} placeholder="พิมพ์เพื่อค้นหา / เลือก" className={`w-full rounded-lg border px-3 py-2 text-ink outline-none focus:ring-2 ${errField === "category" ? "border-crit-line ring-2 ring-crit-line" : "border-line focus:border-brand focus:ring-brand-soft"}`} />
+            <input ref={catRef} list="bill-cat-list" value={category} onChange={(e) => { setCategory(e.target.value); setErrField(null); }} placeholder="พิมพ์เพื่อค้นหา / เลือก" className={`w-full rounded-lg border px-3 py-2 text-ink outline-none focus:ring-2 pointer-coarse:min-h-[44px] ${errField === "category" ? "border-crit-line ring-2 ring-crit-line" : "border-line focus:border-brand focus:ring-brand-soft"}`} />
             <datalist id="bill-cat-list">
               {cats.map((c) => (<option key={c} value={c} />))}
               {extraCats.map((c) => (<option key={c} value={c} />))}
@@ -445,7 +445,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
           <Field label={isPC ? "คู่ค้า/ร้าน" : "คู่ค้า"}>
             <div className="flex gap-1">
               <TextInput list="contact-list" value={contactName} onChange={(e) => setContactName(e.target.value)} />
-              <button type="button" onClick={() => setShowContactModal(true)} title="เพิ่มคู่ค้าใหม่" className="rounded-lg border border-line px-2 text-muted hover:bg-raised">＋</button>
+              <TextBtn type="button" onClick={() => setShowContactModal(true)} title="เพิ่มคู่ค้าใหม่" tone="inherit" className="rounded-lg border border-line px-2 text-muted hover:bg-raised">＋</TextBtn>
             </div>
             <datalist id="contact-list">{contactOptions.map((c) => (<option key={c.contact_id} value={c.name} />))}</datalist>
             {multiBranch && (
@@ -471,16 +471,16 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
           <div className="mt-3 rounded-lg border border-brand-line bg-brand-soft/50 p-2">
             <div className="mb-1 flex items-center justify-between text-xs text-brand">
               <span>บิลล่าสุดของคู่ค้านี้ — กดเพื่อเติมรายละเอียด/หมวดหมู่/รายการ</span>
-              <button type="button" onClick={() => setShowRecent(false)} className="text-brand hover:text-brand">ซ่อน</button>
+              <TextBtn type="button" onClick={() => setShowRecent(false)} tone="brand">ซ่อน</TextBtn>
             </div>
             <div className="divide-y divide-line-soft">
               {recentBills.map((b) => (
-                <button key={b.txId} type="button" onClick={() => applyRecentBill(b)} className="flex w-full items-center gap-2 px-1 py-1.5 text-left text-xs hover:bg-brand-soft/60">
+                <TextBtn key={b.txId} type="button" onClick={() => applyRecentBill(b)} tone="inherit" className="flex w-full items-center gap-2 px-1 py-1.5 text-left text-xs hover:bg-brand-soft/60">
                   <span className="flex-shrink-0 text-faint">{d.date(b.date)}</span>
                   <span className="flex-1 truncate font-medium text-muted">{b.description || "-"}</span>
                   <span className="flex-shrink-0 text-faint">{b.category}</span>
                   <span className="flex-shrink-0 font-semibold text-brand">฿{fmt(b.netAmount)}</span>
-                </button>
+                </TextBtn>
               ))}
             </div>
           </div>
@@ -488,7 +488,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
 
         <div className="mt-3 flex flex-wrap items-center gap-3">
           {/* D204 — ผู้ใช้ขอ: กดแล้วล้างทันที ไม่ต้องยืนยันอีกที */}
-          <button type="button" onClick={clearForm} className="inline-flex items-center gap-1 text-xs text-faint transition hover:text-crit"><IconTrash size={14} />ล้างฟอร์ม</button>
+          <TextBtn type="button" onClick={clearForm} tone="faint" className="inline-flex items-center gap-1 text-xs transition hover:text-crit"><IconTrash size={14} />ล้างฟอร์ม</TextBtn>
           {isCost && !forwardErr && <span className="text-xs text-warn">{category} — จะรับวัตถุดิบเข้าสต็อกผลิตอัตโนมัติ (ชื่อรายการต้องตรง master)</span>}
           {forwardErr && <span className="text-xs text-crit">{forwardErr}</span>}
         </div>
@@ -532,7 +532,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
                   {!isPC && <td><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></td>}
                   {!isPC && <td><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></td>}
                   <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), priceOf(it), isPC ? 0 : it.discBaht))}</td>
-                  <td><button type="button" onClick={() => removeItem(i)} title="ลบรายการนี้" className="text-crit hover:text-crit">✕</button></td>
+                  <td><TextBtn type="button" onClick={() => removeItem(i)} title="ลบรายการนี้" tone="crit">✕</TextBtn></td>
                 </tr>
               ))}
             </tbody>
@@ -552,7 +552,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
                     <SuggestInput data-item-first options={itemHist.itemNames} value={it.itemName} onChange={(v) => setItem(i, { itemName: v })} placeholder="ชื่อสินค้า/บริการ" aria-label="ชื่อสินค้า/บริการ" />
                   )}
                 </div>
-                <button type="button" onClick={() => removeItem(i)} title="ลบรายการนี้" className="px-2 py-1 text-crit hover:text-crit">✕</button>
+                <TextBtn type="button" onClick={() => removeItem(i)} title="ลบรายการนี้" tone="crit" className="px-2 py-1">✕</TextBtn>
               </div>
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <label className="block"><span className="mb-0.5 block text-faint">จำนวน</span><NumBox value={it.quantity} onChange={(v) => onQty(i, v)} /></label>
@@ -567,7 +567,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
           ))}
         </div>
 
-        <button type="button" onClick={addItem} className="mt-2 text-sm text-muted hover:text-ink">+ เพิ่มรายการ</button>
+        <TextBtn type="button" onClick={addItem} tone="muted" className="mt-2 text-sm">+ เพิ่มรายการ</TextBtn>
         <p className="mt-1 text-xs text-faint">{isPC ? priceCheckHint(effVatMode) : itemsHintText(effVatMode)}</p>
       </Card>
       </div>
@@ -616,8 +616,8 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
           <div className="mt-3 flex items-center justify-between">
             <span className="text-xs text-faint">ยอดคำนวณ</span>
             {manualAmt
-              ? <button type="button" onClick={lockAmounts} className="text-xs text-faint hover:underline">กลับไปคำนวณอัตโนมัติ</button>
-              : <button type="button" onClick={unlockAmounts} className="text-xs text-brand hover:underline">แก้ยอดเอง</button>}
+              ? <TextBtn type="button" onClick={lockAmounts} tone="faint" className="text-xs hover:underline">กลับไปคำนวณอัตโนมัติ</TextBtn>
+              : <TextBtn type="button" onClick={unlockAmounts} tone="brand" className="text-xs hover:underline">แก้ยอดเอง</TextBtn>}
           </div>
           <dl className="mt-1 space-y-1 text-sm">
             {manualAmt ? (
@@ -651,10 +651,10 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
                   <NumInput value={it.percent || ""} onChange={(e) => setInsts((p) => p.map((x, idx) => idx === i ? { ...x, percent: Number(e.target.value) } : x))} placeholder="%" className="w-20" />
                   <TextInput type="date" value={it.dueDate} onChange={(e) => setInsts((p) => p.map((x, idx) => idx === i ? { ...x, dueDate: e.target.value } : x))} />
                   <span className="w-24 text-right text-sm">{fmt(instRows[i]?.netAmount ?? 0)}</span>
-                  <button type="button" onClick={() => setInsts((p) => p.filter((_, idx) => idx !== i))} className="text-crit">✕</button>
+                  <TextBtn type="button" onClick={() => setInsts((p) => p.filter((_, idx) => idx !== i))} tone="crit">✕</TextBtn>
                 </div>
               ))}
-              <button type="button" onClick={() => setInsts((p) => [...p, { percent: 0, dueDate: "" }])} className="text-sm text-muted">+ เพิ่มงวด</button>
+              <TextBtn type="button" onClick={() => setInsts((p) => [...p, { percent: 0, dueDate: "" }])} tone="inherit" className="text-sm text-muted">+ เพิ่มงวด</TextBtn>
               <div className={`text-xs ${Math.abs(instSumPct - 100) < 0.01 ? "text-faint" : "text-crit"}`}>รวม {instSumPct}% (ต้อง 100%)</div>
             </div>
           )}

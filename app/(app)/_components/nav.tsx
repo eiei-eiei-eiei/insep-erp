@@ -55,7 +55,7 @@ export function Nav({
                  · ชื่อ = flex-1 (ฐาน 0) + max-w-max: ได้เฉพาะที่ว่างหลังเมนูเต็มความกว้าง โตได้ไม่เกินความยาวชื่อจริง
                    (เมนูจึงอยู่ติดชื่อ ไม่ถูกดันไปขวา) · เหลือน้อยกว่า min-w-[6rem] ⇒ ชื่อหยุดที่ 6rem แล้วเมนูถึงเริ่มตกบรรทัด
                  · 🪤 ห้ามใช้ shrink-[มาก] แทน — เมนูยังโดนหดตามสัดส่วนเศษพิกเซล = ตกบรรทัด 1 ตัวอยู่ดี (เจอตอนเทส) */}
-          <Link href="/" title={branding.name} className="flex min-w-[6rem] max-w-max flex-1 items-center gap-2 text-ink">
+          <Link href="/" title={branding.name} className="flex min-w-[6rem] max-w-max flex-1 items-center gap-2 text-ink pointer-coarse:min-h-[44px]">
             {branding.logoUrl ? (
               // D205 — สูงคงที่ กว้างตามสัดส่วน (โลโก้แนวนอนเดิมถูกบีบเหลือ 22×11) · เพดานกว้างกันดันชื่อ
               <Image src={branding.logoUrl} alt="" width={96} height={24} className="h-6 w-auto max-w-[6rem] shrink-0 rounded object-contain" unoptimized />
@@ -115,7 +115,7 @@ export function Nav({
                 type="submit"
                 title="ออกจากระบบ"
                 aria-label="ออกจากระบบ"
-                className="grid h-9 w-9 place-items-center rounded-lg border border-line text-muted transition hover:bg-raised hover:text-ink"
+                className="grid h-9 w-9 place-items-center rounded-lg pointer-coarse:h-11 pointer-coarse:w-11 border border-line text-muted transition hover:bg-raised hover:text-ink"
               >
                 <IconLogout size={17} />
               </button>

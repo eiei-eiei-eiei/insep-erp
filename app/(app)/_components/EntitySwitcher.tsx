@@ -88,7 +88,7 @@ export function EntitySwitcher({
           value={shown ?? ""}
           disabled={pending}
           onChange={(e) => onChange(e.target.value)}
-          className="h-9 min-w-0 max-w-[12rem] truncate rounded-lg border border-line bg-input pl-7 pr-2 text-sm text-ink disabled:opacity-60"
+          className="h-9 min-w-0 max-w-[12rem] pointer-coarse:h-11 truncate rounded-lg border border-line bg-input pl-7 pr-2 text-sm text-ink disabled:opacity-60"
         >
           {current === null && <option value="">— เลือกกิจการ —</option>}
           {entities.map((e) => (

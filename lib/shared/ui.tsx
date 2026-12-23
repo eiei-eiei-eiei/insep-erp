@@ -250,8 +250,9 @@ export function Stat({ label, value, tone }: { label: string; value: string; ton
  * ✅ วิธีที่ได้ผล — ครอบด้วย div (แพตเทิร์นที่หน้าบัญชีใช้อยู่แล้ว):
  *      <div className="w-24"><NumBox … /></div>
  */
+// D229 — จอสัมผัสสูง ≥ 44px (ช่องพิมพ์ + select · `pointer-coarse:` เท่านั้น — จอคอมไม่เปลี่ยนแม้พิกเซลเดียว)
 const inputCls =
-  "w-full rounded border border-line bg-input px-3 py-2 text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand-soft";
+  "w-full rounded border border-line bg-input px-3 py-2 text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand-soft pointer-coarse:min-h-[44px]";
 
 export function TextInput({ className = "", ...props }: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={`${inputCls} ${className}`} />;
@@ -495,7 +496,7 @@ export function Combobox({
               onMouseDown={(e) => e.preventDefault()}
               onMouseEnter={() => setHi(i)}
               onClick={() => pick(o.value)}
-              className={`block min-h-[44px] w-full px-3 py-2 text-left text-sm sm:min-h-0 ${i === hi ? "bg-raised" : ""} ${
+              className={`block w-full px-3 py-2 text-left text-sm pointer-coarse:min-h-[44px] ${i === hi ? "bg-raised" : ""} ${
                 o.value === value ? "font-semibold text-brand" : "text-ink"
               }`}
             >
@@ -606,7 +607,7 @@ export function SuggestInput({
               onMouseDown={(e) => e.preventDefault()}
               onMouseEnter={() => setHi(i)}
               onClick={() => pick(v)}
-              className={`block min-h-[44px] w-full px-3 py-2 text-left text-sm text-ink sm:min-h-0 ${i === hi ? "bg-raised" : ""}`}
+              className={`block w-full px-3 py-2 text-left text-sm text-ink pointer-coarse:min-h-[44px] ${i === hi ? "bg-raised" : ""}`}
             >
               {v}
             </button>
@@ -638,7 +639,7 @@ export function SaveButton({
   );
 }
 
-/** ปุ่มเล็กในตาราง/การ์ด (แก้/ลบ/บันทึก) — touch target ≥ 44px บนจอเล็ก */
+/** ปุ่มเล็กในตาราง/การ์ด (แก้/ลบ/บันทึก) — จอสัมผัส ≥ 44×44px (D229 · มาจาก `BTN_SIZE.sm`) */
 export function RowBtn({
   tone = "slate",
   className = "",
@@ -652,7 +653,7 @@ export function RowBtn({
    *   green ("บันทึก" ตอนแก้แถว = ยืนยัน) / primary → primary · red → danger · slate/brand → secondary
    * 🪤 D221 — `brand` ถูก map เป็นปุ่มรองตั้งแต่ D184 คนเขียนเลือก brand เพราะอยากให้เด่น → ออกมาเทาเงียบ ๆ
    *   (ไล่ออกหมดแล้ว · tone นี้ยังรับไว้กันไฟล์ที่อีกงานแก้อยู่ build พัง) — ปุ่มหลักใช้ `primary`
-   * ★ ปุ่มในแถวตารางบนจอแคบสูง 44px เหมือนเดิม (เดิม RowBtn ตั้งไว้ · กฎกลางจอสัมผัสให้แค่ 32)
+   * ★ D229 — 44px บนจอสัมผัสมาจาก `BTN_SIZE.sm` (`pointer-coarse:`) · เดิม `min-h-[44px] sm:min-h-0` = ตามความกว้างจอ
    */
   const tones: Record<"slate" | "green" | "red" | "brand" | "primary", string> = {
     slate: BTN_TONE.secondary,
@@ -664,12 +665,12 @@ export function RowBtn({
   return (
     <button
       {...rest}
-      className={`${BTN_BASE} ${BTN_SIZE.sm} ${tones[tone]} min-h-[44px] sm:min-h-0 ${className}`}
+      className={`${BTN_BASE} ${BTN_SIZE.sm} ${tones[tone]} ${className}`}
     />
   );
 }
 
-/** ปุ่มไอคอนล้วนในแถวตาราง (แก้/ลบ) — ต้องมี title เสมอ */
+/** ปุ่มไอคอนล้วนในแถวตาราง (แก้/ลบ) — ต้องมี title เสมอ · จอสัมผัส 44×44 (D229 · ไอคอนขนาดเดิม) */
 export function IconBtn({
   tone = "slate",
   className = "",
@@ -683,8 +684,155 @@ export function IconBtn({
   return (
     <button
       {...rest}
-      className={`grid h-8 w-8 place-items-center rounded transition ${tones[tone]} disabled:opacity-40 ${className}`}
+      className={`grid h-8 w-8 place-items-center rounded transition pointer-coarse:h-11 pointer-coarse:w-11 ${tones[tone]} disabled:opacity-40 ${className}`}
     />
+  );
+}
+
+// ── D229: จุดกดบนจอสัมผัส 44×44 ─────────────────────────────────────────────
+/**
+ * พื้นที่แตะบนจอสัมผัส (WCAG 2.5.5 · Apple/Google แนะนำ 44px) — **เฉพาะ `pointer: coarse`** จอคอม/เมาส์ไม่เปลี่ยนแม้พิกเซลเดียว
+ * · `<button>` จัดเนื้อหากลางแนวตั้งเองอยู่แล้ว ⇒ แค่ min-h/min-w พอ ไม่ต้องเปลี่ยน display (จอคอมจะขยับ)
+ * · 🚨 ห้ามขยายด้วย `::after` (D173 — ล้นกรอบ `overflow-x-auto`)
+ * · กฎกลาง 32px ใน `globals.css` เป็นแค่ตาข่ายของปุ่มที่เขียนเอง — ปุ่มใหม่ใช้ตัวกลางในไฟล์นี้/`page.tsx`
+ */
+export const TOUCH_44 = "pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]";
+
+/**
+ * ช่องติ๊กในเซลล์ตาราง (เลือกแถว / เลือกทั้งหมด) — D229
+ * · ครอบด้วย `<label>` ไม่มีคลาสเลย ⇒ จอคอมเหมือนเดิมทุกพิกเซล (label เป็น inline เฉย ๆ)
+ * · จอสัมผัส: กฎกลางใน `globals.css` ทำให้ label ที่ครอบช่องติ๊กสูง ≥ 44 + ที่นี่เติมกว้าง 44 ⇒ แตะโดนทั้งก้อน
+ * · 🪤 เดิม `<td><input type="checkbox"></td>` เปล่า ๆ = แตะได้แค่กล่อง 20×20 (ประวัติราคา D181 · สำรองจ่าย)
+ */
+export function CellCheck(props: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type">) {
+  return (
+    <label className="pointer-coarse:min-w-[44px] pointer-coarse:justify-center">
+      <input type="checkbox" {...props} />
+    </label>
+  );
+}
+
+/**
+ * ปุ่มตัวหนังสือ/ลิงก์ (แก้ไข · ลบ · เปลี่ยน · + เพิ่มรายการ · ✕ แถว · ไอคอนเล็กในแถว) — D229
+ * · หน้าตาบนจอคอม = ของเดิม: ขนาด/ขีดเส้นใต้/ระยะ ส่งใน `className` (เช่น `"text-xs hover:underline"`) · สีมาจาก `tone`
+ * · จอสัมผัสได้พื้นที่แตะ 44×44 จาก `TOUCH_44`
+ * · `type="button"` เป็นค่าตั้งต้น (ไม่ส่งฟอร์มโดยไม่ตั้งใจ)
+ */
+export function TextBtn({
+  tone = "brand",
+  className = "",
+  type = "button",
+  ...rest
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { tone?: TextBtnTone }) {
+  return <button type={type} {...rest} className={`${TOUCH_44} ${TEXT_BTN_TONE[tone]} ${className}`} />;
+}
+export type TextBtnTone = "brand" | "muted" | "crit" | "faint" | "ink" | "inherit";
+export const TEXT_BTN_TONE: Record<TextBtnTone, string> = {
+  brand: "text-brand",
+  muted: "text-muted hover:text-ink",
+  crit: "text-crit",
+  faint: "text-faint",
+  ink: "text-ink",
+  /** สีมาจากตัวครอบ/ลูก (แถวรายการที่ข้างในมีสีเอง) */
+  inherit: "",
+};
+
+/**
+ * หน้าตาปุ่มสลับ (เลือก 1 จากหลายตัว / ติ๊กหลายตัว) — D229 ยกจากของเดิมทีละแบบ ⇒ จอคอมไม่เปลี่ยน
+ * ★ รวมหน้าตาให้เหลือน้อยแบบ = งานออกแบบแยก (ต้องให้ผู้ใช้เลือก) — ตอนนี้แค่รวม "ที่อยู่" + พื้นที่แตะจอสัมผัส
+ * · Record ตาม key (D84) — เพิ่มแบบใหม่แล้วลืมเติมช่อง = TS ฟ้อง
+ */
+export type ToggleLook = "chip" | "segment" | "tab" | "tabWarn" | "solid" | "pill" | "swatch";
+export const TOGGLE_LOOK: Record<ToggleLook, { group: string; btn: string; on: string; off: string }> = {
+  /** ชิปมน — ตัวเลือกช่วงเวลา (PeriodPicker) · ขอบเขตกิจการฝั่งบัญชี */
+  chip: {
+    group: "flex items-center gap-1",
+    btn: "rounded-full border px-3 py-1",
+    on: "border-brand-line bg-brand-soft text-brand",
+    off: "border-line text-muted hover:bg-raised",
+  },
+  /** กล่องเดียวแบ่งช่อง — รวม VAT / ไม่รวม VAT */
+  segment: {
+    group: "inline-flex overflow-hidden rounded-md border border-line",
+    btn: "px-3 py-1 text-xs transition",
+    on: "bg-brand font-medium text-on-brand",
+    off: "bg-raised text-muted hover:text-ink",
+  },
+  /** แท็บย่อยในการ์ด — ออเดอร์ ยังไม่ปิด / ปิด-ยกเลิก */
+  tab: {
+    group: "flex gap-1 rounded-lg border border-line p-0.5",
+    btn: "rounded px-3 py-1.5 text-sm font-semibold transition",
+    on: "bg-brand-soft text-brand",
+    off: "text-muted hover:text-ink",
+  },
+  /** แท็บย่อยโทนเหลือง — คลัง ออเดอร์รอจัดส่ง / สต็อกรวม */
+  tabWarn: {
+    group: "flex gap-1",
+    btn: "rounded px-3 py-1.5 text-sm font-bold",
+    on: "bg-warn-bg text-warn",
+    off: "text-faint",
+  },
+  /** เลือกได้หลายตัว พื้นทึบเมื่อเลือก — batch ในประวัติผลิต */
+  solid: {
+    group: "flex flex-wrap gap-1",
+    btn: "rounded-lg border px-2.5 py-1 text-sm",
+    on: "border-brand bg-brand text-on-brand",
+    off: "border-line text-muted hover:bg-raised",
+  },
+  /** เม็ดยาไม่มีกรอบ — มุมมองในตั้งค่าเงินเดือน */
+  pill: {
+    group: "flex flex-wrap gap-1",
+    btn: "rounded-full px-3 py-1 text-xs",
+    on: "bg-brand text-on-brand",
+    off: "bg-raised text-muted",
+  },
+  /** ชิปมีจุดสี — โทนสีของแอป */
+  swatch: {
+    group: "flex flex-wrap gap-2",
+    btn: "flex items-center gap-2 rounded-full border px-3 py-2 text-sm transition",
+    on: "border-ink font-semibold text-ink",
+    off: "border-line text-muted hover:bg-raised",
+  },
+};
+export const toggleCls = (look: ToggleLook, on: boolean) =>
+  `${TOGGLE_LOOK[look].btn} ${on ? TOGGLE_LOOK[look].on : TOGGLE_LOOK[look].off} ${TOUCH_44}`;
+
+/** ปุ่มสลับตัวเดียว (`aria-pressed`) — ใช้ตรงเมื่อเนื้อในพิเศษ/เลือกได้หลายตัว · เลือก 1 จากกลุ่มใช้ `SegmentedToggle` */
+export function ToggleChip({
+  look = "chip",
+  on,
+  className = "",
+  type = "button",
+  ...rest
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { look?: ToggleLook; on: boolean }) {
+  return <button type={type} aria-pressed={on} {...rest} className={`${toggleCls(look, on)} ${className}`} />;
+}
+
+/** ปุ่มสลับแบบกลุ่ม เลือก 1 ตัว — D229 */
+export function SegmentedToggle<T extends string>({
+  options,
+  value,
+  onChange,
+  look = "segment",
+  label,
+  className = "",
+}: {
+  options: readonly { value: T; label: React.ReactNode }[];
+  value: T;
+  onChange: (v: T) => void;
+  look?: ToggleLook;
+  /** ชื่อกลุ่มสำหรับโปรแกรมอ่านหน้าจอ */
+  label: string;
+  className?: string;
+}) {
+  return (
+    <div role="group" aria-label={label} className={`${TOGGLE_LOOK[look].group} ${className}`}>
+      {options.map((o) => (
+        <ToggleChip key={o.value} look={look} on={o.value === value} onClick={() => onChange(o.value)}>
+          {o.label}
+        </ToggleChip>
+      ))}
+    </div>
   );
 }
 
@@ -832,7 +980,7 @@ export function useConfirm() {
             type="button"
             data-autofocus
             onClick={() => done(true)}
-            className={`min-h-[44px] rounded px-4 text-sm font-semibold transition hover:opacity-90 sm:min-h-0 sm:py-2 ${
+            className={`rounded px-4 py-2 text-sm font-semibold transition hover:opacity-90 pointer-coarse:min-h-[44px] ${
               opts.danger ? "border border-crit-line bg-crit-bg text-crit" : "bg-brand text-on-brand"
             }`}
           >

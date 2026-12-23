@@ -68,3 +68,188 @@ describe("กติกาจอสัมผัสที่ล็อกจาก�
     expect(read("app/(app)/layout.tsx")).toContain("<TouchTitles />");
   });
 });
+
+// ── D229: จุดกดบนจอสัมผัส 44×44 ผ่านตัวกลาง (pointer-coarse:) ──────────────────
+/** ตัดคอมเมนต์ทิ้งก่อนตรวจ — เทสต้องดูโค้ดจริง ไม่ใช่คำในคอมเมนต์ (D92/D95) */
+const code = (p: string) =>
+  read(p)
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+/** เนื้อของแท็ก `<tag …>` ทุกตัว (ถึง `>` ตัวแรกนอกวงเล็บปีกกา — ข้าม => ใน onChange) */
+const tagsOf = (src: string, open: string) => {
+  const out: string[] = [];
+  let i = src.indexOf(open);
+  while (i >= 0) {
+    let j = i + open.length;
+    let depth = 0;
+    for (; j < src.length; j++) {
+      const ch = src[j];
+      if (ch === "{") depth++;
+      else if (ch === "}") depth--;
+      else if (ch === ">" && depth === 0) break;
+    }
+    out.push(src.slice(i, j + 1));
+    i = src.indexOf(open, j);
+  }
+  return out;
+};
+/** คลาส 44 ที่ไม่มี prefix = จอคอมบวมด้วย */
+const BARE_44 = /(^|[\s"`])min-h-\[44px\]/;
+
+describe("D229 — ตัวกลางได้ 44px เฉพาะจอสัมผัส (จอคอมไม่เปลี่ยน)", () => {
+  const page = code("lib/shared/page.tsx");
+  const ui = code("lib/shared/ui.tsx");
+  const sizeOf = (k: "md" | "sm") => page.match(new RegExp(`\\n\\s*${k}: "([^"]*)"`))?.[1] ?? "";
+
+  it("Button md/sm: 44 ผ่าน pointer-coarse: · ไม่มี 44 เปล่า · ไม่ตามความกว้างจอ (sm:min-h-0)", () => {
+    for (const k of ["md", "sm"] as const) {
+      const cls = sizeOf(k);
+      expect(cls, k).toContain("pointer-coarse:min-h-[44px]");
+      expect(cls, k).not.toMatch(BARE_44);
+      expect(cls, k).not.toContain("sm:min-h-0");
+    }
+    expect(sizeOf("sm")).toContain("pointer-coarse:min-w-[44px]");
+    // จอคอม: md ยังเป็น py-2 ทุกความกว้าง (เดิม sm:py-2)
+    expect(sizeOf("md")).toMatch(/(^|\s)py-2(\s|$)/);
+  });
+
+  it("RowBtn ได้ 44 จาก BTN_SIZE.sm ไม่เขียนเอง · IconBtn 44×44 บนจอสัมผัส", () => {
+    const row = ui.slice(ui.indexOf("export function RowBtn"), ui.indexOf("export function IconBtn"));
+    expect(row).toContain("${BTN_SIZE.sm}");
+    expect(row).not.toMatch(BARE_44);
+    expect(row).not.toContain("sm:min-h-0");
+    const icon = ui.slice(ui.indexOf("export function IconBtn"), ui.indexOf("export const TOUCH_44"));
+    expect(icon).toContain("pointer-coarse:h-11 pointer-coarse:w-11");
+  });
+
+  it("TOUCH_44 = min-h/min-w 44 เฉพาะ pointer-coarse และ TextBtn/ปุ่มสลับใช้ตัวนี้", () => {
+    expect(ui).toContain('export const TOUCH_44 = "pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]"');
+    const text = ui.slice(ui.indexOf("export function TextBtn"), ui.indexOf("export type TextBtnTone"));
+    expect(text).toContain("${TOUCH_44}");
+    expect(ui).toMatch(/export const toggleCls = [\s\S]{0,200}\$\{TOUCH_44\}/);
+  });
+
+  it("ช่องพิมพ์/select (inputCls) สูง 44 บนจอสัมผัส · ตัวเลือกใน SuggestInput/Select ลอยตามนิ้ว", () => {
+    const input = ui.match(/const inputCls =\s*"([^"]*)"/)?.[1] ?? "";
+    expect(input).toContain("pointer-coarse:min-h-[44px]");
+    expect(input).not.toMatch(BARE_44);
+    expect(ui).not.toContain("sm:min-h-0");
+  });
+
+  it("แท็บโมดูล · ปุ่ม ✕ ป๊อปอัพ · ปุ่มยกเลิกป๊อปอัพ · ลบในการ์ดตั้งค่า · ⓘ · ตัวเลือกช่วงเวลา", () => {
+    const tabs = page.slice(page.indexOf("export function ModuleTabs"), page.indexOf("export function Button"));
+    expect(tabs).toContain("pointer-coarse:min-h-[44px]");
+    const modal = code("lib/shared/modal.tsx");
+    expect(modal).toContain("pointer-coarse:h-11 pointer-coarse:w-11");
+    expect(modal).not.toContain("sm:min-h-0");
+    expect(code("lib/shared/settings.tsx")).toContain("pointer-coarse:h-11 pointer-coarse:w-11");
+    // ⓘ ตัวเล็ก 20px · พื้นที่แตะ ::before -inset-3 = 44 (::before ของตัวเอง ไม่ใช่ ::after global — D173)
+    expect(code("lib/shared/help.tsx")).toContain("pointer-coarse:before:-inset-3");
+    const period = code("lib/shared/periodPicker.tsx");
+    expect(period).toContain('toggleCls("chip", on)');
+    expect(period.match(/const arrow = `[^`]*\$\{TOUCH_44\}`/g)?.length).toBe(2);
+  });
+
+  it("แถบบน: ปุ่มโหมด/ออกจากระบบ/ตัวเลือกกิจการ สูง 44 บนจอสัมผัส", () => {
+    expect(code("app/(app)/_components/ModeToggle.tsx")).toContain("pointer-coarse:h-11 pointer-coarse:w-11");
+    expect(code("app/(app)/_components/nav.tsx")).toMatch(/aria-label="ออกจากระบบ"[\s\S]{0,80}pointer-coarse:h-11 pointer-coarse:w-11/);
+    expect(code("app/(app)/_components/EntitySwitcher.tsx")).toContain("pointer-coarse:h-11");
+  });
+
+  it("globals.css: ช่องติ๊ก/radio 20px + label ที่ครอบสูง ≥ 44 — อยู่ใน @media (pointer: coarse) ของ layer base", () => {
+    const css = read("app/globals.css");
+    const block = css.slice(css.indexOf("@media (pointer: coarse)"));
+    const end = block.indexOf("\n  }\n}") > 0 ? block.indexOf("\n  }\n}") : block.indexOf("\r\n  }\r\n}");
+    const media = block.slice(0, end);
+    expect(media).toMatch(/input\[type="checkbox"\],\s*input\[type="radio"\]\s*\{\s*width: 1\.25rem;\s*height: 1\.25rem;/);
+    expect(media).toMatch(/label:has\(> input\[type="checkbox"\]\),\s*label:has\(> input\[type="radio"\]\)\s*\{[^}]*min-height: 44px;/);
+  });
+
+  it("ช่องติ๊กในตาราง = CellCheck (label ไม่มีคลาสจอคอม + กว้าง 44 บนจอสัมผัส) · ไม่มี <td><input checkbox> เปล่า", () => {
+    const cell = ui.slice(ui.indexOf("export function CellCheck"), ui.indexOf("export function TextBtn"));
+    expect(cell).toContain('<label className="pointer-coarse:min-w-[44px] pointer-coarse:justify-center">');
+    expect(cell).toContain('<input type="checkbox" {...props} />');
+    for (const f of ["app/(app)/accounting/_components/HistoryTab.tsx", "app/(app)/accounting/_components/AdvanceCard.tsx"]) {
+      const src = code(f);
+      expect(src, f).not.toMatch(/<t[dh][^>]*>\s*<input type="checkbox"/);
+      expect(src.match(/<CellCheck /g)?.length, f).toBe(2);
+    }
+  });
+
+  it("ช่องพิมพ์ที่เขียนคลาสเอง (ไม่ผ่าน inputCls) ก็สูง 44 บนจอสัมผัส", () => {
+    // ★ ดร็อปดาวน์หัวข้อตั้งค่า (จอเล็ก) + เมนูข้าง (แท็บเล็ต) · inputCls ของการ์ดตั้งค่า · ช่องหมวดบิล · ช่องจำนวนขาย · หน้าล็อกอิน
+    const tabs = code("app/(app)/settings/_components/settings-tabs.tsx");
+    expect(tabs.match(/pointer-coarse:min-h-\[44px\]/g)?.length).toBe(2);
+    const st = code("lib/shared/settings.tsx");
+    expect(st.match(/const inputCls =\s*"([^"]*)"/)?.[1]).toContain("pointer-coarse:min-h-[44px]");
+    expect(st).toMatch(/text-left text-sm transition pointer-coarse:min-h-\[44px\]/);
+    for (const f of [
+      "app/(app)/accounting/_components/EntryTab.tsx",
+      "app/(app)/sales/_components/MenuTab.tsx",
+      "app/(app)/sales/_components/PosTab.tsx",
+      "app/(app)/sales/_components/QuotationTab.tsx",
+      "app/(auth)/login/LoginForm.tsx",
+      "app/(auth)/change-password/page.tsx",
+    ]) {
+      const raw = tagsOf(code(f), "<input").filter((t) => /className=/.test(t) && !/type="(checkbox|radio|file|hidden)"/.test(t));
+      expect(raw.length, f).toBeGreaterThan(0);
+      for (const t of raw) expect(t, f).toContain("pointer-coarse:min-h-[44px]");
+    }
+  });
+});
+
+describe("D229 — ไม่มีปุ่ม 44 แบบ 'ตามความกว้างจอ' (sm:min-h-0) หลงเหลือ นอกไฟล์ที่รอรอบตาม", () => {
+  /**
+   * 🍸 บาร์รอ D228 · BillsTab รอ D230 · /platform ยังไม่ได้ย้าย — ย้ายแล้วลบออกจากลิสต์ (ลิสต์ยาวขึ้น = แดง)
+   * ★ ห้ามเติมไฟล์ใหม่เข้าลิสต์ — ปุ่มใหม่ใช้ Button/RowBtn/TextBtn/ToggleChip ที่ได้ 44 บนจอสัมผัสเอง
+   */
+  const PENDING = new Set([
+    "app/(app)/accounting/_components/BillsTab.tsx",
+    "app/(app)/bar/_components/LabTab.tsx",
+    "app/(app)/bar/_components/RecipeEditor.tsx",
+    "app/(app)/bar/_components/StockTab.tsx",
+    "app/(platform)/_components/platform-tabs.tsx",
+  ]);
+  const walk = (dir: string): string[] =>
+    fs.readdirSync(path.join(process.cwd(), dir), { withFileTypes: true }).flatMap((e) => {
+      const p = `${dir}/${e.name}`;
+      if (e.isDirectory()) return e.name === "node_modules" ? [] : walk(p);
+      return /\.tsx?$/.test(e.name) && !/\.test\.tsx?$/.test(e.name) ? [p] : [];
+    });
+
+  it("ไฟล์ที่ยังใช้ sm:min-h-0 ในโค้ด = เฉพาะลิสต์รอรอบตาม", () => {
+    const hits = [...walk("app"), ...walk("lib")].filter((f) => code(f).includes("sm:min-h-0"));
+    expect(hits.filter((f) => !PENDING.has(f))).toEqual([]);
+  });
+});
+
+describe("D229 — ปุ่มเขียนเองนอกบาร์ย้ายไปตัวกลางแล้ว (ไม่กลับไปเขียนคลาสสีเอง)", () => {
+  const MIGRATED = [
+    "app/(app)/accounting/_components/EntryTab.tsx",
+    "app/(app)/accounting/_components/WhtBaseField.tsx",
+    "app/(app)/accounting/_components/VatModeCard.tsx",
+    "app/(app)/accounting/_components/AccountingApp.tsx",
+    "app/(app)/sales/_components/PosTab.tsx",
+    "app/(app)/sales/_components/OrdersTab.tsx",
+    "app/(app)/sales/_components/WarehouseTab.tsx",
+    "app/(app)/sales/_components/QuotationTab.tsx",
+    "app/(app)/production/_components/MaterialTab.tsx",
+    "app/(app)/production/_components/DiluteTab.tsx",
+    "app/(app)/production/_components/DrawTab.tsx",
+    "app/(app)/production/_components/MonitorTab.tsx",
+    "app/(app)/production/_components/FermentTab.tsx",
+    "app/(app)/production/_components/DistillTab.tsx",
+    "app/(app)/production/_components/HistoryTab.tsx",
+    "app/(app)/payroll/_components/ConfigTab.tsx",
+    "app/(app)/payroll/_components/PeriodTab.tsx",
+    "app/(app)/settings/_components/AppDisplayCard.tsx",
+  ];
+  const buttonTags = (src: string) => tagsOf(src, "<button");
+
+  it.each(MIGRATED)("%s — ไม่มี <button> ที่เป็นปุ่มตัวหนังสือ/ปุ่มสลับเขียนเอง", (f) => {
+    const bad = buttonTags(code(f)).filter((t) =>
+      /hover:underline|text-crit hover:text-crit|text-muted hover:text-ink|aria-pressed|bg-brand-soft text-brand|bg-warn-bg text-warn/.test(t),
+    );
+    expect(bad).toEqual([]);
+  });
+});

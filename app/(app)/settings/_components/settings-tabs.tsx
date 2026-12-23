@@ -31,7 +31,7 @@ export function SettingsTabs({ children }: { children: React.ReactNode }) {
           aria-label="หัวข้อตั้งค่า"
           value={cur}
           onChange={(e) => router.push(e.target.value as Route)}
-          className="w-full rounded border border-line bg-input px-3 py-2 font-medium text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand-soft"
+          className="w-full rounded border border-line bg-input px-3 py-2 font-medium text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand-soft pointer-coarse:min-h-[44px]"
         >
           {SETTINGS_TABS.map((t) => (
             <option key={t.href} value={t.href}>
@@ -49,7 +49,7 @@ export function SettingsTabs({ children }: { children: React.ReactNode }) {
               key={t.href}
               href={t.href as Route}
               aria-current={on ? "page" : undefined}
-              className={`flex w-full items-center justify-between gap-2 rounded px-3 py-2 text-left text-sm transition ${
+              className={`flex w-full items-center justify-between gap-2 rounded px-3 py-2 text-left text-sm transition pointer-coarse:min-h-[44px] ${
                 on ? "bg-brand-soft font-medium text-brand" : "text-muted hover:bg-raised hover:text-ink"
               }`}
             >

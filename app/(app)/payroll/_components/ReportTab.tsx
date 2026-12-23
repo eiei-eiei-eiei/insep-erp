@@ -58,7 +58,7 @@ export function ReportTab({
             role="tab"
             aria-selected={view === v}
             onClick={() => setView(v)}
-            className={`min-h-[44px] px-2 py-2 text-sm sm:min-h-0 ${
+            className={`px-2 py-2 text-sm pointer-coarse:min-h-[44px] ${
               view === v ? "bg-brand-soft font-semibold text-brand" : "text-muted hover:bg-raised"
             }`}
           >

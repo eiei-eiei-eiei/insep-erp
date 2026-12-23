@@ -2,7 +2,7 @@
 
 import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
-import { Combobox, useConfirm } from "@/lib/shared/ui";
+import { Combobox, useConfirm, TextBtn } from "@/lib/shared/ui";
 import { useEffect, useState } from "react";
 import { saveMaterialAction, getRecentMaterialsAction, deleteMaterialLogAction, updateMaterialLogAction } from "../actions";
 import { Card, Field, MissingHint, NumInput, RowBtn, SaveButton, Select, TextInput, todayISO, useSaver } from "./ui";
@@ -154,8 +154,8 @@ export function MaterialTab({ materials }: { materials: Material[] }) {
                     <td className="num">{r.amount as number}</td>
                     <td className="text-faint">{[r.doc_ref, r.note].filter(Boolean).join(" · ")}</td>
                     <td className="whitespace-nowrap">
-                      <button onClick={() => startEdit(r)} disabled={pending} className="text-muted hover:text-ink" title="แก้ไข"><IconEdit size={16} /></button>
-                      <button onClick={() => del(r)} disabled={pending} className="ml-2 text-crit hover:text-crit" title="ลบ"><IconTrash size={16} /></button>
+                      <TextBtn onClick={() => startEdit(r)} disabled={pending} tone="muted" title="แก้ไข"><IconEdit size={16} /></TextBtn>
+                      <TextBtn onClick={() => del(r)} disabled={pending} tone="crit" className="ml-2" title="ลบ"><IconTrash size={16} /></TextBtn>
                     </td>
                   </tr>
                 )

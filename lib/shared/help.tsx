@@ -106,7 +106,7 @@ export function Help({ children, tone = "info", label, className = "" }: HelpPro
           }
         }}
         onBlur={() => setOpen(false)}
-        className={`relative inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold leading-none outline-none transition before:absolute before:-inset-2 before:content-[''] focus-visible:ring-2 focus-visible:ring-brand-soft ${
+        className={`relative inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[11px] font-semibold leading-none outline-none transition before:absolute before:-inset-2 before:content-[''] pointer-coarse:before:-inset-3 focus-visible:ring-2 focus-visible:ring-brand-soft ${
           warn
             ? "border-warn-line bg-warn-bg text-warn hover:border-warn"
             : open

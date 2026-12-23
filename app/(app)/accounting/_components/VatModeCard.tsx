@@ -12,6 +12,7 @@
  */
 
 import { VAT_MODE_LABEL, vatModeWarn, type VatMode } from "@/lib/accounting/calc";
+import { SegmentedToggle } from "@/lib/shared/ui";
 
 const MODES: VatMode[] = ["ex", "in"];
 
@@ -28,19 +29,13 @@ export function VatModeCard({ mode, effMode, hasVat, onChange }: {
     <div className="mb-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-faint">ราคาที่กรอกเป็น</span>
-        <div className="inline-flex overflow-hidden rounded-md border border-line">
-          {MODES.map((m) => (
-            <button
-              key={m}
-              type="button"
-              onClick={() => onChange(m)}
-              aria-pressed={m === mode}
-              className={`px-3 py-1 text-xs transition ${m === mode ? "bg-brand font-medium text-on-brand" : "bg-raised text-muted hover:text-ink"}`}
-            >
-              {VAT_MODE_LABEL[m]}
-            </button>
-          ))}
-        </div>
+        <SegmentedToggle
+          look="segment"
+          label="ราคาที่กรอกเป็น"
+          value={mode}
+          onChange={onChange}
+          options={MODES.map((m) => ({ value: m, label: VAT_MODE_LABEL[m] }))}
+        />
         {/* ★ โชว์เฉพาะตอนที่ "ที่เลือก" กับ "ที่ใช้จริง" ไม่ตรงกัน — ปกติไม่มีอะไรโผล่ */}
         {effMode !== mode && (
           <span className="text-xs text-warn">กำลังคิดแบบ {VAT_MODE_LABEL[effMode]}</span>

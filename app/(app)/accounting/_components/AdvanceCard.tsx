@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { getAdvancesAction, clearAdvancesAction, unclearAdvancesAction, advanceToPersonalAction } from "../actions";
 import type { Bootstrap } from "./types";
 import { Card, Field, RowBtn, Select, TextInput, fmt, todayISO, useSaver, useRead, LoadError } from "./ui";
-import { useConfirm } from "@/lib/shared/ui";
+import { CellCheck, useConfirm } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { can, toRole } from "@/lib/shared/roles";
 import {
@@ -205,7 +205,7 @@ function AdvanceGroupBlock({
         <table className="tbl">
           <thead>
             <tr className="text-left text-faint">
-              {canWrite && <th className="w-8"><input type="checkbox" checked={allOn} onChange={(e) => setSel(e.target.checked ? g.rows.map((r) => r.txId) : [])} title="เลือกทั้งหมด" /></th>}
+              {canWrite && <th className="w-8"><CellCheck checked={allOn} onChange={(e) => setSel(e.target.checked ? g.rows.map((r) => r.txId) : [])} title="เลือกทั้งหมด" /></th>}
               <th>วันที่</th><th>คู่ค้า</th><th>รายละเอียด</th><th>ใบกำกับ</th><th>จ่ายจาก</th><th className="num">ยอด</th>{canWrite && <th></th>}
             </tr>
           </thead>
@@ -213,7 +213,7 @@ function AdvanceGroupBlock({
             {g.rows.map((r) => (
               <tr key={r.txId}>
                 {canWrite && (
-                  <td><input type="checkbox" checked={sel.includes(r.txId)} onChange={(e) => setSel((p) => (e.target.checked ? [...p, r.txId] : p.filter((x) => x !== r.txId)))} /></td>
+                  <td><CellCheck checked={sel.includes(r.txId)} onChange={(e) => setSel((p) => (e.target.checked ? [...p, r.txId] : p.filter((x) => x !== r.txId)))} /></td>
                 )}
                 <td className="whitespace-nowrap">{d.date(r.date)}</td>
                 <td>{r.contactName}</td>

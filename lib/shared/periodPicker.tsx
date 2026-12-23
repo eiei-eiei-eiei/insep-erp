@@ -12,7 +12,7 @@
 
 import { useMemo, useState } from "react";
 import { useDateFmt } from "./dateFormatContext";
-import { TextInput } from "./ui";
+import { TextInput, TOUCH_44, toggleCls } from "./ui";
 import {
   anchorLabel, canStep, initialPeriod, isCurrent, periodError, periodRange, pickPeriod, rangeText, shiftMonthYM, stepPeriod,
   type DateRange, type PeriodKind, type PeriodValue,
@@ -68,9 +68,9 @@ export function PeriodPicker({
   const range = periodRange(value, clampToToday ? today : undefined);
   const current = isCurrent(value, today);
 
-  const chip = (on: boolean) =>
-    `rounded-full border px-3 py-1 ${on ? "border-brand-line bg-brand-soft text-brand" : "border-line text-muted hover:bg-raised"}`;
-  const arrow = "rounded border border-line px-2.5 py-1 text-muted hover:bg-raised";
+  // D229 — ชิป/ลูกศรมาจากตัวกลาง (จอสัมผัส 44×44 · จอคอมหน้าตาเดิม)
+  const chip = (on: boolean) => toggleCls("chip", on);
+  const arrow = `rounded border border-line px-2.5 py-1 text-muted hover:bg-raised ${TOUCH_44}`;
 
   return (
     <div>
@@ -131,7 +131,7 @@ export function PeriodPicker({
  */
 export function MonthStepper({ value, onChange, label = "เดือนภาษี:", today }: { value: string; onChange: (ym: string) => void; label?: string; today: string }) {
   const d = useDateFmt();
-  const arrow = "rounded border border-line px-2.5 py-1 text-muted hover:bg-raised";
+  const arrow = `rounded border border-line px-2.5 py-1 text-muted hover:bg-raised ${TOUCH_44}`;
   const thisMonth = today.slice(0, 7);
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -141,7 +141,7 @@ export function MonthStepper({ value, onChange, label = "เดือนภา�
       <button type="button" onClick={() => onChange(shiftMonthYM(value, 1))} aria-label="เดือนถัดไป" className={arrow}>›</button>
       <span className="font-medium text-ink">{d.month(value)}</span>
       {value !== thisMonth && (
-        <button type="button" onClick={() => onChange(thisMonth)} className="rounded-full border border-line px-3 py-1 text-muted hover:bg-raised">กลับเดือนนี้</button>
+        <button type="button" onClick={() => onChange(thisMonth)} className={toggleCls("chip", false)}>กลับเดือนนี้</button>
       )}
     </div>
   );

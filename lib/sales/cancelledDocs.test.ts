@@ -97,7 +97,8 @@ describe("S18 หน้าจอ — ปุ่มกับคำอธิบา�
     // D159 — ข้อความย้ายไปอยู่ในกล่อง CancelOrderDialog (กรณียกเลิกแบบเดิม)
     const dlg = readFileSync("app/(app)/sales/_components/CancelOrderDialog.tsx", "utf8");
     expect(dlg).toContain("{CANCEL_ORDER_DETAIL}");
-    expect(tab).toMatch(/>\s*ปิด \/ ยกเลิก\s*</);
+    // D229 — แท็บย่อยเป็น SegmentedToggle (ป้ายอยู่ใน options)
+    expect(tab).toMatch(/label: "ปิด \/ ยกเลิก"/);
     expect(CANCEL_ORDER_DETAIL).toContain("ปิด / ยกเลิก → พิมพ์ใบที่ยกเลิก");
   });
   it("ตรายกเลิกอยู่ในแผ่นเอกสาร (ติดไปทั้งตอนพิมพ์และภาพที่คัดลอก) ทั้งเอกสารขายและใบเสนอราคา", () => {

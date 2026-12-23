@@ -100,7 +100,7 @@ export function BillingNotice({ dueOn, todayISO }: { dueOn: string | null; today
           onClick={dismiss}
           aria-label="ปิดข้อความ"
           title="ปิดข้อความ"
-          className="grid h-8 w-8 shrink-0 place-items-center rounded transition hover:bg-warn-line/30"
+          className="grid h-8 w-8 shrink-0 place-items-center rounded transition hover:bg-warn-line/30 pointer-coarse:h-11 pointer-coarse:w-11"
         >
           <IconClose size={16} />
         </button>

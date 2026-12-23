@@ -1,7 +1,7 @@
 "use client";
 
 import { showToast } from "@/lib/shared/toast";
-import { useConfirm, Modal, ModalCancel } from "@/lib/shared/ui";
+import { useConfirm, Modal, ModalCancel, SegmentedToggle } from "@/lib/shared/ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { SalesBoot, OrderRow, OrderItem } from "./types";
 import { Card, NumInput, Select, StatusBadge, TextInput, useSaver, fmt, LoadError } from "./ui";
@@ -350,14 +350,16 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
     <Card>
       {confirmNode}
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div className="flex gap-1 rounded-lg border border-line p-0.5">
-          <button onClick={() => setTab("open")} className={`rounded px-3 py-1.5 text-sm font-semibold transition ${tab === "open" ? "bg-brand-soft text-brand" : "text-muted hover:text-ink"}`}>
-            ยังไม่ปิด
-          </button>
-          <button onClick={() => setTab("closed")} className={`rounded px-3 py-1.5 text-sm font-semibold transition ${tab === "closed" ? "bg-brand-soft text-brand" : "text-muted hover:text-ink"}`}>
-            ปิด / ยกเลิก
-          </button>
-        </div>
+        <SegmentedToggle
+          look="tab"
+          label="สถานะออเดอร์"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "open", label: "ยังไม่ปิด" },
+            { value: "closed", label: "ปิด / ยกเลิก" },
+          ]}
+        />
         <div className="relative">
           <IconSearch size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
           <TextInput placeholder="QU / Order / ลูกค้า" value={search} onChange={(e) => setSearch(e.target.value)} className="w-56 pl-8" />
@@ -517,13 +519,13 @@ function ActBtn({
   disabled?: boolean;
   title?: string;
 }) {
-  // มือถือ: touch target ≥ 44px (หน้านี้ใช้นอกสถานที่จริง — ไปส่งของ/เก็บเงิน) · desktop คงขนาดเดิม
+  // จอสัมผัส: touch target ≥ 44px (หน้านี้ใช้นอกสถานที่จริง — ไปส่งของ/เก็บเงิน) · จอคอมคงขนาดเดิม (D229: ตามนิ้ว ไม่ใช่ตามความกว้าง)
   return (
     <button
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded border px-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-0 sm:px-2.5 sm:py-1.5 ${ACT_TONES[tone]}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-[44px] pointer-coarse:px-3 ${ACT_TONES[tone]}`}
     >
       {icon}
       {children}

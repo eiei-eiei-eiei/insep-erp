@@ -75,7 +75,7 @@ export function CancelWhtDialog({
             type="button"
             onClick={submit}
             disabled={busy || !!block}
-            className="min-h-[44px] rounded border border-crit-line bg-crit-bg px-4 text-sm font-semibold text-crit transition hover:opacity-90 disabled:opacity-50 sm:min-h-0 sm:py-2"
+            className="rounded border border-crit-line bg-crit-bg px-4 py-2 text-sm font-semibold text-crit transition hover:opacity-90 disabled:opacity-50 pointer-coarse:min-h-[44px]"
           >
             {busy ? "กำลังยกเลิก…" : "ยกเลิกใบนี้"}
           </button>

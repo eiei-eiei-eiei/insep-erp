@@ -1,6 +1,6 @@
 "use client";
 
-import { Combobox, LoadError, RowBtn, useConfirm } from "@/lib/shared/ui";
+import { Combobox, LoadError, RowBtn, useConfirm, TextBtn } from "@/lib/shared/ui";
 import { useCallback, useEffect, useState } from "react";
 import { getFermentMonitorAction, saveFermentMonitorAction, updateFermentMonitorAction, deleteFermentMonitorAction } from "../actions";
 import { Card, Field, MissingHint, NumInput, SaveButton, TextInput, todayISO, useSaver } from "./ui";
@@ -175,7 +175,7 @@ export function MonitorTab({
                           <td>{r.brix ?? "—"}</td>
                           <td>{r.temp ?? "—"}</td>
                           <td className="text-faint">{r.note ?? ""}</td>
-                          <td className="whitespace-nowrap"><button onClick={() => startEdit(r)} className="text-muted hover:text-ink" title="แก้ไข"><IconEdit size={16} /></button><button onClick={() => del(r)} className="ml-2 text-crit hover:text-crit" title="ลบ"><IconTrash size={16} /></button></td>
+                          <td className="whitespace-nowrap"><TextBtn onClick={() => startEdit(r)} tone="muted" title="แก้ไข"><IconEdit size={16} /></TextBtn><TextBtn onClick={() => del(r)} tone="crit" className="ml-2" title="ลบ"><IconTrash size={16} /></TextBtn></td>
                         </tr>
                       )
                     ))}

@@ -195,8 +195,10 @@ describe("⑤ บัญชี (Q3) — ตั้งต้นตามแถบ�
     expect(app).not.toMatch(/boot\.entities\.map\(\(en\) => \(<option/);
     expect(app).not.toMatch(/<option value=\{ALL_ENTITIES\}/);
     expect(app).toMatch(/<ScreenEntityBadge entity=\{screenEntity\} \/>/);
-    expect(app).toMatch(/onClick=\{\(\) => setViewAll\(false\)\}[^>]*>\s*เฉพาะกิจการนี้/);
-    expect(app).toMatch(/onClick=\{\(\) => setViewAll\(true\)\}[^>]*>\s*ทุกกิจการ/);
+    // D229 — ชิปย้ายไป SegmentedToggle ตัวกลาง (จอสัมผัส 44px) · ความหมายเดิม: one = เฉพาะกิจการนี้ · all = ทุกกิจการ
+    expect(app).toMatch(/onChange=\{\(v\) => setViewAll\(v === "all"\)\}/);
+    expect(app).toMatch(/\{ value: "one", label: "เฉพาะกิจการนี้" \}/);
+    expect(app).toMatch(/\{ value: "all", label: "ทุกกิจการ" \}/);
     // "ทุกกิจการ" เท่านั้นที่ฟอร์มให้เลือกกิจการเอง (ตั้งต้นที่แถบบน)
     expect(app).toMatch(/ambiguous=\{entityId === ALL_ENTITIES\}/);
   });

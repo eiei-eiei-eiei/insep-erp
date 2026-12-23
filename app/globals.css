@@ -181,6 +181,23 @@ body {
       min-height: 2rem;
       min-width: 2rem;
     }
+
+    /* D229 — ช่องติ๊ก/radio: กล่อง 20px · label ที่ครอบ (ข้อความ = พื้นที่แตะจริง) สูง ≥ 44px
+       · label ที่ไม่มีคลาส display (inline) ⇒ inline-flex จัดกลางแนวตั้ง — label ที่มี flex/block อยู่แล้ว
+         คลาส Tailwind ชนะ (layer base) จึงคง display เดิม ได้แค่ min-height
+       · จอคอม/เมาส์ไม่เปลี่ยนแม้พิกเซลเดียว */
+    input[type="checkbox"],
+    input[type="radio"] {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
+    label:has(> input[type="checkbox"]),
+    label:has(> input[type="radio"]) {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      min-height: 44px;
+    }
   }
 }
 
