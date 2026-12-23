@@ -130,14 +130,25 @@ export async function updateTransactionAction(txId: string, input: SaveTxInput, 
 }
 
 /**
- * D224 F2-5 — บิลที่ระบบล็อก (สรุปยอดขายบาร์): แก้ได้แค่หมวดหมู่/รายละเอียด
- * ★ เขียนตรงด้วย patch ที่มีแค่ `LOCKED_META_FIELDS` — ห้ามส่งยอด/วันที่/คู่ค้า (trigger `trg_bar_tx_guard` บล็อกอยู่แล้ว ที่นี่กันตั้งแต่ต้นทาง)
+ * D224 F2-5 / D230 — บิลที่ระบบล็อก (บาร์ · ขาย · เงินเดือน · ภาษี): แก้ได้แค่หมวดหมู่/รายละเอียด/บัญชีเงิน
+ * ★ เขียนตรงด้วย patch ที่มีแค่ `LOCKED_META_FIELDS` — ห้ามส่งยอด/วันที่/คู่ค้า (trigger 0132/0135 บล็อกอยู่แล้ว ที่นี่กันตั้งแต่ต้นทาง)
+ * ★ `accountName` ส่งมาเฉพาะเมื่อผู้ใช้เปลี่ยน · บิลที่ยังค้าง (AP/AR) แก้บัญชีไม่ได้ — อ่านสถานะจาก DB ไม่เชื่อจอ
  * ★ audit: trigger `audit_transactions` ลง edit_log ให้เอง
  */
-export async function updateLockedTxMetaAction(txId: string, input: { category: string; description: string }): Promise<SaveResult> {
-  const v = lockedMetaPatch(input);
-  if (!v.ok) return fail(v.error);
+export async function updateLockedTxMetaAction(
+  txId: string,
+  input: { category: string; description: string; accountName?: string },
+): Promise<SaveResult> {
   const supabase = await db();
+  let apArOpen = false;
+  if (input.accountName !== undefined) {
+    const cur = await supabase.from("transactions").select("ap_ar_status").eq("tx_id", txId).maybeSingle();
+    if (cur.error) return fail(mapDbError(cur.error));
+    if (!cur.data) return fail("ไม่พบบิลนี้ หรือบัญชีผู้ใช้นี้ไม่มีสิทธิ์แก้");
+    apArOpen = cur.data.ap_ar_status != null;
+  }
+  const v = lockedMetaPatch({ ...input, apArOpen });
+  if (!v.ok) return fail(v.error);
   const { data, error } = await supabase.from("transactions").update(v.patch).eq("tx_id", txId).select("tx_id");
   if (error) return fail(mapDbError(error));
   if (!data?.length) return fail("ไม่พบบิลนี้ หรือบัญชีผู้ใช้นี้ไม่มีสิทธิ์แก้");

@@ -114,6 +114,12 @@ export type SalesPayment = {
    * ★ ใช้ตัดสินหัวใบเสร็จรายงวดตอนพิมพ์ซ้ำ (lib/sales/docVat) · มีเฉพาะที่อ่านผ่าน getOrderPayments
    */
   txVat?: boolean | null;
+  /**
+   * D230 — ครั้งนี้ถูก "ยกเลิกการรับเงินครั้งนี้" (fn_sales_void_payment ตั้ง `voided_at`)
+   * ★ ตัดสินจาก `voided_at` อย่างเดียว ไม่ใช่สถานะบิล — ยกเลิกทั้งออเดอร์ (fn_cancel_order) ก็ทำบิลเป็น "ยกเลิก"
+   *   แต่ใบของออเดอร์นั้นยังต้องพิมพ์พร้อมตราได้ครบ (D153)
+   */
+  voided?: boolean;
 };
 
 /** ใบเสร็จแต่ละชนิดเป็นของการรับเงินแบบไหน */
@@ -130,6 +136,9 @@ const DOC_LABEL: Record<string, PayLabel> = {
  * ★ ป้ายซ้ำ (ไม่ควรเกิดในเฟส 1) → เอาครั้งล่าสุด
  */
 export function paymentForDoc(docType: string, payments: SalesPayment[] | undefined): SalesPayment | null {
+  // 🔴 D230 — ครั้งที่ยกเลิกไปแล้วไม่ใช่ใบของเอกสารนี้ (ยกเลิกแล้วรับงวดเดิมใหม่ = 2 แถวงวดเดียวกัน
+  //    `find` เจอแถวที่ยกเลิกก่อน ⇒ พิมพ์ซ้ำใบเสร็จงวดได้เลข/ยอดของใบที่ยกเลิก) · ใบที่ยกเลิกพิมพ์ทาง voidedPaymentDocTypes
+  payments = payments?.filter((p) => !p.voided);
   // D147 — ใบเสร็จรายงวด "tax-invoice-installment:k" จับคู่ด้วยเลขงวด (ป้ายงวดเปลี่ยนชื่อได้)
   const inst = /^tax-invoice-installment:(\d+)$/.exec(docType);
   if (inst) return payments?.find((p) => p.installmentSeq === Number(inst[1])) ?? null;

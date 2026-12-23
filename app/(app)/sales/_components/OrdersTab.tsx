@@ -305,26 +305,34 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
       {canCancel && boot.isVat && o.status === "ปิดการขาย" && (
         <ActBtn tone="secondary" icon={<IconDoc size={14} />} onClick={() => { setMsg(null); setCrediting(o); }}>ออกใบลดหนี้</ActBtn>
       )}
-      {/* D144 — แก้วิธีชำระของการรับเงินที่บันทึกไปแล้ว · หัวหน้าฝ่ายขายขึ้นไป (RPC เช็ค sales.config ซ้ำ) */}
-      {canWrite && hasReceivedPayment(o) && (
+      {/* D144 — แก้วิธีชำระของการรับเงินที่บันทึกไปแล้ว · D230 + ยกเลิกการรับเงินครั้งล่าสุด · หัวหน้าฝ่ายขายขึ้นไป (RPC เช็ค sales.config ซ้ำ) */}
+      {canWrite && canOpenPayments(o) && (
         <ActBtn
           tone="secondary"
           icon={<IconEdit size={14} />}
           onClick={() => setEditPay(o)}
           disabled={!canCancel}
-          title={canCancel ? undefined : "แก้วิธีชำระได้เฉพาะหัวหน้าฝ่ายขายขึ้นไป"}
+          title={canCancel ? undefined : "แก้/ยกเลิกการรับเงินได้เฉพาะหัวหน้าฝ่ายขายขึ้นไป"}
         >
-          แก้วิธีชำระ
+          แก้/ยกเลิกการรับเงิน
         </ActBtn>
       )}
-      {canWrite && hasReceivedPayment(o) && !canCancel && (
-        <span className="text-xs text-muted">แก้วิธีชำระได้เฉพาะหัวหน้าฝ่ายขายขึ้นไป</span>
+      {canWrite && canOpenPayments(o) && !canCancel && (
+        <span className="text-xs text-muted">แก้/ยกเลิกการรับเงินได้เฉพาะหัวหน้าฝ่ายขายขึ้นไป</span>
       )}
       {canCancel && o.status !== "ยกเลิก" && (
         <ActBtn tone="danger" icon={<IconTrash size={14} />} onClick={() => cancel(o)}>ยกเลิก</ActBtn>
       )}
     </>
   );
+
+  /**
+   * ปุ่ม "แก้/ยกเลิกการรับเงิน" (D144/D230) — มีการรับเงินอยู่ หรือมีครั้งที่ยกเลิกไปแล้ว (เปิดกล่องเพื่อพิมพ์ใบที่ยกเลิกพร้อมตรา)
+   * ★ ออเดอร์ที่ยกเลิกทั้งใบไม่โชว์ — บิลทุกใบถูกยกเลิก แก้วิธีชำระไม่ได้ (fn_sales_edit_payment) · ใบของออเดอร์ใช้ "พิมพ์ใบที่ยกเลิก" แถวออเดอร์
+   */
+  function canOpenPayments(o: OrderRow): boolean {
+    return hasReceivedPayment(o) || (Boolean(o.hasVoidedPayment) && o.status !== "ยกเลิก");
+  }
 
   /** พิมพ์เอกสารรายงวด / ใบแจ้งหนี้-ใบส่งสินค้า ของออเดอร์แบ่งงวด (ข้อมูลล่าสุด · ไม่ cache การรับเงิน) */
   async function doPrintPlanDoc(o: OrderRow, docType: string) {

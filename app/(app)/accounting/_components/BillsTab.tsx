@@ -1,6 +1,6 @@
 "use client";
 
-import { useConfirm, SuggestInput } from "@/lib/shared/ui";
+import { useConfirm, SuggestInput, TextBtn } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { searchBillsAction, getBillDetailAction, voidTransactionAction, updateTransactionAction, getItemHistoryAction, updateLockedTxMetaAction } from "../actions";
@@ -22,10 +22,10 @@ import { bangkokDateISO } from "@/lib/shared/datetime";
 import { can, toRole } from "@/lib/shared/roles";
 import { ADVANCE_TYPE, ADVANCE_REFUND_TYPE, advanceStatusLabel } from "@/lib/accounting/advance";
 import { PRICE_CHECK_TYPE, PRICE_CHECK_NOTE, isPriceCheck, priceCheckHeader, priceCheckItems, priceCheckHint } from "@/lib/accounting/priceCheck";
-import { systemTxLock, LOCKED_META_BUTTON } from "@/lib/accounting/txLock";
+import { systemTxLock, LOCKED_META_BUTTON, LOCKED_META_ACCOUNT_OPEN } from "@/lib/accounting/txLock";
 import { entityMoveBlock, entityMoveError, entityMoveWarnings, entityMoveSavedText, type MoveTx } from "@/lib/accounting/entityMove";
 import { whtIssuedEditNote } from "@/lib/accounting/whtCancel";
-import { BTN_TONE, SkeletonTable, SkeletonText, Button } from "@/lib/shared/page";
+import { SkeletonTable, SkeletonText, Button } from "@/lib/shared/page";
 
 type Bills = Awaited<ReturnType<typeof searchBillsAction>>;
 type Detail = Awaited<ReturnType<typeof getBillDetailAction>>;
@@ -33,7 +33,7 @@ type Detail = Awaited<ReturnType<typeof getBillDetailAction>>;
 type BillRow = Bills["rows"][number] & {
   po_group_id?: string | null; transfer_id?: string | null; installment_no?: number | null;
   advance_status?: string | null; advance_for_entity?: string | null; advance_clear_id?: string | null;
-  /** D224 — ระบบที่สร้างบิล (TX_COLS อ่านมาแล้ว) · 'bar' = ล็อกที่ DB */
+  /** D224/D230 — ระบบที่สร้างบิล (TX_COLS อ่านมาแล้ว) · bar/sales/payroll/tax = ล็อกที่ DB */
   source?: string | null;
 };
 
@@ -111,17 +111,16 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
   }
 
   // ปุ่มต่อบิล (ใช้ร่วมทั้งตาราง desktop และการ์ด mobile)
-  // มือถือ: touch target ≥ 44px + เว้น "ยกเลิก" ออกจาก "แก้ไข" (กดพลาดแล้วบิลถูก void)
-  const actBtn = "min-h-[44px] rounded border px-3 sm:min-h-0 sm:py-1";
-  // D224 — บิลที่ DB ล็อก (สรุปยอดขายบาร์): ปุ่มเทา + เหตุผลบนจอ (ซ่อนแย่กว่าเทา · D86/D83)
+  // มือถือ: จุดกด 44 มาจาก <Button size="sm"> (D229) + เว้น "ยกเลิก" ออกจาก "แก้ไข" (กดพลาดแล้วบิลถูก void)
+  // D224/D230 — บิลที่ DB ล็อก (บาร์ · ขาย · เงินเดือน · ภาษี): ปุ่มเทา + เหตุผลบนจอ (ซ่อนแย่กว่าเทา · D86/D83)
   const billActions = (r: Bills["rows"][number]) => {
     const lock = r.status !== "ยกเลิก" ? systemTxLock(r as BillRow) : null;
     return (
       <>
-        <button onClick={() => openDetail(r.tx_id)} className={`${actBtn} ${BTN_TONE.secondary}`}>ดู</button>
-        {!readOnly && canEdit(r as BillRow) && <button onClick={() => setEditId(r.tx_id)} disabled={pending || Boolean(lock)} className={`${actBtn} ${BTN_TONE.secondary} disabled:opacity-50`}>แก้ไข</button>}
-        {!readOnly && lock && <button onClick={() => setMetaRow(r)} disabled={pending} className={`${actBtn} ${BTN_TONE.secondary}`}>{LOCKED_META_BUTTON}</button>}
-        {!readOnly && canVoid(r as BillRow) && <button onClick={() => doVoid(r.tx_id)} disabled={pending || Boolean(lock)} className={`${actBtn} ${BTN_TONE.danger} ml-auto disabled:opacity-50 sm:ml-2`}>ยกเลิก</button>}
+        <Button size="sm" onClick={() => openDetail(r.tx_id)}>ดู</Button>
+        {!readOnly && canEdit(r as BillRow) && <Button size="sm" onClick={() => setEditId(r.tx_id)} disabled={pending || Boolean(lock)}>แก้ไข</Button>}
+        {!readOnly && lock && <Button size="sm" onClick={() => setMetaRow(r)} disabled={pending}>{LOCKED_META_BUTTON}</Button>}
+        {!readOnly && canVoid(r as BillRow) && <Button size="sm" tone="danger" onClick={() => doVoid(r.tx_id)} disabled={pending || Boolean(lock)} className="ml-auto sm:ml-2">ยกเลิก</Button>}
         {!readOnly && lock && <span className="basis-full text-xs text-faint sm:max-w-[16rem] sm:whitespace-normal">{lock}</span>}
       </>
     );
@@ -136,7 +135,7 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
           <Field label="คู่ค้า">
             <div className="flex items-center gap-1">
               <div className="min-w-0 flex-1"><Combobox options={contactOptions} value={contact} onChange={setContact} placeholder="พิมพ์ค้นชื่อคู่ค้า…" /></div>
-              {contact && <button type="button" onClick={() => setContact("")} aria-label="ล้างคู่ค้า" title="ล้าง = ทุกคู่ค้า" className="rounded border border-line px-2 py-1 text-muted hover:bg-raised">✕</button>}
+              {contact && <TextBtn tone="muted" onClick={() => setContact("")} aria-label="ล้างคู่ค้า" title="ล้าง = ทุกคู่ค้า" className="rounded border border-line px-2 py-1 hover:bg-raised">✕</TextBtn>}
             </div>
           </Field>
           <Field label="ประเภท"><Select value={type} onChange={(e) => setType(e.target.value)}><option value="">ทั้งหมด</option><option>รายรับ</option><option>รายจ่าย</option><option>โอนระหว่างบัญชี</option><option>เช็คราคา</option><option>{ADVANCE_TYPE}</option><option>{ADVANCE_REFUND_TYPE}</option></Select></Field>
@@ -245,6 +244,7 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
         <LockedMetaModal
           row={metaRow}
           cats={metaRow.type === "รายรับ" ? boot.incomeCats : boot.expenseCats}
+          accounts={boot.accounts}
           onClose={() => setMetaRow(null)}
           onSaved={() => { setMetaRow(null); setReloadKey((k) => k + 1); }}
         />
@@ -264,13 +264,22 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
   function Info({ k, v }: { k: string; v: string }) { return <div><span className="text-faint">{k}: </span><span className="text-ink">{v}</span></div>; }
 }
 
-// ── F2-5 แถวที่ระบบล็อก: แก้หมวด/รายละเอียดอย่างเดียว ──────────────────────────────
-function LockedMetaModal({ row, cats, onClose, onSaved }: {
-  row: Bills["rows"][number]; cats: string[]; onClose: () => void; onSaved: () => void;
+// ── F2-5 / D230 แถวที่ระบบล็อก: แก้หมวด/รายละเอียด/บัญชีเงินอย่างเดียว ─────────────────────
+function LockedMetaModal({ row, cats, accounts, onClose, onSaved }: {
+  row: Bills["rows"][number]; cats: string[]; accounts: Bootstrap["accounts"]; onClose: () => void; onSaved: () => void;
 }) {
   const { pending, run } = useSaver();
   const [category, setCategory] = useState(String(row.category ?? ""));
   const [description, setDescription] = useState(String(row.description ?? ""));
+  // D230 Q3 — บัญชีเงินแก้ได้ (ทุก source ที่ล็อก) · ส่งไปเฉพาะเมื่อเปลี่ยน (บิลเงินเดือน/ภาษีบางใบไม่มีบัญชี — คงเดิมได้)
+  const origAcc = String(row.account_name ?? "");
+  const [account, setAccount] = useState(origAcc);
+  const apArOpen = Boolean(row.ap_ar_status);
+  const accountOptions = accountsFor(accounts, String(row.entity_id ?? ""), origAcc);
+  const save = () => run(
+    () => updateLockedTxMetaAction(row.tx_id, { category, description, ...(account !== origAcc ? { accountName: account } : {}) }),
+    "บันทึกแล้ว", onSaved,
+  );
   return (
     <Modal
       title={`${LOCKED_META_BUTTON} ${row.tx_id}`}
@@ -279,7 +288,7 @@ function LockedMetaModal({ row, cats, onClose, onSaved }: {
       footer={(
         <>
           <ModalCancel onClick={onClose} />
-          <SaveButton pending={pending} onClick={() => run(() => updateLockedTxMetaAction(row.tx_id, { category, description }), "บันทึกหมวดหมู่แล้ว", onSaved)}>บันทึก</SaveButton>
+          <SaveButton pending={pending} onClick={save}>บันทึก</SaveButton>
         </>
       )}
     >
@@ -290,6 +299,16 @@ function LockedMetaModal({ row, cats, onClose, onSaved }: {
           <datalist id="locked-meta-cat-list">{cats.map((c) => (<option key={c} value={c} />))}</datalist>
         </Field>
         <Field label="รายละเอียด"><TextInput value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+        <Field label="บัญชีเงิน">
+          {apArOpen
+            ? <p className="text-sm text-faint">{LOCKED_META_ACCOUNT_OPEN}</p>
+            : (
+              <Select value={account} onChange={(e) => setAccount(e.target.value)}>
+                {!origAcc && <option value="">— ไม่ระบุ (คงเดิม) —</option>}
+                {accountOptions.map((a) => (<option key={a.account_name} value={a.account_name}>{a.account_name}</option>))}
+              </Select>
+            )}
+        </Field>
       </div>
     </Modal>
   );
@@ -537,7 +556,7 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
                       {!isPC && <td><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></td>}
                       {!isPC && <td><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></td>}
                       <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), priceOf(it), isPC ? 0 : it.discBaht))}</td>
-                      <td><button type="button" onClick={() => removeItem(i)} title="ลบรายการนี้" className="text-crit hover:text-crit">✕</button></td>
+                      <td><TextBtn tone="crit" onClick={() => removeItem(i)} title="ลบรายการนี้">✕</TextBtn></td>
                     </tr>
                   ))}
                 </tbody>
@@ -545,7 +564,7 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
             </div>
             {/* id ต้องไม่ซ้ำกับ EntryTab (hist-item-*) — แท็บบัญชี mount ค้างพร้อมกัน id ซ้ำ = ผูก list ผิดตัวเงียบ ๆ */}
             <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-              <button type="button" onClick={addItem} className="text-sm text-muted hover:text-ink">+ เพิ่มรายการ</button>
+              <TextBtn tone="muted" onClick={addItem} className="text-sm">+ เพิ่มรายการ</TextBtn>
               {/* ทั้งบิลมักเป็นงานเดียวกัน — เติมทีเดียวแทนไล่พิมพ์ทีละแถว (ปุ่มปิดเมื่อช่องว่าง กันล้างค่าเดิมทั้งบิล) */}
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-faint">
                 <span>เติมทุกแถว:</span>
@@ -577,8 +596,8 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
             <div className="mt-3 flex items-center justify-between">
               <span className="text-xs text-faint">ยอดคำนวณ</span>
               {manualAmt
-                ? <button type="button" onClick={lockAmounts} className="text-xs text-faint hover:underline">กลับไปคำนวณอัตโนมัติ</button>
-                : <button type="button" onClick={unlockAmounts} className="text-xs text-brand hover:underline">แก้ยอดเอง</button>}
+                ? <TextBtn tone="faint" onClick={lockAmounts} className="text-xs hover:underline">กลับไปคำนวณอัตโนมัติ</TextBtn>
+                : <TextBtn onClick={unlockAmounts} className="text-xs hover:underline">แก้ยอดเอง</TextBtn>}
             </div>
             <dl className="mt-1 space-y-1 text-sm">
               {manualAmt ? (

@@ -9,6 +9,7 @@ import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { Card, Field, Select, TextInput, fmt, todayISO, useSaver, useRead, LoadError } from "./ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { ActionRow, Button, SkeletonCard } from "@/lib/shared/page";
+import { apArVoidLock } from "@/lib/accounting/txLock";
 
 type ApAr = Awaited<ReturnType<typeof getApArAction>>;
 
@@ -68,7 +69,10 @@ export function ApArTab({ boot, entityId, active }: { boot: Bootstrap; entityId:
           <table className="tbl">
             <thead><tr className="text-left text-faint"><th>วันที่</th><th>คู่ค้า</th><th>รายละเอียด</th><th>ครบกำหนด</th><th className="num">ยอด</th><th></th></tr></thead>
             <tbody>
-              {rows.map((r) => (
+              {rows.map((r) => {
+                // D230 — บิลที่ระบบอื่นสร้าง (ขาย/เงินเดือน/ภาษี/บาร์) DB ล็อก: ยกเลิก = ปุ่มเทา + เหตุผลบนจอ (D83) · ชำระยังทำได้
+                const voidLock = apArVoidLock(r);
+                return (
                 <Fragment key={r.transactionId}>
                   <tr>
                     <td className="whitespace-nowrap">{d.date(r.date)}</td>
@@ -78,9 +82,10 @@ export function ApArTab({ boot, entityId, active }: { boot: Bootstrap; entityId:
                     <td className={`p-1 text-right font-medium ${tone}`}>{fmt(r.amount)}</td>
                     <td>
                       {/* D184 — ชำระ = ปุ่มรอง · ยกเลิก = ปุ่มอันตรายแยกด้วยเส้นคั่น (กันนิ้วพลาด) */}
-                      <ActionRow compact danger={<Button size="sm" tone="danger" onClick={() => doVoid(r.transactionId)}>ยกเลิก</Button>}>
+                      <ActionRow compact danger={<Button size="sm" tone="danger" disabled={Boolean(voidLock)} onClick={() => doVoid(r.transactionId)}>ยกเลิก</Button>}>
                         <Button size="sm" aria-expanded={settleId === r.transactionId} onClick={() => toggleSettle(r.transactionId)}>ชำระ</Button>
                       </ActionRow>
+                      {voidLock && <p className="mt-1 max-w-[16rem] text-xs text-faint">{voidLock}</p>}
                     </td>
                   </tr>
                   {settleId === r.transactionId && (
@@ -98,7 +103,8 @@ export function ApArTab({ boot, entityId, active }: { boot: Bootstrap; entityId:
                     </tr>
                   )}
                 </Fragment>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -61,6 +61,8 @@ const GUARDED = [
   "fn_excise_recompute_hidden",
   // D227 (0133) — ลบสินค้า: นับ sale_menu ที่ผูกอยู่ก่อนลบ (อ่านอย่างเดียว)
   "fn_delete_product",
+  // D230 (0135) — ยกเลิกการรับเงินครั้งล่าสุด (sales.config)
+  "fn_sales_void_payment",
 ] as const;
 
 /** แตะตารางขายแต่ไม่เรียก entity_guard โดยตั้งใจ (ต้องมีเหตุผลทุกตัว) */
@@ -70,6 +72,8 @@ const EXEMPT: Record<string, string> = {
     "(PK sales_orders คง (tenant, qu_no) — Q4)",
   fn_quotation_fingerprint: "invoker อ่านอย่างเดียว · ผู้เรียกเดียวคือ fn_update_quotation / fn_quotation_close_revision ที่ผ่านด่านแล้ว",
   sales_installment_paid: "invoker อ่านอย่างเดียว (helper ของ definer ขายที่ผ่านด่านแล้ว) · qu_no ไม่ซ้ำทั้ง tenant",
+  fn_sales_order_snapshot:
+    "invoker อ่านอย่างเดียว · authenticated เรียกตรงไม่ได้ (revoke) · ผู้เรียกคือ fn_apply_order_action / fn_sales_void_payment ที่ผ่านด่านแล้ว",
 };
 
 describe("D190 · ฟังก์ชันขายเรียก entity_guard (นิยามล่าสุด)", () => {

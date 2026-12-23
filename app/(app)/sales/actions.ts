@@ -10,7 +10,8 @@ import { type OrderAction, type ActionPayload } from "@/lib/sales/orders";
 import { revenueAccountFor } from "@/lib/sales/cashAccount";
 import { PAY_METHODS } from "@/lib/sales/payments";
 import { planError, planRowAmounts, percentToStore, isSent, type PlanRowInput } from "@/lib/sales/installments";
-import { getSalesBootstrap, getOrders, getOrderItems, getOrderPayments, getOrderPlan, getPendingWarehouse, getWarehouseStock, getSyncHistory, getOrderState, getSaleMenuFull, getMenuLinkOptions, getCancelPlan, getCreditNotes, getCreditNoteNos, getPartialCreditPlan } from "./data";
+import { getSalesBootstrap, getOrders, getOrderItems, getOrderPayments, getOrderPlan, getPendingWarehouse, getWarehouseStock, getSyncHistory, getOrderState, getSaleMenuFull, getMenuLinkOptions, getCancelPlan, getCreditNotes, getCreditNoteNos, getPartialCreditPlan, getVoidPaymentPlan, getVoidedPaymentPrint } from "./data";
+import { voidReasonError } from "@/lib/sales/voidPayment";
 import { cancelMode, cnInputError, cnReasonText, cnTotals, partialTotals, CANCEL_AFTER_PARTIAL_TEXT, type CnReason } from "@/lib/sales/creditNote";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
@@ -193,6 +194,36 @@ export async function editPaymentMethodAction(input: {
     p_method: input.method,
     p_cheque: input.method === "เช็ค" ? input.chequeDetail.trim() : null,
     p_account: account,
+  });
+  if (error) return fail(mapDbError(error));
+  revalidatePath("/sales");
+  revalidatePath("/accounting");
+  return { ok: true, data };
+}
+
+/** D230 — ข้อมูลตัดสินปุ่มยกเลิกการรับเงินรายครั้ง (อ่านอย่างเดียว) */
+export async function getVoidPaymentPlanAction(quNo: string) {
+  return getVoidPaymentPlan(quNo);
+}
+/** D230 — พิมพ์ใบของการรับเงินที่ยกเลิกแล้ว พร้อมตรายกเลิก (อ่านภาพแช่ของแถวนั้น) */
+export async function getVoidedPaymentPrintAction(quNo: string, seq: number) {
+  return getVoidedPaymentPrint(quNo, seq);
+}
+
+/**
+ * D230 — ยกเลิกการรับเงินครั้งล่าสุดของออเดอร์ (บิลรายรับถูกล็อกจากฝั่งบัญชีแล้ว — ทางแก้ยอด/วันที่ที่ต้นทาง)
+ * ★ ด่านทั้งหมดอยู่ใน `fn_sales_void_payment` (0135 · definer · sales.config + entity_guard) — ฝาแฝดจออยู่ lib/sales/voidPayment.ts
+ * ★ ผล: บิลของครั้งนั้น "ยกเลิก" + ปล่อยคีย์ (D195) · ออเดอร์กลับเป็นสถานะก่อนรับเงิน · แถวการรับเงินคงไว้เป็นประวัติ
+ */
+export async function voidSalesPaymentAction(input: { entityId: string; quNo: string; seq: number; reason: string }): Promise<SaveResult> {
+  const bad = voidReasonError(input.reason);
+  if (bad) return fail(bad);
+  const supabase = await db();
+  const { data, error } = await supabase.rpc("fn_sales_void_payment", {
+    p_entity: input.entityId,
+    p_qu_no: input.quNo,
+    p_seq: input.seq,
+    p_reason: input.reason.trim(),
   });
   if (error) return fail(mapDbError(error));
   revalidatePath("/sales");

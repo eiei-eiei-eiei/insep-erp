@@ -121,12 +121,17 @@ describe("ย้ายได้", () => {
 });
 
 describe("ย้ายไม่ได้ — แถวใน DB ต้องไม่ขยับ", () => {
-  it("🚨 บิลจากแอปขาย ย้ายไม่ได้ · แต่แก้รายละเอียดได้เหมือนเดิม (positive control)", async () => {
+  it("🚨 บิลจากแอปขาย ย้ายไม่ได้ · D230: แก้รายละเอียดได้ผ่านช่องที่ปล่อย ไม่ใช่หน้าแก้บิล (positive control)", async () => {
     const r = await edit(asMain, TX.sales, { type: "รายรับ", entity_id: B });
     expect(r.data).toMatchObject({ ok: false });
     expect(await entityOf(TX.sales)).toBe(A.entityId);
-    const ok = await edit(asMain, TX.sales, { type: "รายรับ", entity_id: "", description: "แก้ได้" });
-    expect(ok.data).toMatchObject({ ok: true });
+    // D230 (0135) — หน้าแก้บิลเขียนทุกช่อง + ลบ/ลงรายการใหม่ ⇒ ด่านล็อกบิลขาย (trg_system_tx_guard / items guard)
+    const viaEdit = await edit(asMain, TX.sales, { type: "รายรับ", entity_id: "", description: "แก้ได้" });
+    expect(viaEdit.error?.message ?? "").toContain("บิลจากแอปขาย");
+    // ทางที่จอใช้ (ปุ่ม แก้หมวด/บัญชี) — เขียนเฉพาะช่องที่ปล่อย
+    const ok = await asMain.from("transactions").update({ description: "แก้ได้" }).eq("tx_id", TX.sales).select("description");
+    expect(ok.error).toBeNull();
+    expect(ok.data?.[0]?.description).toBe("แก้ได้");
   });
 
   it("🚨 ออก 50ทวิ แล้ว ย้ายไม่ได้ และบอกเลขใบ", async () => {
