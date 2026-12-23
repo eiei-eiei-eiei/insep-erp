@@ -16,7 +16,7 @@ import { bangkokDateISO } from "@/lib/shared/datetime";
 import { menuWithStock } from "@/lib/sales/menuStock";
 import { loadPlansFor, mapPayment, PAYMENT_COLS, orderItemsFor, orderStateFor, customerIdFor, warehouseStockFor } from "@/lib/sales/orderLoaders";
 import { readSettings, settingValue } from "@/lib/shared/entitySettings";
-import { snapshotMatches } from "@/lib/sales/voidPayment";
+import { snapshotMatches, SNAPSHOT_ORDER_COLS, SNAPSHOT_INSTALLMENT_FIELDS } from "@/lib/sales/voidPayment";
 
 async function db() {
   return createClient();
@@ -612,11 +612,17 @@ export async function getCancelPlan(quNo: string) {
  */
 export async function getVoidPaymentPlan(quNo: string) {
   const supabase = await db();
-  const order = mustRead<{ status: string; deposit: number; outstanding_balance: number; next_status: string | null; entity_id: string } | null>(
-    await supabase.from("sales_orders").select("status, deposit, outstanding_balance, next_status, entity_id").eq("qu_no", quNo).maybeSingle(),
+  const order = mustRead<Record<string, unknown> & { status: string; entity_id: string } | null>(
+    await supabase.from("sales_orders").select(`entity_id, ${SNAPSHOT_ORDER_COLS.join(", ")}`).eq("qu_no", quNo).maybeSingle(),
     "ออเดอร์",
   );
   if (!order) throw new Error(`ไม่พบออเดอร์ ${quNo}`);
+  // แผนงวดตอนนี้ — ส่วนหนึ่งของ "ไม่มีอะไรเกิดหลังจากนั้น" (ช่องชุดเดียวกับ fn_sales_order_snapshot)
+  const inst = mustRead(
+    await supabase.from("sales_installments").select(SNAPSHOT_INSTALLMENT_FIELDS.join(", ")).eq("qu_no", quNo).order("seq"),
+    "แผนงวดของออเดอร์",
+  ) ?? [];
+  const now = { ...order, installments: inst };
   const [paysR, cnR, filingsR] = await Promise.all([
     supabase.from("sales_payments").select("seq, tx_id, order_before, order_after, voided_at").eq("qu_no", quNo).order("seq"),
     supabase.from("sales_credit_notes").select("cn_no").eq("qu_no", quNo).limit(1),
@@ -636,7 +642,7 @@ export async function getVoidPaymentPlan(quNo: string) {
       seq: Number(p.seq),
       voided: Boolean(p.voided_at) || t?.status === "ยกเลิก",
       hasSnapshot: p.order_before != null,
-      afterMatches: snapshotMatches(p.order_after, order),
+      afterMatches: snapshotMatches(p.order_after, now),
       bill: t ? { date: String(t.transaction_date ?? ""), vat: Number(t.vat_amount) || 0 } : null,
     };
   });

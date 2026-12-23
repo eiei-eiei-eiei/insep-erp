@@ -1,6 +1,6 @@
 # D230 — ล็อกบิลที่ระบบขาย / เงินเดือน / ภาษี สร้าง ไม่ให้แก้ยอด/ยกเลิกจากฝั่งบัญชี
 
-> สถานะ: **อนุมัติแล้ว (2026-12-23) — คำตอบ Q1–Q5 ข้อ 11.1** · P1 ✅ · P2 ส่วน TS ✅ (ข้อ 11.4) · ⏳ ไฟล์ 0135 รอ 0134 เข้า main
+> สถานะ: **อนุมัติแล้ว (2026-12-23) — คำตอบ Q1–Q5 ข้อ 11.1** · P1 ✅ · P2 ✅ (ข้อ 11.4 + 11.5 · migration 0135 สร้างแล้ว · dry-run ค้างแค่ 0135 ทั้ง 2 DB) · 🛑 รอผู้คุม `--apply`
 > ต้นแบบ: D224 (`trg_bar_tx_guard` ใน 0132 · `lib/accounting/txLock.ts` · `docs/plans/BAR_F2_PLAN.md` ข้อ 0.2)
 > migration ที่จองไว้: **0135** (0133 = สต็อก D227 · 0134 = ใบลดหนี้บาร์ D228)
 > กิ่ง: `claude/distracted-robinson-e0ead7` (เริ่มจาก `main` 039163c)
@@ -353,7 +353,7 @@ create trigger trg_system_tx_items_guard before insert or update or delete on tr
 | เทสสแกน | `lib/accounting/txSourcesSql.test.ts` | literal source ทุกตัวใน `insert into transactions` ∈ `TX_SOURCES` · ผู้เขียนแถวล็อก = definer · Q5 รายงานไม่อ่าน `payment_date` |
 | ฝาแฝด 0135 | `txLock.test.ts` (`describe.skipIf` จนไฟล์มา) | WHEN · v_free · ประโยค `LOCK_FIX` |
 
-⏳ **รอ 0135** (หลัง 0134 เข้า main): `scripts/gen-0135.mjs` + ไฟล์ migration · ฝาแฝดลำดับด่าน/ข้อความ `VOID_PAY_BLOCK` ↔ `fn_sales_void_payment` · พิมพ์ใบของการรับเงินที่ยกเลิกพร้อมตรา (`cancelledDocs.ts` — เลขเอกสารของครั้งนั้นอยู่แถว `sales_payments` แต่ช่องเลขของออเดอร์ถูกคืนค่า ⇒ ต้องแก้ `print.ts` ให้อ่านเลขจากแถวการรับเงิน · ทำพร้อมเทสเบราว์เซอร์ P5 เพราะต้องมีข้อมูลจริง)
+✅ ~~รอ 0135~~ → ข้อ 11.5 · ⏳ ยังค้าง: พิมพ์ใบของการรับเงินที่ยกเลิกพร้อมตรา (`cancelledDocs.ts` — เลขเอกสารของครั้งนั้นอยู่แถว `sales_payments` แต่ช่องเลขของออเดอร์ถูกคืนค่า ⇒ ต้องแก้ `print.ts` ให้อ่านเลขจากแถวการรับเงิน · ทำพร้อมเทสเบราว์เซอร์ P5 เพราะต้องมีข้อมูลจริง)
 🪤 **ห้าม merge/push กิ่งนี้ก่อน 0135 ลง DB** — จอบอกว่าบิลขาย/เงินเดือน/ภาษีล็อก แต่ DB ยังไม่ล็อก (จอโกหก) · หน้าต่างรับเงินอ่านคอลัมน์ที่ยังไม่มี (แถบแดงในหน้าต่างนั้น)
 
 ---
@@ -361,3 +361,14 @@ create trigger trg_system_tx_items_guard before insert or update or delete on tr
 ## 12. หลักฐานที่ใช้ (อ่านแล้ว)
 
 `supabase/migrations/20261222000132_bar_tax_invoice.sql` (trigger บาร์ · ไม่มีธง `app.bar_tx` จริง — แผนบาร์รอบ 3 เปลี่ยนเป็นตรวจ role) · `lib/accounting/txLock.ts` · `lib/accounting/entityMove.ts` · `docs/plans/BAR_F2_PLAN.md` 0.2 + เงื่อนไข 1-2 · `scripts/bar-tx-audit.ts` · `20261202000118_entity_workspace_sales.sql` (`fn_apply_order_action` `fn_sales_edit_payment` `fn_cancel_order` `fn_sales_credit_note`) · `20261203000125_payroll_repost_fix.sql` · `20261022000087_entity_scope_gaps.sql` (`fn_pay_tax` `fn_unpay_tax`) · `20261023000088_settled_on.sql` (`fn_settle_apar`) · `20261121000113_wht_cancel.sql` (`fn_edit_transaction`) · `20261022000086_advance_payment.sql` (`trg_advance_guard`) · `20260811000027_tenant_keys.sql` (`integration_ok_key`) · `lib/sales/payments.ts` · `lib/sales/orders.ts` (`processOrder`) · `BillsTab.tsx` · `ApArTab.tsx` · `PeriodTab.tsx` · `TaxPayCard.tsx` · `accounting/actions.ts` · `payroll/actions.ts` · `lib/connector/tools.ts` · `supabase/seed/*.sql` (รันใน SQL Editor = postgres ⇒ ไม่โดนล็อก) · เทสเดิมที่แก้แถว sales ใช้ `admin()` (service role) ⇒ ไม่พัง
+
+### 11.5 P2 ส่วน DB — migration 0135 (2026-12-23 · หลัง rebase main d34a107)
+
+| ชิ้น | ที่อยู่ |
+|---|---|
+| สคริปต์ยก + header | `scripts/gen/gen-0135.mjs` (assert: ถอด 3 ท่อนแล้วได้ 0118 เป๊ะ · ด่านสิทธิ์/insert คงตัวอักษร) · `scripts/gen/0135-header.sql` |
+| migration | `supabase/migrations/20261223000135_system_tx_lock.sql` — ยกแค่ `fn_apply_order_action` (ไม่มีตารางใหม่ ⇒ ไม่แตะ `fn_mig_truncate` · ไม่แตะฟังก์ชันที่ 0134 นิยามใหม่ — ไม่มีตัวไหนต้องเปลี่ยน) |
+| ด่าน | `trg_system_tx_guard` (whitelist jsonb เทียบทั้งแถว) · `trg_system_tx_items_guard` (Q4 รวมบาร์ · อ่านบิลแม่ด้วยสิทธิ์ผู้ใช้ — ti_w บังคับให้มองเห็นบิลแม่อยู่แล้ว ไม่ต้องมี definer ช่วย) · `fn_system_tx_lock_text` (ฝาแฝด `lockFixOf`) |
+| ยกเลิกรายครั้ง | `fn_sales_order_snapshot` (revoke จาก authenticated) · `fn_sales_void_payment` · `SNAPSHOT_MATCH_FIELDS` ขยายเป็นทุกช่องที่ fn_apply_order_action เขียน (ยกเว้นวิธีชำระ/เช็ค) + แผนงวด — จอกับ SQL ตัดสินชุดเดียวกัน |
+| D228 ตามงาน (NEXT_STEPS 0.-45) | `BAR_CN_FIX` + `lockFixOf()` ใน `txLock.ts` — แถวใบลดหนี้บาร์ชี้ไป บาร์ → ประวัติ → ยกเลิกใบลดหนี้ |
+| เทส | `txLock.test.ts` (ฝาแฝด 0135 เลิก skip) · `voidPaymentSql.test.ts` (ใหม่) · `txSourcesSql.test.ts` (+ writers ใหม่) · `entityWorkspaceSql.test.ts` (+ ลิสต์) · test:tenant `system-tx-lock.test.ts` + `sales-void-payment.test.ts` (ใหม่) · `edit-tx-entity.test.ts` แก้ (หน้าแก้บิลแก้บิลขายไม่ได้แล้ว — ทางแก้รายละเอียด = ช่องที่ปล่อย) · D228 definer ผ่านด่านรายการ = `bar-credit-note.test.ts` ต้องเขียวหลัง apply |

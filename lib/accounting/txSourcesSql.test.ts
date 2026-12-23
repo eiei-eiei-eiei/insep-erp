@@ -107,6 +107,8 @@ function latestFunctions() {
  */
 const LOCKED_ROW_WRITERS = [
   "fn_sales_edit_payment", "fn_cancel_order", "fn_unpost_payroll", "fn_unpay_tax", "fn_bar_unpost_day",
+  // D230 (0135) ยกเลิกการรับเงินรายครั้ง · D228 (0134) แก้แถว/รายการของใบลดหนี้-ใบกำกับบาร์ (ผ่านด่านรายการ Q4)
+  "fn_sales_void_payment", "fn_bar_credit_note", "fn_bar_void_credit_note", "fn_bar_replace_tax_invoice",
 ];
 /** invoker ที่แตะแถวล็อกได้ — ช่องที่เขียนอยู่ใน whitelist (`LOCK_FREE_FIELDS`/`LOCK_SETTLE_FIELDS`) */
 const INVOKER_OK = new Set(["fn_settle_apar", "fn_issue_wht", "fn_edit_transaction", "fn_void_transaction"]);

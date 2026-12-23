@@ -13,14 +13,32 @@ import { cancelMode, type CnBill } from "./creditNote";
 
 /**
  * ช่องของออเดอร์ที่ใช้ตัดสิน "ไม่มีอะไรเกิดหลังรับเงินครั้งนี้" (เทียบ `order_after` กับค่าตอนนี้)
- * 🚨 ฝาแฝด SQL: ชุดเดียวกับที่ `fn_sales_void_payment` เทียบ
+ * = ช่องที่ `fn_apply_order_action` เขียน ยกเว้น payment_method/check_detail1/2 (แก้วิธีชำระหลังรับได้ D144) + แผนงวด
+ * 🚨 ฝาแฝด SQL: `v_match` ใน `fn_sales_void_payment` (0135) ตามลำดับ — voidPaymentSql.test.ts เทียบ
  */
-export const SNAPSHOT_MATCH_FIELDS = ["status", "deposit", "outstanding_balance", "next_status"] as const;
+export const SNAPSHOT_MATCH_FIELDS = [
+  "status", "deposit", "outstanding_balance", "due_date", "inv_no", "tax_no1", "tax_no2",
+  "rcpt_no1", "rcpt_no2", "doc_to_print", "next_status", "doc_date1", "doc_date2",
+  "dep_inv_no", "dep_inv_date", "dep_inv_amount", "dep_due_date", "inv_paid_before", "installments",
+] as const;
 export type SnapshotMatchField = (typeof SNAPSHOT_MATCH_FIELDS)[number];
+/** ช่องออเดอร์ (ไม่รวมแผนงวด) — คอลัมน์ที่ตัวอ่านต้อง select มาเทียบ */
+export const SNAPSHOT_ORDER_COLS = SNAPSHOT_MATCH_FIELDS.filter((f) => f !== "installments");
+/** ช่องของงวดใน snapshot · 🚨 ฝาแฝด `fn_sales_order_snapshot` (0135) */
+export const SNAPSHOT_INSTALLMENT_FIELDS = ["seq", "label", "percent", "amount", "due_date", "inv_no", "inv_date", "ship_point"] as const;
 export type OrderSnap = Partial<Record<SnapshotMatchField, unknown>>;
 
-const same = (a: unknown, b: unknown) => {
-  if (typeof a === "number" || typeof b === "number") return Math.abs((Number(a) || 0) - (Number(b) || 0)) < 0.005;
+const same = (a: unknown, b: unknown): boolean => {
+  if (Array.isArray(a) || Array.isArray(b)) {
+    const x = Array.isArray(a) ? a : [];
+    const y = Array.isArray(b) ? b : [];
+    return x.length === y.length && x.every((r, i) =>
+      SNAPSHOT_INSTALLMENT_FIELDS.every((f) => same((r as Record<string, unknown>)?.[f], (y[i] as Record<string, unknown>)?.[f])));
+  }
+  if (typeof a === "number" || typeof b === "number") {
+    if (a == null || b == null || a === "" || b === "") return (a ?? "") === (b ?? "");
+    return Math.abs(Number(a) - Number(b)) < 0.005;
+  }
   return String(a ?? "") === String(b ?? "");
 };
 /** สถานะออเดอร์ตอนนี้ยังเท่ากับหลังรับเงินครั้งนั้นไหม · ไม่มี snapshot = false */

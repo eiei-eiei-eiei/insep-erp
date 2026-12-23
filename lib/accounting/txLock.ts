@@ -69,6 +69,21 @@ export const LOCK_FIX: Record<LockedSource, string> = {
 /** ใบลดหนี้ขาย: ต้นทางยังไม่มีปุ่มยกเลิกใบที่ออกแล้ว (D230 Q2 — งานแยก) — บอกตรง ๆ ไม่ชี้ไปหน้าที่ทำไม่ได้ */
 export const SALES_CN_FIX = "ใบลดหนี้จากแอปขาย — ยกเลิกใบลดหนี้ที่ออกแล้วยังทำในแอปไม่ได้ (แจ้งผู้ดูแลระบบ) · ยังไม่คืนเงิน: กดชำระที่ บัญชี → ลูกหนี้-เจ้าหนี้";
 export const SALES_CN_TYPE = "ลดหนี้ขาย";
+/**
+ * D228 → D230 (NEXT_STEPS 0.-45) — ใบลดหนี้บาร์ (แถว `ลดหนี้ขาย` source bar) ยกเลิกได้ที่หน้าประวัติของบาร์
+ * ไม่ใช่ "ถอนการลงบัญชีวัน" แบบบิลสรุปยอดรายวัน
+ */
+export const BAR_CN_FIX = "ใบลดหนี้บาร์ — ยกเลิกที่ บาร์ → ประวัติ → ยกเลิกใบลดหนี้ แล้วออกใหม่";
+
+/**
+ * ประโยค "ไปแก้ที่ไหน" ของบิลที่ล็อก — ที่เดียว (ค้นบิล · ลูกหนี้-เจ้าหนี้)
+ * 🚨 ฝาแฝด SQL: `fn_system_tx_lock_text` (0135) — ข้อความ raise จาก trigger (txLock.test.ts เทียบทุกตัวอักษร)
+ */
+export function lockFixOf(src: LockedSource, type: string | null | undefined): string {
+  if (type === SALES_CN_TYPE && src === "sales") return SALES_CN_FIX;
+  if (type === SALES_CN_TYPE && src === "bar") return BAR_CN_FIX;
+  return LOCK_FIX[src];
+}
 
 const isLockedSource = (src: string): src is LockedSource => (DB_LOCKED_SOURCES as readonly string[]).includes(src);
 
@@ -76,7 +91,7 @@ const isLockedSource = (src: string): src is LockedSource => (DB_LOCKED_SOURCES 
 export function systemTxLock(tx: { source?: string | null; type?: string | null }): string | null {
   const src = String(tx.source ?? "");
   if (!isLockedSource(src)) return null;
-  const fix = src === "sales" && tx.type === SALES_CN_TYPE ? SALES_CN_FIX : LOCK_FIX[src];
+  const fix = lockFixOf(src, tx.type);
   return `แก้ยอด/ยกเลิกจากหน้านี้ไม่ได้ — ${fix} · หมวดหมู่/รายละเอียด/บัญชีเงินแก้ได้ที่ปุ่ม ${LOCKED_META_BUTTON}`;
 }
 
@@ -114,6 +129,6 @@ export function lockedMetaPatch(input: {
 export function apArVoidLock(tx: { source?: string | null; type?: string | null }): string | null {
   const src = String(tx.source ?? "");
   if (!isLockedSource(src)) return null;
-  const fix = src === "sales" && tx.type === SALES_CN_TYPE ? SALES_CN_FIX : LOCK_FIX[src];
+  const fix = lockFixOf(src, tx.type);
   return `ยกเลิกจากหน้านี้ไม่ได้ — ${fix}`;
 }

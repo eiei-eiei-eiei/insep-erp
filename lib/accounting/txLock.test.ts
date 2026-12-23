@@ -3,8 +3,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
   DB_LOCKED_SOURCES, BAR_LOCK_SOURCES, SYSTEM_LOCK_SOURCES, LOCKED_META_FIELDS, LOCK_FREE_FIELDS, LOCK_SETTLE_FIELDS,
-  LOCKED_META_BUTTON, LOCKED_META_ACCOUNT_OPEN, LOCK_FIX, SALES_CN_FIX, TX_SOURCES,
-  lockedMetaPatch, systemTxLock, apArVoidLock,
+  LOCKED_META_BUTTON, LOCKED_META_ACCOUNT_OPEN, LOCK_FIX, SALES_CN_FIX, BAR_CN_FIX, TX_SOURCES,
+  lockedMetaPatch, systemTxLock, apArVoidLock, lockFixOf,
 } from "./txLock";
 import { sourceFixText } from "./entityMove";
 
@@ -34,6 +34,15 @@ describe("systemTxLock", () => {
     const t = systemTxLock({ source: "sales", type: "ลดหนี้ขาย" });
     expect(t).toContain(SALES_CN_FIX);
     expect(t).not.toContain("ขาย → จัดการออเดอร์");
+  });
+
+  it("D228 → D230 (NEXT_STEPS 0.-45) — ใบลดหนี้บาร์: ชี้ไปยกเลิกใบลดหนี้ที่ประวัติบาร์ ไม่ใช่ถอนวัน", () => {
+    const t = systemTxLock({ source: "bar", type: "ลดหนี้ขาย" });
+    expect(t).toContain(BAR_CN_FIX);
+    expect(t).not.toContain("บาร์ → แดชบอร์ด");
+    expect(apArVoidLock({ source: "bar", type: "ลดหนี้ขาย" })).toContain(BAR_CN_FIX);
+    // แถวรายรับบาร์ปกติยังชี้ไปถอนวันเหมือนเดิม
+    expect(lockFixOf("bar", "รายรับ")).toBe(LOCK_FIX.bar);
   });
 
   it("แถวที่คีย์เอง/ย้ายข้อมูล/สำรองจ่าย → ไม่ล็อกด้วยตัวนี้ (กติกาเดิมของจอ)", () => {
@@ -69,26 +78,55 @@ describe("systemTxLock", () => {
 });
 
 /**
- * 🚨 ฝาแฝด SQL ของ 0135 (`trg_system_tx_guard`) — ไฟล์ 0135 ยังไม่มีจนกว่า 0134 (D228) เข้า main
- *   (ผู้คุมสั่ง: ยก fn_* จากนิยามล่าสุดหลัง 0134) ⇒ ชุดนี้ข้ามไว้จนไฟล์มา · มาแล้วต้องผ่าน
+ * 🚨 ฝาแฝด SQL ของ 0135 (`trg_system_tx_guard` · `trg_system_tx_items_guard` · `fn_system_tx_lock_text`)
+ *   หาไฟล์ migration ล่าสุดที่สร้าง trigger นี้ — ไม่มี = แดง (0135 มาแล้ว ห้ามข้าม)
  */
 const MIG_DIR = "supabase/migrations";
 const sysGuardFile = readdirSync(join(process.cwd(), MIG_DIR))
   .filter((f) => f.endsWith(".sql")).sort().reverse()
   .find((f) => /create\s+trigger\s+trg_system_tx_guard\b/i.test(stripSql(read(`${MIG_DIR}/${f}`))));
-describe.skipIf(!sysGuardFile)("🚨 ฝาแฝด SQL 0135 (รอไฟล์ migration — D230 P2 ส่วน DB)", () => {
+describe("🚨 ฝาแฝด SQL 0135", () => {
   const sql = sysGuardFile ? stripSql(read(`${MIG_DIR}/${sysGuardFile}`)) : "";
+  const fnOf = (name: string) =>
+    sql.match(new RegExp(`function\\s+(?:public\\.)?${name}\\s*\\([^)]*\\)[\\s\\S]*?\\$fn\\$;`, "i"))?.[0] ?? "";
+  it("มีไฟล์ migration ที่สร้าง trg_system_tx_guard", () => {
+    expect(sysGuardFile).toBeDefined();
+  });
   it("WHEN ของ trg_system_tx_guard = SYSTEM_LOCK_SOURCES", () => {
     const m = sql.match(/create\s+trigger\s+trg_system_tx_guard[\s\S]*?when\s*\(\s*old\.source\s+in\s*\(([^)]*)\)\s*\)/i);
     const srcs = (m?.[1] ?? "").split(",").map((s) => s.trim().replace(/'/g, "")).filter(Boolean).sort();
     expect(srcs).toEqual([...SYSTEM_LOCK_SOURCES].sort());
   });
-  it("ช่องที่ปล่อย (v_free) = LOCK_FREE_FIELDS · ช่องเคลีย = LOCK_SETTLE_FIELDS", () => {
-    const fn = sql.match(/function\s+(?:public\.)?trg_system_tx_guard\s*\(\)[\s\S]*?\$fn\$;/i)?.[0] ?? "";
-    for (const f of [...LOCK_FREE_FIELDS, ...LOCK_SETTLE_FIELDS]) expect(fn, f).toContain(`'${f}'`);
+  it("ช่องที่ปล่อย (v_free) = LOCK_FREE_FIELDS ตามลำดับ · ช่องเคลีย = LOCK_SETTLE_FIELDS", () => {
+    const fn = fnOf("trg_system_tx_guard");
+    const free = fn.match(/v_free\s+text\[\]\s*:=\s*array\[([^\]]*)\]/i)?.[1] ?? "";
+    expect(free.split(",").map((s) => s.trim().replace(/'/g, ""))).toEqual([...LOCK_FREE_FIELDS]);
+    const settle = fn.match(/v_free\s*:=\s*v_free\s*\|\|\s*array\[([^\]]*)\]/i)?.[1] ?? "";
+    expect(settle.split(",").map((s) => s.trim().replace(/'/g, ""))).toEqual([...LOCK_SETTLE_FIELDS]);
+    // ปล่อยช่องเคลียเฉพาะ "ค้าง → เคลียแล้ว"
+    expect(fn).toMatch(/old\.ap_ar_status is not null and new\.ap_ar_status is null/);
   });
-  it("ประโยคใน SQL (fn_system_tx_lock_text) = LOCK_FIX ของจอ", () => {
-    for (const s of SYSTEM_LOCK_SOURCES) expect(sql, s).toContain(LOCK_FIX[s]);
+  it("ทุก trigger ปล่อย role ที่ไม่ใช่ authenticated/anon (definer ของต้นทาง) และตัวเองไม่ใช่ definer", () => {
+    for (const name of ["trg_system_tx_guard", "trg_system_tx_items_guard"]) {
+      const fn = fnOf(name);
+      expect(fn, name).toMatch(/if current_user not in \('authenticated', 'anon'\) then\s+return coalesce\(new, old\);/);
+      expect(fn, name).not.toMatch(/security\s+definer/i);
+    }
+  });
+  it("ด่านรายการสินค้า (Q4) ครอบทุก source ที่ล็อก รวมบาร์", () => {
+    const fn = fnOf("trg_system_tx_items_guard");
+    const lists = [...fn.matchAll(/v_src in \(([^)]*)\)/g)].map((m) => m[1].split(",").map((s) => s.trim().replace(/'/g, "")).sort());
+    expect(lists.length).toBe(2);
+    for (const l of lists) expect(l).toEqual([...DB_LOCKED_SOURCES].sort());
+    expect(sql).toMatch(/create trigger trg_system_tx_items_guard before insert or update or delete on transaction_items/);
+  });
+  it("ประโยคใน SQL (fn_system_tx_lock_text) = lockFixOf ของจอ ทุกตัวอักษร", () => {
+    const fn = fnOf("fn_system_tx_lock_text");
+    expect(fn).toContain("'แก้ยอด/ยกเลิกจากหน้านี้ไม่ได้ — '");
+    for (const s of DB_LOCKED_SOURCES) expect(fn, s).toContain(`'${LOCK_FIX[s]}'`);
+    expect(fn).toContain(`'${SALES_CN_FIX}'`);
+    expect(fn).toContain(`'${BAR_CN_FIX}'`);
+    expect(lockFixOf("sales", "ลดหนี้ขาย")).toBe(SALES_CN_FIX);
   });
 });
 
