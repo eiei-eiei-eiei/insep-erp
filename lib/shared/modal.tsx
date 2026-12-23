@@ -212,7 +212,7 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
                 onClick={() => !busy && onClose()}
                 aria-label="ปิด"
                 title="ปิด (Esc)"
-                className="-mr-1 grid h-8 w-8 shrink-0 place-items-center rounded text-muted transition hover:bg-raised hover:text-ink"
+                className="-mr-1 grid h-8 w-8 shrink-0 place-items-center rounded pointer-coarse:-mr-2 pointer-coarse:h-11 pointer-coarse:w-11 text-muted transition hover:bg-raised hover:text-ink"
               >
                 <IconClose />
               </button>
@@ -238,7 +238,7 @@ export function ModalCancel({
     <button
       type="button"
       {...rest}
-      className={`min-h-[44px] rounded border border-line bg-card px-4 text-sm font-medium text-muted transition hover:bg-raised hover:text-ink disabled:opacity-50 sm:min-h-0 sm:py-2 ${className}`}
+      className={`rounded border border-line bg-card px-4 py-2 text-sm font-medium text-muted transition hover:bg-raised hover:text-ink disabled:opacity-50 pointer-coarse:min-h-[44px] ${className}`}
     >
       {children}
     </button>

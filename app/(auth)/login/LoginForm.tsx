@@ -78,7 +78,7 @@ export default function LoginForm({
                 type="text"
                 autoComplete="username"
                 required
-                className="w-full rounded-lg border border-line px-3 py-2 text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
+                className="w-full rounded-lg border border-line px-3 py-2 text-ink outline-none pointer-coarse:min-h-[44px] focus:border-brand focus:ring-2 focus:ring-brand-soft"
               />
             </div>
 
@@ -95,7 +95,7 @@ export default function LoginForm({
                 type="password"
                 autoComplete="current-password"
                 required
-                className="w-full rounded-lg border border-line px-3 py-2 text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
+                className="w-full rounded-lg border border-line px-3 py-2 text-ink outline-none pointer-coarse:min-h-[44px] focus:border-brand focus:ring-2 focus:ring-brand-soft"
               />
             </div>
 

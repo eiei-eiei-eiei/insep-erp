@@ -190,9 +190,8 @@ export function FilingTab({ periods, active }: { periods: PeriodRow[]; active: b
 /**
  * D220 — ปุ่มคู่ "คัดลอกตาราง · เปิดเอกสาร" ใช้ `Button` 3 ระดับ (เดิม RowBtn tone brand → ขาวจาง ไม่ตามธีม)
  * คัดลอก = primary (ของหลักของแท็บ — ผู้ใช้กรอกเว็บราชการเอง) · เปิดเอกสาร = secondary
- * ★ จอแคบสูง 44px เท่าปุ่มแถวตารางเดิม
+ * ★ จอสัมผัส 44px มาจาก `Button` ตัวกลางเอง (D229 — เดิมคลาส `min-h-[44px] sm:min-h-0` ตามความกว้างจอ)
  */
-const DOC_BTN_CLS = "min-h-[44px] sm:min-h-0";
 
 /** ปุ่มคัดลอกตาราง — ตัวช่วยหลักของแท็บนี้ (ผู้ใช้กรอกเว็บราชการเอง) */
 function CopyBtn({ headers, rows }: { headers: string[]; rows: (string | number)[][] }) {
@@ -201,7 +200,6 @@ function CopyBtn({ headers, rows }: { headers: string[]; rows: (string | number)
     <Button
       tone="primary"
       size="sm"
-      className={DOC_BTN_CLS}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(toTsv(headers, rows));
@@ -281,7 +279,7 @@ function Pnd1View({
         <FallbackNote show={r.usedGrossFallback} />
         <DocActions>
           <CopyBtn headers={headers} rows={tsvRows} />
-          <Button size="sm" className={DOC_BTN_CLS} onClick={() => openFilingDoc(`ภงด1 ${monthLabel}`, pnd1Html(entity, monthLabel, r))}>
+          <Button size="sm" onClick={() => openFilingDoc(`ภงด1 ${monthLabel}`, pnd1Html(entity, monthLabel, r))}>
             เปิดเอกสาร (พิมพ์ · PDF · แชร์)
           </Button>
         </DocActions>
@@ -336,7 +334,7 @@ function Sso110View({
       <Card title={`สปส.1-10 — ${monthLabel}`}>
         <DocActions>
           <CopyBtn headers={headers} rows={tsvRows} />
-          <Button size="sm" className={DOC_BTN_CLS} onClick={() => openFilingDoc(`สปส1-10 ${monthLabel}`, sso110Html(entity, monthLabel, r))}>
+          <Button size="sm" onClick={() => openFilingDoc(`สปส1-10 ${monthLabel}`, sso110Html(entity, monthLabel, r))}>
             เปิดเอกสาร (พิมพ์ · PDF · แชร์)
           </Button>
         </DocActions>
@@ -408,7 +406,7 @@ function Pnd1kView({
         <FallbackNote show={r.usedGrossFallback} />
         <DocActions>
           <CopyBtn headers={headers} rows={tsvRows} />
-          <Button size="sm" className={DOC_BTN_CLS} onClick={() => openFilingDoc(`ภงด1ก ${yearBE}`, pnd1kHtml(entity, yearBE, r))}>
+          <Button size="sm" onClick={() => openFilingDoc(`ภงด1ก ${yearBE}`, pnd1kHtml(entity, yearBE, r))}>
             เปิดเอกสาร (พิมพ์ · PDF · แชร์)
           </Button>
         </DocActions>

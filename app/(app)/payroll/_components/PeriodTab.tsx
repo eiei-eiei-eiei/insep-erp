@@ -4,7 +4,7 @@ import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { showToast } from "@/lib/shared/toast";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Card, Field, NumBox, SaveButton, Select, TextInput, useSaver, Empty, LoadError, fmt, useConfirm } from "@/lib/shared/ui";
+import { Card, Field, NumBox, SaveButton, Select, TextInput, useSaver, Empty, LoadError, fmt, useConfirm, TextBtn } from "@/lib/shared/ui";
 import { calcPayrollLine } from "@/lib/payroll/calc";
 import { ratesOn } from "@/lib/payroll/sso";
 import { printSlips, slipCompany, type SlipCompany, type SlipData } from "@/lib/payroll/slip";
@@ -438,9 +438,9 @@ export function PeriodTab({
               คนกลุ่มนี้จะได้เงินเกินเงินเดือนเต็ม
               {overStdEdited.length > 0 && (
                 <>
-                  <button onClick={() => backToFormula(overStdEdited)} disabled={pending} className="ml-2 font-semibold underline">
+                  <TextBtn onClick={() => backToFormula(overStdEdited)} disabled={pending} tone="inherit" className="ml-2 font-semibold underline">
                     กลับไปใช้สูตร
-                  </button>
+                  </TextBtn>
                   <span className="ml-1">แล้วกด <b>คำนวณ &amp; บันทึก</b></span>
                 </>
               )}
@@ -504,9 +504,9 @@ export function PeriodTab({
                                   onChange={(v) => setRow(it.empId, { workDaysOverride: overrideFromInput(v, formula) })}
                                 />
                                 {d.workDaysOverride != null && (
-                                  <button onClick={() => backToFormula([it.empId])} className="mt-0.5 block w-full text-right text-xs text-brand hover:underline">
+                                  <TextBtn onClick={() => backToFormula([it.empId])} tone="brand" className="mt-0.5 block w-full text-right text-xs hover:underline">
                                     ใช้สูตร ({formula})
-                                  </button>
+                                  </TextBtn>
                                 )}
                               </>
                             )}
@@ -541,21 +541,23 @@ export function PeriodTab({
                             )}
                           </td>
                           <td className="whitespace-nowrap">
-                            <button
+                            <TextBtn
                               onClick={() => doPrint(it)}
                               title={`สลิปของ ${nameOf(it, employees)} — พิมพ์ / คัดลอกเป็นภาพ / แชร์`}
-                              className="mr-3 text-xs text-brand hover:underline"
-                            >สลิป</button>
+                              tone="brand"
+                              className="mr-3 text-xs hover:underline"
+                            >สลิป</TextBtn>
                             {!locked && (
-                              <button
+                              <TextBtn
                                 disabled={pending}
                                 onClick={async () => {
                                   if (await ask({ title: `เอา ${nameOf(it, employees)} ออกจากงวดนี้?`, detail: "ค่าที่กรอกไว้ของคนนี้ในงวดจะหายไปด้วย", confirmText: "เอาออก" })) {
                                     run(() => removePeriodLineAction(entityId, periodId, it.empId), "เอาออกจากงวดแล้ว", () => load(periodId));
                                   }
                                 }}
-                                className="text-xs text-crit hover:underline"
-                              >เอาออก</button>
+                                tone="crit"
+                                className="text-xs hover:underline"
+                              >เอาออก</TextBtn>
                             )}
                           </td>
                         </tr>
@@ -622,9 +624,9 @@ export function PeriodTab({
                           <td>{on ? <span className="text-ok">ลงแล้ว</span> : <span className="text-faint">ยังไม่ลง</span>}</td>
                           <td className="whitespace-nowrap">
                             {on ? (
-                              <button onClick={() => doUnpost(l.code, l.name)} disabled={pending} className="text-xs text-crit hover:underline">ถอน</button>
+                              <TextBtn onClick={() => doUnpost(l.code, l.name)} disabled={pending} tone="crit" className="text-xs hover:underline">ถอน</TextBtn>
                             ) : (
-                              <button onClick={() => doPost(l.code, l.name, date)} disabled={pending} className="text-xs text-brand hover:underline">ลงบัญชี</button>
+                              <TextBtn onClick={() => doPost(l.code, l.name, date)} disabled={pending} tone="brand" className="text-xs hover:underline">ลงบัญชี</TextBtn>
                             )}
                           </td>
                         </tr>

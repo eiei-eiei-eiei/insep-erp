@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { saveAppDisplayAction } from "../actions";
 import { BRAND_COLORS, type BrandColor, type ColorMode } from "@/lib/shared/branding";
-import { Field, Help, MissingHint, SaveButton, Select, TextInput, useSaver } from "@/lib/shared/ui";
+import { Field, Help, MissingHint, SaveButton, Select, TextInput, useSaver, ToggleChip } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { formDiffers } from "@/lib/shared/pageGuards";
@@ -73,18 +73,10 @@ export function AppDisplayCard({
           </span>
           <div className="flex flex-wrap gap-2">
             {BRAND_COLORS.map((c) => (
-              <button
-                key={c.key}
-                type="button"
-                onClick={() => setColor(c.key)}
-                aria-pressed={color === c.key}
-                className={`flex items-center gap-2 rounded-full border px-3 py-2 text-sm transition ${
-                  color === c.key ? "border-ink font-semibold text-ink" : "border-line text-muted hover:bg-raised"
-                }`}
-              >
+              <ToggleChip key={c.key} look="swatch" on={color === c.key} onClick={() => setColor(c.key)}>
                 <span className="h-4 w-4 shrink-0 rounded-full border border-line" style={{ background: c.swatch }} />
                 {c.label}
-              </button>
+              </ToggleChip>
             ))}
           </div>
         </div>

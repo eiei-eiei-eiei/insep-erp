@@ -19,8 +19,9 @@ import { Help } from "./help";
 import { IconPlus, IconTrash } from "./icons";
 import { addError, countText, sectionOf, type SettingsSection } from "./settingsList";
 
+// D229 — จอสัมผัสสูง ≥ 44px เหมือน inputCls ของ ui.tsx (จอคอมไม่เปลี่ยน)
 const inputCls =
-  "w-full rounded border border-line bg-input px-3 py-2 text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand-soft";
+  "w-full rounded border border-line bg-input px-3 py-2 text-ink outline-none transition focus:border-brand focus:ring-2 focus:ring-brand-soft pointer-coarse:min-h-[44px]";
 
 // ── เมนูข้าง ─────────────────────────────────────────────────────────────────
 export type ShellSection = SettingsSection & { body: React.ReactNode };
@@ -82,7 +83,7 @@ export function SettingsShell({
               type="button"
               aria-current={on ? "page" : undefined}
               onClick={() => go(s.key)}
-              className={`flex w-full items-center justify-between gap-2 rounded px-3 py-2 text-left text-sm transition ${
+              className={`flex w-full items-center justify-between gap-2 rounded px-3 py-2 text-left text-sm transition pointer-coarse:min-h-[44px] ${
                 on ? "bg-brand-soft font-medium text-brand" : "text-muted hover:bg-raised hover:text-ink"
               }`}
             >
@@ -248,7 +249,7 @@ export function SettingsList({
               onClick={() => onDelete(v)}
               aria-label={`ลบ ${v}`}
               title={`ลบ ${v}`}
-              className="grid h-8 w-8 place-items-center rounded text-crit transition hover:bg-crit-bg disabled:opacity-40"
+              className="grid h-8 w-8 place-items-center rounded text-crit transition hover:bg-crit-bg disabled:opacity-40 pointer-coarse:h-11 pointer-coarse:w-11"
             >
               <IconTrash size={16} />
             </button>

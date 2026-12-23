@@ -191,7 +191,7 @@ export function TaxPayCard({
 
       {board && board.history.length > 0 && (
         <details className="mt-4">
-          <summary className="cursor-pointer text-sm text-muted">ประวัติการชำระภาษีของกิจการนี้ ({board.history.length})</summary>
+          <summary className="cursor-pointer text-sm text-muted pointer-coarse:py-3">ประวัติการชำระภาษีของกิจการนี้ ({board.history.length})</summary>
           <div className="mt-2 overflow-x-auto">
             <table className="tbl">
               <thead>

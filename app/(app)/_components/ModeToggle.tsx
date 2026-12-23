@@ -43,7 +43,7 @@ export function ModeToggle({ tenantDefault }: { tenantDefault: ColorMode }) {
       onClick={toggle}
       title={mode === "dark" ? "เปลี่ยนเป็นโหมดสว่าง" : "เปลี่ยนเป็นโหมดมืด"}
       aria-label={mode === "dark" ? "เปลี่ยนเป็นโหมดสว่าง" : "เปลี่ยนเป็นโหมดมืด"}
-      className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-line text-muted transition hover:bg-raised hover:text-ink"
+      className="grid h-9 w-9 shrink-0 pointer-coarse:h-11 pointer-coarse:w-11 place-items-center rounded-lg border border-line text-muted transition hover:bg-raised hover:text-ink"
     >
       {mode === "dark" ? <IconSun size={17} /> : <IconMoon size={17} />}
     </button>

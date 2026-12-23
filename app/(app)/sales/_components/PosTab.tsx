@@ -10,7 +10,7 @@ import { posSaleAction, savePosWalkinContactAction, getSalesBootstrapAction } fr
 import { printSalesDocs, openPrintWindow } from "./print";
 import { IconCart, IconPlus } from "@/lib/shared/icons";
 import { can, toRole } from "@/lib/shared/roles";
-import { todayISO } from "@/lib/shared/ui";
+import { todayISO, TextBtn, TOUCH_44 } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
@@ -250,7 +250,7 @@ export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean 
             บนใบกำกับอ่านจากทะเบียนคู่ค้า
             <button
               onClick={() => setPickCustomer(true)}
-              className="mt-2 block w-full rounded-lg bg-brand py-1.5 font-bold text-on-brand hover:opacity-90"
+              className={`mt-2 block w-full rounded-lg bg-brand py-1.5 font-bold text-on-brand hover:opacity-90 ${TOUCH_44}`}
             >
               เลือก/สร้างลูกค้าทั่วไป
             </button>
@@ -259,12 +259,12 @@ export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean 
         ) : (
           <div className="mb-3 flex items-center justify-between gap-2 rounded-lg bg-raised px-3 py-2 text-sm">
             <span className="truncate text-ink">{customer ? customer.name : "— ยังไม่ได้เลือกลูกค้า —"}</span>
-            <button
+            <TextBtn
               onClick={() => setPickCustomer((v) => !v)}
-              className="shrink-0 text-xs font-medium text-brand hover:underline"
+              tone="brand" className="shrink-0 text-xs font-medium hover:underline"
             >
               {pickCustomer ? "ปิด" : "เปลี่ยน"}
-            </button>
+            </TextBtn>
           </div>
         )}
 
@@ -298,7 +298,7 @@ export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean 
                   //    แล้ว "" === "" เป็น true → ปุ่มบอกว่า "รายนี้เป็นลูกค้าทั่วไปอยู่แล้ว"
                   //    ทั้งที่เหตุผลจริงคือยังไม่ได้เลือกใคร (คนละเหตุผลกับที่ปุ่มถูกปิด)
                   title={custId && custId === walkinId ? "รายนี้เป็นลูกค้าทั่วไปอยู่แล้ว" : undefined}
-                  className={`flex-1 rounded-lg py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`flex-1 rounded-lg py-1.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 ${TOUCH_44} ${
                     setupMode
                       ? "bg-brand font-bold text-on-brand hover:opacity-90"
                       : "border border-line text-ink hover:border-brand"
@@ -325,30 +325,32 @@ export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean 
                   <div className="text-xs text-faint">฿{fmt(it.price)} / หน่วย</div>
                 </div>
                 <div className="flex items-center gap-1">
-                  <button
+                  <TextBtn
                     onClick={() => setQty(i, Math.max(1, it.qty - 1))}
-                    className="h-7 w-7 rounded border border-line text-ink hover:border-brand"
+                    tone="ink"
+                    className="h-7 w-7 rounded border border-line hover:border-brand"
                   >
                     −
-                  </button>
+                  </TextBtn>
                   <input
                     type="number"
                     min={1}
                     value={it.qty}
                     onChange={(e) => setQty(i, Number(e.target.value) || 0)}
-                    className="w-12 rounded border border-line bg-raised p-1 text-center text-sm font-bold outline-none"
+                    className="w-12 rounded border border-line bg-raised p-1 text-center text-sm font-bold outline-none pointer-coarse:min-h-[44px]"
                   />
-                  <button
+                  <TextBtn
                     onClick={() => setQty(i, it.qty + 1)}
-                    className="h-7 w-7 rounded border border-line text-ink hover:border-brand"
+                    tone="ink"
+                    className="h-7 w-7 rounded border border-line hover:border-brand"
                   >
                     +
-                  </button>
+                  </TextBtn>
                 </div>
                 <div className="w-20 text-right text-sm font-semibold text-ink">฿{fmt(it.price * it.qty)}</div>
-                <button onClick={() => setItems((prev) => prev.filter((_, j) => j !== i))} className="text-crit">
+                <TextBtn onClick={() => setItems((prev) => prev.filter((_, j) => j !== i))} tone="crit">
                   ✕
-                </button>
+                </TextBtn>
               </div>
             ))
           )}

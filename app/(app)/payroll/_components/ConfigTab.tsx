@@ -3,7 +3,7 @@
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Field, IconBtn, NumBox, SaveButton, Select, SuggestInput, TextInput, useSaver, Modal, ModalCancel, useConfirm } from "@/lib/shared/ui";
+import { Field, IconBtn, NumBox, SaveButton, Select, SuggestInput, TextInput, useSaver, Modal, ModalCancel, useConfirm, TextBtn, ToggleChip } from "@/lib/shared/ui";
 import { ListEmpty, ListRow, SettingsCard, SettingsList, SettingsShell } from "@/lib/shared/settings";
 import { IconEdit, IconPlus, IconTrash } from "@/lib/shared/icons";
 import type {
@@ -472,10 +472,11 @@ function TierEditor({
           ><IconTrash size={16} /></IconBtn>
         </div>
       ))}
-      <button
+      <TextBtn
         onClick={() => onChange([...rows, { upTo: 0, amount: 0 }])}
-        className="text-xs text-brand hover:underline"
-      >+ เพิ่มเงื่อนไข</button>
+        tone="brand"
+        className="text-xs hover:underline"
+      >+ เพิ่มเงื่อนไข</TextBtn>
       <p className="text-xs text-faint">
         ★ ระบบใช้ขั้น<b>แรก</b>ที่ค่าที่กรอก ≤ ขอบบน · เกินทุกขั้น = 0 ·
         เรียงจากน้อยไปมากให้อัตโนมัติตอนบันทึก
@@ -621,10 +622,11 @@ function Formulas({ config, employees }: { config: PayrollConfig; employees: Emp
         และ <b>รายการเพิ่ม/หัก</b> คือเงินที่ขึ้นบนสลิปจริง</>}
       action={
         <>
-          <button
+          <TextBtn
             onClick={() => setEdit({ type: "var", v: blankVariable(), isNew: true })}
-            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-brand-line px-3 py-2 text-sm font-medium text-brand"
-          ><IconPlus size={16} /> ตัวแปร</button>
+            tone="brand"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-brand-line px-3 py-2 text-sm font-medium"
+          ><IconPlus size={16} /> ตัวแปร</TextBtn>
           <Button
             onClick={() => setEdit({ type: "comp", c: blankComponent(), isNew: true })}
             tone="primary"
@@ -646,13 +648,14 @@ function Formulas({ config, employees }: { config: PayrollConfig; employees: Emp
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="text-xs text-faint">ดูรายการของ</span>
         {(["all", ...WAGE_TYPES] as const).map((w) => (
-          <button
+          <ToggleChip
             key={w}
             onClick={() => setView(w)}
-            className={`rounded-full px-3 py-1 text-xs ${view === w ? "bg-brand text-on-brand" : "bg-raised text-muted"}`}
+            look="pill"
+            on={view === w}
           >
             {w === "all" ? "ทุกแบบ" : WAGE_LABEL[w]}
-          </button>
+          </ToggleChip>
         ))}
       </div>
       {view !== "all" && (
@@ -853,10 +856,11 @@ function VarForm({
                   ><IconTrash size={16} /></IconBtn>
                 </>
               ) : (
-                <button
+                <TextBtn
                   onClick={() => set("steps", [...steps, kinds ? { op: "sub", kind: "input" } : { op: "div", kind: "work_days_std" }])}
-                  className="text-xs text-brand hover:underline"
-                >+ เพิ่มขั้น</button>
+                  tone="brand"
+                  className="text-xs hover:underline"
+                >+ เพิ่มขั้น</TextBtn>
               )}
             </div>
           );
@@ -1267,9 +1271,9 @@ function Rates({ config }: { config: PayrollConfig }) {
           {editing ? `กำลังแก้ชุดที่เริ่มมีผล ${editing}` : "เพิ่มชุดอัตราใหม่"}
         </span>
         {editing && (
-          <button onClick={startNew} className="text-xs text-brand hover:underline">
+          <TextBtn onClick={startNew} tone="brand" className="text-xs hover:underline">
             + เพิ่มชุดใหม่แทน
-          </button>
+          </TextBtn>
         )}
       </div>
 
@@ -1385,10 +1389,11 @@ function BracketEditor({
           ><IconTrash size={16} /></IconBtn>
         </div>
       ))}
-      <button
+      <TextBtn
         onClick={() => onChange([...rows, { upTo: 0, rate: 0 }])}
-        className="text-xs text-brand hover:underline"
-      >+ เพิ่มขั้น</button>
+        tone="brand"
+        className="text-xs hover:underline"
+      >+ เพิ่มขั้น</TextBtn>
       <p className="text-xs text-faint">
         ★ อัตราใส่เป็น<b>ทศนิยม</b> (0.05 = 5%) · ขั้นบนสุดใส่ตัวเลขใหญ่ ๆ เพื่อครอบส่วนที่เหลือ
         (ค่าตั้งต้นใช้ 1e15) · เรียงจากน้อยไปมาก

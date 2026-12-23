@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { SalesBoot, CustomerRow, MenuRow, OrderRow, OrderItem } from "./types";
 import { Card, Combobox, MissingHint, NumBox, Select, TextInput, useSaver, fmt } from "./ui";
-import { Modal, ModalCancel, NumInput, TextArea } from "@/lib/shared/ui";
+import { Modal, ModalCancel, NumInput, TextArea, TextBtn } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { quotationTotals, inclFromExVat } from "@/lib/sales/calc";
 import {
@@ -288,12 +288,12 @@ export function QuotationTab({
                   min={1}
                   value={it.qty}
                   onChange={(e) => setItems((prev) => prev.map((x, j) => (j === i ? { ...x, qty: Number(e.target.value) || 0 } : x)))}
-                  className="w-14 rounded border bg-raised p-1 text-center text-sm font-bold outline-none"
+                  className="w-14 rounded border bg-raised p-1 text-center text-sm font-bold outline-none pointer-coarse:min-h-[44px]"
                 />
                 <div className="w-20 text-right text-sm font-semibold">฿{fmt(it.price * it.qty)}</div>
-                <button onClick={() => setItems((prev) => prev.filter((_, j) => j !== i))} className="text-crit hover:text-crit">
+                <TextBtn onClick={() => setItems((prev) => prev.filter((_, j) => j !== i))} tone="crit">
                   ✕
-                </button>
+                </TextBtn>
               </div>
             ))
           )}

@@ -7,7 +7,7 @@ import { Badge, Card, Combobox, NumInput, Select, TextInput, fmt, useSaver, Load
 import { getPendingWarehouseAction, getWarehouseStockAction, confirmFulfillmentAction, manualStockMoveAction } from "../actions";
 import { printSalesDocs, type CompanyInfo, type OrderLike } from "./print";
 import { can, toRole } from "@/lib/shared/roles";
-import { Modal, ModalCancel, todayISO } from "@/lib/shared/ui";
+import { Modal, ModalCancel, todayISO, SegmentedToggle } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { shipDateError, shipDateNote } from "@/lib/sales/backdate";
@@ -21,14 +21,17 @@ export function WarehouseTab({ role, company, active, hasProduction }: { role: s
   const canWrite = can(toRole(role), "sales.write");
   return (
     <div>
-      <div className="mb-4 flex gap-1">
-        <button onClick={() => setSub("orders")} className={`rounded px-3 py-1.5 text-sm font-bold ${sub === "orders" ? "bg-warn-bg text-warn" : "text-faint"}`}>
-          ออเดอร์รอจัดส่ง
-        </button>
-        <button onClick={() => setSub("stock")} className={`rounded px-3 py-1.5 text-sm font-bold ${sub === "stock" ? "bg-warn-bg text-warn" : "text-faint"}`}>
-          สต็อกรวม
-        </button>
-      </div>
+      <SegmentedToggle
+        look="tabWarn"
+        label="มุมมองคลัง"
+        className="mb-4"
+        value={sub}
+        onChange={setSub}
+        options={[
+          { value: "orders", label: "ออเดอร์รอจัดส่ง" },
+          { value: "stock", label: "สต็อกรวม" },
+        ]}
+      />
       {sub === "orders" ? <PendingOrders canWrite={canWrite} company={company} active={active} txt={txt} /> : <StockPanel canWrite={canWrite} active={active} txt={txt} />}
     </div>
   );

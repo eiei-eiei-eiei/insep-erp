@@ -94,7 +94,7 @@ export function ModuleTabs<T extends string>({
               role="tab"
               aria-selected={on}
               onClick={() => onPick(t)}
-              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition ${
+              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition pointer-coarse:min-h-[44px] ${
                 on ? "border-brand text-ink" : "border-transparent text-muted hover:text-ink"
               }`}
             >
@@ -119,7 +119,8 @@ export function ModuleTabs<T extends string>({
  * | danger | ทำลาย/ย้อนไม่ได้ (ยกเลิก · ลบ) — วางใน `ActionRow` ช่อง `danger` ให้แยกระยะเอง |
  *
  * size: `md` = ปุ่มหลักของการ์ด/ฟอร์ม · `sm` = ปุ่มในแถวตาราง
- * ★ จอสัมผัสสูง ≥ 32px อยู่แล้วจากกฎกลางใน globals.css (D173 เฟส 3) · `md` สูง 44px บนจอแคบเหมือน SaveButton เดิม
+ * ★ D229 — จอสัมผัส (`pointer-coarse:`) ทั้ง md และ sm สูง/กว้าง ≥ 44px **ตามนิ้ว ไม่ใช่ตามความกว้างจอ**
+ *   (เดิม 44 เฉพาะจอ < sm · แท็บเล็ตได้แค่ 32 จากกฎกลาง) · จอคอม/เมาส์ไม่เปลี่ยนแม้พิกเซลเดียว ไม่ว่าหน้าต่างกว้างเท่าไร
  * ★ `pending` = กดซ้ำไม่ได้ + ข้อความเปลี่ยน (แทนการเขียน disabled={pending} เองทุกจุด)
  */
 export function Button({
@@ -154,8 +155,8 @@ export const BTN_BASE =
   "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50";
 /** ★ Record ตาม key (D84) — เพิ่มขนาด/ระดับใหม่แล้วลืมเติม = TS ฟ้อง */
 export const BTN_SIZE: Record<"md" | "sm", string> = {
-  md: "min-h-[44px] px-5 text-sm sm:min-h-0 sm:py-2",
-  sm: "px-3 py-1 text-xs",
+  md: "px-5 py-2 text-sm pointer-coarse:min-h-[44px]",
+  sm: "px-3 py-1 text-xs pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]",
 };
 export const BTN_TONE: Record<"primary" | "secondary" | "danger", string> = {
   primary: "border-brand bg-brand font-semibold text-on-brand hover:opacity-90",

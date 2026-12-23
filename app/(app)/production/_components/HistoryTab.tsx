@@ -19,7 +19,7 @@ import {
 import { XYChart, type XYSeries } from "./XYChart";
 import { Card, Help, Select } from "./ui";
 import { CHART_COLORS } from "@/lib/shared/chart";
-import { LoadError } from "@/lib/shared/ui";
+import { LoadError, ToggleChip } from "@/lib/shared/ui";
 import type { Product } from "./types";
 
 const PAL = CHART_COLORS; // ชุดสีกราฟตาม token (เปลี่ยนตามโหมดสว่าง/มืด)
@@ -32,13 +32,14 @@ function BatchPicker({ list, sel, onToggle }: { list: BatchInfo[]; sel: string[]
   return (
     <div className="flex flex-wrap gap-1">
       {list.map((b) => (
-        <button
+        <ToggleChip
           key={b.batch}
           onClick={() => onToggle(b.batch)}
-          className={`rounded-lg border px-2.5 py-1 text-sm ${sel.includes(b.batch) ? "border-brand bg-brand text-on-brand" : "border-line text-muted hover:bg-raised"}`}
+          look="solid"
+          on={sel.includes(b.batch)}
         >
           {b.batch} <span className="text-xs opacity-70">({b.productName})</span>
-        </button>
+        </ToggleChip>
       ))}
     </div>
   );

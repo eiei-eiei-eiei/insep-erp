@@ -10,6 +10,7 @@
  * 🪤 component นี้ต้องอยู่ top-level เสมอ (D71/D179) — ประกาศใน component อื่น = เคอร์เซอร์หลุดทุกตัวอักษร
  */
 import { Field, NumBox, fmt } from "./ui";
+import { TextBtn } from "@/lib/shared/ui";
 
 export function WhtBaseField({ value, onChange, afterDiscount, warns, blockedReason }: {
   value: number | "";
@@ -35,9 +36,9 @@ export function WhtBaseField({ value, onChange, afterDiscount, warns, blockedRea
           </div>
           {/* 🪤 ตอนถูกบล็อกก็ต้องยังกดได้ — ค่าที่กรอกค้างไว้ก่อนติ๊กแบ่งงวด ทำให้บันทึกไม่ผ่าน ต้องมีทางล้าง */}
           {custom && (
-            <button type="button" onClick={() => onChange("")} className="text-xs text-brand hover:underline">
+            <TextBtn type="button" onClick={() => onChange("")} tone="brand" className="text-xs hover:underline">
               ใช้ยอดทั้งบิล
-            </button>
+            </TextBtn>
           )}
         </div>
       </Field>

@@ -2,7 +2,7 @@
 
 import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP, splitMore } from "@/lib/shared/loadMore";
-import { Combobox, LoadError, useConfirm } from "@/lib/shared/ui";
+import { Combobox, LoadError, useConfirm, TextBtn } from "@/lib/shared/ui";
 import { useCallback, useEffect, useState } from "react";
 import { correctAbvTo20C } from "@/lib/abv";
 import { closeBatchSummary } from "@/lib/production/calc";
@@ -355,7 +355,7 @@ export function DistillTab({
                       <td>{r.abv20 ?? "—"}</td>
                       <td>{r.cum_vol ?? "—"}</td>
                       <td>{r.ferm_charge ?? "—"}</td>
-                      <td><button onClick={() => delReading(r)} className="text-crit hover:text-crit" title="ลบค่านี้"><IconTrash size={16} /></button></td>
+                      <td><TextBtn onClick={() => delReading(r)} tone="crit" title="ลบค่านี้"><IconTrash size={16} /></TextBtn></td>
                     </tr>
                   ))}
                 </tbody>

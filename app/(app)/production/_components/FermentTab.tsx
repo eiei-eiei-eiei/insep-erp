@@ -2,7 +2,7 @@
 
 import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
-import { Combobox, useConfirm } from "@/lib/shared/ui";
+import { Combobox, useConfirm, TextBtn } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { useEffect, useState } from "react";
 import { getNextBatchNumberAction, saveFermentAction, getRecentFermentsAction, deleteFermentBatchAction } from "../actions";
@@ -237,7 +237,7 @@ export function FermentTab({
                   <td>{r.productName}</td>
                   <td className="num">{r.tanks || "—"}</td>
                   <td className="num">{r.volPerTank ?? "—"}</td>
-                  <td><button onClick={() => del(r)} disabled={pending} className="text-crit hover:text-crit" title="ลบ batch"><IconTrash size={16} /></button></td>
+                  <td><TextBtn onClick={() => del(r)} disabled={pending} tone="crit" title="ลบ batch"><IconTrash size={16} /></TextBtn></td>
                 </tr>
               ))}
             </tbody>

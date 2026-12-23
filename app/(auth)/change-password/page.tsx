@@ -35,7 +35,7 @@ export default function ChangePasswordPage() {
               autoComplete="new-password"
               required
               minLength={PASSWORD_MIN}
-              className="w-full rounded-lg border border-line px-3 py-2 text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
+              className="w-full rounded-lg border border-line px-3 py-2 text-ink outline-none pointer-coarse:min-h-[44px] focus:border-brand focus:ring-2 focus:ring-brand-soft"
             />
             <p className="mt-1 text-xs text-faint">
               อย่างน้อย {PASSWORD_MIN} ตัวอักษร · ไม่ใช่ตัวเลขล้วน · ไม่มีชื่อผู้ใช้อยู่ข้างใน
@@ -53,7 +53,7 @@ export default function ChangePasswordPage() {
               autoComplete="new-password"
               required
               minLength={PASSWORD_MIN}
-              className="w-full rounded-lg border border-line px-3 py-2 text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand-soft"
+              className="w-full rounded-lg border border-line px-3 py-2 text-ink outline-none pointer-coarse:min-h-[44px] focus:border-brand focus:ring-2 focus:ring-brand-soft"
             />
           </div>
 

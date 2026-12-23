@@ -154,7 +154,7 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
               value={form.productId}
               onChange={(e) => setForm({ ...form, productId: e.target.value })}
               placeholder="เลือกหรือพิมพ์รหัส"
-              className="w-full rounded-lg border border-line px-3 py-2 outline-none focus:border-brand"
+              className="w-full rounded-lg border border-line px-3 py-2 outline-none focus:border-brand pointer-coarse:min-h-[44px]"
             />
             <datalist id="menu-link-list">
               {linkList.map((o) => (
