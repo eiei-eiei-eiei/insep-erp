@@ -16,6 +16,7 @@ import { bangkokDateISO } from "@/lib/shared/datetime";
 import { menuWithStock } from "@/lib/sales/menuStock";
 import { loadPlansFor, mapPayment, PAYMENT_COLS, orderItemsFor, orderStateFor, customerIdFor, warehouseStockFor } from "@/lib/sales/orderLoaders";
 import { readSettings, settingValue } from "@/lib/shared/entitySettings";
+import { snapshotMatches } from "@/lib/sales/voidPayment";
 
 async function db() {
   return createClient();
@@ -600,4 +601,50 @@ export async function getCancelPlan(quNo: string) {
     .map((f) => f.period as string);
   const accs = (mustRead(accounts, "บัญชีเงิน") ?? []) as { account_name: string; entity_ids: string[] | null; active: boolean | null }[];
   return { bills, filedVatMonths, entityId: [...entityIds][0] ?? "", accounts: accs };
+}
+
+/**
+ * D230 — ข้อมูลตัดสินปุ่ม "ยกเลิกการรับเงินครั้งนี้" (หน้าต่างรับเงินของจัดการออเดอร์)
+ * ★ แยกจากตัวอ่านเดิม: คอลัมน์ snapshot (`order_before/order_after/voided_at`) มาพร้อม migration 0135 —
+ *   อ่านพลาดต้องพังเฉพาะหน้าต่างนี้ ไม่ลากหน้าจัดการออเดอร์ทั้งหน้าไปด้วย
+ * 🚨 อ่านไม่ได้ต้องฟ้อง (D89) — เดาว่า "ยกเลิกได้" = ปุ่มกดได้แล้วไปชนด่าน DB
+ * ★ ตัวตัดสินอยู่ `lib/sales/voidPayment.ts` · ด่านจริงอยู่ `fn_sales_void_payment`
+ */
+export async function getVoidPaymentPlan(quNo: string) {
+  const supabase = await db();
+  const order = mustRead<{ status: string; deposit: number; outstanding_balance: number; next_status: string | null; entity_id: string } | null>(
+    await supabase.from("sales_orders").select("status, deposit, outstanding_balance, next_status, entity_id").eq("qu_no", quNo).maybeSingle(),
+    "ออเดอร์",
+  );
+  if (!order) throw new Error(`ไม่พบออเดอร์ ${quNo}`);
+  const [paysR, cnR, filingsR] = await Promise.all([
+    supabase.from("sales_payments").select("seq, tx_id, order_before, order_after, voided_at").eq("qu_no", quNo).order("seq"),
+    supabase.from("sales_credit_notes").select("cn_no").eq("qu_no", quNo).limit(1),
+    supabase.from("tax_filings").select("period").eq("kind", "vat").eq("entity_id", order.entity_id).is("reopened_at", null),
+  ]);
+  const pays = (mustRead(paysR, "การรับเงินของออเดอร์") ?? []) as {
+    seq: number; tx_id: string | null; order_before: unknown; order_after: Record<string, unknown> | null; voided_at: string | null;
+  }[];
+  const txIds = pays.map((p) => p.tx_id).filter((x): x is string => Boolean(x));
+  const tx = txIds.length
+    ? (mustRead(await supabase.from("transactions").select("tx_id, status, transaction_date, vat_amount").in("tx_id", txIds), "บิลรายรับของการรับเงิน") ?? [])
+    : [];
+  const txById = new Map(tx.map((t) => [t.tx_id as string, t]));
+  const rows = pays.map((p) => {
+    const t = p.tx_id ? txById.get(p.tx_id) : undefined;
+    return {
+      seq: Number(p.seq),
+      voided: Boolean(p.voided_at) || t?.status === "ยกเลิก",
+      hasSnapshot: p.order_before != null,
+      afterMatches: snapshotMatches(p.order_after, order),
+      bill: t ? { date: String(t.transaction_date ?? ""), vat: Number(t.vat_amount) || 0 } : null,
+    };
+  });
+  return {
+    orderStatus: order.status,
+    hasCreditNote: (mustRead(cnR, "ใบลดหนี้ของออเดอร์") ?? []).length > 0,
+    rows,
+    todayMonth: bangkokDateISO().slice(0, 7),
+    filedVatMonths: (mustRead(filingsR, "การยื่น ภพ.30") ?? []).map((f) => String(f.period)),
+  };
 }

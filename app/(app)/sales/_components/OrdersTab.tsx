@@ -305,20 +305,20 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
       {canCancel && boot.isVat && o.status === "ปิดการขาย" && (
         <ActBtn tone="secondary" icon={<IconDoc size={14} />} onClick={() => { setMsg(null); setCrediting(o); }}>ออกใบลดหนี้</ActBtn>
       )}
-      {/* D144 — แก้วิธีชำระของการรับเงินที่บันทึกไปแล้ว · หัวหน้าฝ่ายขายขึ้นไป (RPC เช็ค sales.config ซ้ำ) */}
+      {/* D144 — แก้วิธีชำระของการรับเงินที่บันทึกไปแล้ว · D230 + ยกเลิกการรับเงินครั้งล่าสุด · หัวหน้าฝ่ายขายขึ้นไป (RPC เช็ค sales.config ซ้ำ) */}
       {canWrite && hasReceivedPayment(o) && (
         <ActBtn
           tone="secondary"
           icon={<IconEdit size={14} />}
           onClick={() => setEditPay(o)}
           disabled={!canCancel}
-          title={canCancel ? undefined : "แก้วิธีชำระได้เฉพาะหัวหน้าฝ่ายขายขึ้นไป"}
+          title={canCancel ? undefined : "แก้/ยกเลิกการรับเงินได้เฉพาะหัวหน้าฝ่ายขายขึ้นไป"}
         >
-          แก้วิธีชำระ
+          แก้/ยกเลิกการรับเงิน
         </ActBtn>
       )}
       {canWrite && hasReceivedPayment(o) && !canCancel && (
-        <span className="text-xs text-muted">แก้วิธีชำระได้เฉพาะหัวหน้าฝ่ายขายขึ้นไป</span>
+        <span className="text-xs text-muted">แก้/ยกเลิกการรับเงินได้เฉพาะหัวหน้าฝ่ายขายขึ้นไป</span>
       )}
       {canCancel && o.status !== "ยกเลิก" && (
         <ActBtn tone="danger" icon={<IconTrash size={14} />} onClick={() => cancel(o)}>ยกเลิก</ActBtn>

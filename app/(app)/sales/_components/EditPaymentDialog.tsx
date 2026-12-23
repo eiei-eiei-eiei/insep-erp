@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Modal, ModalCancel } from "@/lib/shared/ui";
+import { Modal, ModalCancel, useConfirm } from "@/lib/shared/ui";
 import { showToast } from "@/lib/shared/toast";
 import { fmt, Select, TextInput, useSaver, LoadError } from "./ui";
 import type { OrderRow } from "./types";
@@ -12,12 +12,18 @@ import {
 } from "@/lib/sales/payments";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
-import { editPaymentMethodAction, getOrderItemsAction, getOrderPaymentsAction } from "../actions";
+import { editPaymentMethodAction, getOrderItemsAction, getOrderPaymentsAction, getVoidPaymentPlanAction, voidSalesPaymentAction } from "../actions";
+import {
+  voidPaymentBlock, voidPaymentConfirmText, voidReasonError, VOID_PAY_BLOCK, VOID_PAY_BUTTON, VOID_PAY_HINT, VOIDED_PAY_LABEL,
+  type VoidPayCtx,
+} from "@/lib/sales/voidPayment";
 import { openPrintWindow, printSalesDocs, type OrderLike } from "./print";
 import { Button, SkeletonText } from "@/lib/shared/page";
 
 /**
  * D144 — แก้วิธีชำระของการรับเงินที่บันทึกไปแล้ว (เฟส 2 ของแบ่งชำระหลายงวด)
+ * D230 — + ยกเลิกการรับเงินครั้งล่าสุด (บิลรายรับถูกล็อกจากฝั่งบัญชี — ทางแก้ยอด/วันที่ที่ต้นทาง)
+ *   ตัวตัดสินปุ่ม/ประโยคอยู่ lib/sales/voidPayment.ts · ด่านจริง fn_sales_void_payment (0135)
  *
  * 1 แถว = รับเงิน 1 ครั้ง (ตาราง sales_payments · D143) · แก้ทีละครั้ง
  * ★ ส่วนใหญ่แก้ก่อนส่งใบเสร็จให้ลูกค้า (ผู้ใช้บอก) ⇒ หลังแก้มีปุ่ม "พิมพ์ใบนี้ใหม่" ได้เลขเดิม
@@ -48,17 +54,44 @@ export function EditPaymentDialog({
   /** ครั้งที่เพิ่งแก้ — โชว์ปุ่มพิมพ์ใบนี้ใหม่ */
   const [justEdited, setJustEdited] = useState<number | null>(null);
   const { pending, run } = useSaver();
+  const { confirmNode, ask } = useConfirm();
+  // D230 — ข้อมูลตัดสินปุ่มยกเลิก (อ่านแยก: พังแล้วยังแก้วิธีชำระได้ · 🚨 D89 อ่านไม่ได้ = ฟ้อง ไม่เดาว่ายกเลิกได้)
+  const [voidCtx, setVoidCtx] = useState<VoidPayCtx | null>(null);
+  const [voidErr, setVoidErr] = useState(false);
+  const [voiding, setVoiding] = useState<number | null>(null);
+  const [reason, setReason] = useState("");
 
   function load() {
     setErr(false);
     getOrderPaymentsAction(order.quNo)
       .then(setPayments)
       .catch(() => setErr(true)); // 🚨 D89 — ต้องจบสถานะโหลดเสมอ
+    setVoidErr(false);
+    getVoidPaymentPlanAction(order.quNo)
+      .then((p) => setVoidCtx({ ...p, filedVatMonths: new Set(p.filedVatMonths) }))
+      .catch(() => setVoidErr(true));
   }
   useEffect(load, [order.quNo]);
 
+  async function doVoid(p: SalesPayment) {
+    const bad = voidReasonError(reason);
+    if (bad) { showToast({ ok: false, text: bad }); return; }
+    const ok = await ask({
+      title: `${VOID_PAY_BUTTON}?`,
+      detail: voidPaymentConfirmText(p, fmt),
+      confirmText: VOID_PAY_BUTTON, cancelText: "กลับ", danger: true,
+    });
+    if (!ok) return;
+    run(
+      () => voidSalesPaymentAction({ entityId, quNo: order.quNo, seq: p.seq, reason }),
+      `ยกเลิกการรับเงินครั้งที่ ${p.seq} แล้ว — รับเงินใหม่ได้ที่หน้าจัดการออเดอร์`,
+      () => { setVoiding(null); setReason(""); load(); onChanged(); },
+    );
+  }
+
   function startEdit(p: SalesPayment) {
     setEditing(p.seq);
+    setVoiding(null);
     setJustEdited(null);
     setMethod((PAY_METHODS as readonly string[]).includes(p.method) ? p.method : PAY_METHODS[0]);
     // เติมเช็คเดิมให้ — แก้แค่เลขที่ที่กรอกผิดได้โดยไม่ต้องพิมพ์ธนาคารใหม่
@@ -103,13 +136,17 @@ export function EditPaymentDialog({
 
   return (
     // เปลี่ยนวิธีรับเงิน/บัญชี = ห้ามส่ง onSubmit (กฎข้อ 3) · ปุ่มบันทึกอยู่ในแต่ละแถวที่กำลังแก้
-    <Modal title="แก้วิธีชำระ" onClose={onClose} size="md" busy={pending} footer={<ModalCancel onClick={onClose}>ปิด</ModalCancel>}>
+    <Modal title="แก้/ยกเลิกการรับเงิน" onClose={onClose} size="md" busy={pending} footer={<ModalCancel onClick={onClose}>ปิด</ModalCancel>}>
       <div>
+        {confirmNode}
         <div className="mb-3 rounded bg-raised p-2 text-sm text-muted">
           {order.quNo} · {order.customerName}
           <br />
           <span className="text-xs">แก้ได้เฉพาะวิธีชำระ — ยอด VAT และเลขเอกสารไม่เปลี่ยน · บิลรายรับย้ายบัญชีตามวิธีใหม่ให้เอง</span>
+          <br />
+          <span className="text-xs">{VOID_PAY_HINT}</span>
         </div>
+        {voidErr && <LoadError err onRetry={load} what="ข้อมูลยกเลิกการรับเงิน" />}
 
         {err ? (
           <LoadError err onRetry={load} what="การรับเงินของออเดอร์" />
@@ -121,16 +158,19 @@ export function EditPaymentDialog({
           </div>
         ) : (
           <div className="space-y-2">
-            {payments.map((p) => (
-              <div key={p.seq} className="rounded-lg border border-line p-3 text-sm">
+            {payments.map((p) => {
+              const vBlock = voidCtx ? voidPaymentBlock(voidCtx, p.seq) : null;
+              const isVoided = vBlock === "voided";
+              return (
+              <div key={p.seq} className={`rounded-lg border border-line p-3 text-sm ${isVoided ? "opacity-70" : ""}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="font-semibold text-ink">ครั้งที่ {p.seq} · {p.label} · ฿{fmt(p.amount)}</div>
+                    <div className="font-semibold text-ink">ครั้งที่ {p.seq} · {p.label} · ฿{fmt(p.amount)}{isVoided && <span className="ml-2 rounded bg-crit-bg px-1.5 py-0.5 text-xs font-medium text-crit">{VOIDED_PAY_LABEL}</span>}</div>
                     <div className="text-xs text-faint">{p.docNo || "ไม่มีเลขเอกสาร"}{p.docDate ? ` · ${d.date(p.docDate)}` : ""}</div>
                     <div className="mt-0.5 text-muted">วิธีชำระ: <b>{p.method || "ไม่ระบุ"}</b></div>
                     {p.chequeDetail && <div className="text-xs text-faint">{p.chequeDetail}</div>}
                   </div>
-                  {editing !== p.seq && (
+                  {editing !== p.seq && !isVoided && (
                     <div className="flex gap-1.5">
                       {justEdited === p.seq && receiptDocFor(p.label, order) && (
                         <Button onClick={() => reprint(p)} tone="primary" size="sm">
@@ -143,6 +183,27 @@ export function EditPaymentDialog({
                     </div>
                   )}
                 </div>
+
+                {/* D230 — ยกเลิกการรับเงินครั้งนี้: ปุ่มเทา + เหตุผลบนจอ (D83) · ยังโหลดไม่เสร็จ = ไม่โชว์ (ไม่เดา) */}
+                {voidCtx && !isVoided && editing !== p.seq && (
+                  <div className="mt-2 border-t border-line pt-2">
+                    {voiding === p.seq ? (
+                      <div className="space-y-2">
+                        <TextInput placeholder="เหตุผลที่ยกเลิก (เช่น พิมพ์ยอดผิด)" value={reason} onChange={(e) => setReason(e.target.value)} aria-label="เหตุผลที่ยกเลิกการรับเงิน" />
+                        {voidReasonError(reason) && <p className="text-xs text-faint">{voidReasonError(reason)}</p>}
+                        <div className="flex justify-end gap-2">
+                          <Button tone="secondary" size="sm" onClick={() => { setVoiding(null); setReason(""); }}>กลับ</Button>
+                          <Button tone="danger" size="sm" disabled={pending || Boolean(voidReasonError(reason))} onClick={() => doVoid(p)}>{VOID_PAY_BUTTON}</Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {vBlock && <p className="min-w-0 flex-1 text-xs text-faint">{VOID_PAY_BLOCK[vBlock]}</p>}
+                        <Button tone="danger" size="sm" disabled={pending || Boolean(vBlock)} onClick={() => { setVoiding(p.seq); setReason(""); setEditing(null); }}>{VOID_PAY_BUTTON}</Button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {editing === p.seq && (
                   <div className="mt-2 space-y-2 border-t border-line pt-2">
@@ -172,7 +233,8 @@ export function EditPaymentDialog({
                   </div>
                 )}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -136,6 +136,8 @@ export async function getApAr(entityId: string) {
         ? `${(r as unknown as { installment_no?: number }).installment_no}/${(r as unknown as { installment_total?: number }).installment_total ?? ""}`
         : "",
       poGroupId: (r as unknown as { po_group_id?: string }).po_group_id ?? "",
+      source: (r as unknown as { source?: string | null }).source ?? "",
+      type: r.type ?? "",
     };
     if (r.ap_ar_status === "AP") {
       payable.push(rec);
@@ -201,6 +203,9 @@ export type ApArRow = {
   amount: number;
   installment: string;
   poGroupId: string;
+  /** D230 — ระบบที่สร้างบิล: แถวที่ DB ล็อก ปุ่มยกเลิกเทา (ปุ่มชำระยังใช้ได้) */
+  source: string;
+  type: string;
 };
 export type SalesOutstandingRow = {
   quNo: string;

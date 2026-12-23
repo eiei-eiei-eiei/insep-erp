@@ -200,11 +200,10 @@ describe("D229 — ตัวกลางได้ 44px เฉพาะจอส�
 
 describe("D229 — ไม่มีปุ่ม 44 แบบ 'ตามความกว้างจอ' (sm:min-h-0) หลงเหลือ นอกไฟล์ที่รอรอบตาม", () => {
   /**
-   * 🍸 บาร์รอ D228 · BillsTab รอ D230 · /platform ยังไม่ได้ย้าย — ย้ายแล้วลบออกจากลิสต์ (ลิสต์ยาวขึ้น = แดง)
+   * 🍸 บาร์รอ D228 · /platform ยังไม่ได้ย้าย — ย้ายแล้วลบออกจากลิสต์ (ลิสต์ยาวขึ้น = แดง)
    * ★ ห้ามเติมไฟล์ใหม่เข้าลิสต์ — ปุ่มใหม่ใช้ Button/RowBtn/TextBtn/ToggleChip ที่ได้ 44 บนจอสัมผัสเอง
    */
   const PENDING = new Set([
-    "app/(app)/accounting/_components/BillsTab.tsx",
     "app/(app)/bar/_components/LabTab.tsx",
     "app/(app)/bar/_components/RecipeEditor.tsx",
     "app/(app)/bar/_components/StockTab.tsx",
@@ -229,6 +228,9 @@ describe("D229 — ปุ่มเขียนเองนอกบาร์ย�
     "app/(app)/accounting/_components/WhtBaseField.tsx",
     "app/(app)/accounting/_components/VatModeCard.tsx",
     "app/(app)/accounting/_components/AccountingApp.tsx",
+    // D230 — ค้นบิล + ลูกหนี้-เจ้าหนี้ (หน้าที่ปุ่มล็อกบิลระบบอยู่)
+    "app/(app)/accounting/_components/BillsTab.tsx",
+    "app/(app)/accounting/_components/ApArTab.tsx",
     "app/(app)/sales/_components/PosTab.tsx",
     "app/(app)/sales/_components/OrdersTab.tsx",
     "app/(app)/sales/_components/WarehouseTab.tsx",

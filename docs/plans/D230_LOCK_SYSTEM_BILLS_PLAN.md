@@ -1,6 +1,6 @@
 # D230 — ล็อกบิลที่ระบบขาย / เงินเดือน / ภาษี สร้าง ไม่ให้แก้ยอด/ยกเลิกจากฝั่งบัญชี
 
-> สถานะ: **อนุมัติแล้ว (2026-12-23) — คำตอบ Q1–Q5 ข้อ 11.1** · กำลังทำ P1
+> สถานะ: **อนุมัติแล้ว (2026-12-23) — คำตอบ Q1–Q5 ข้อ 11.1** · P1 ✅ · P2 ส่วน TS ✅ (ข้อ 11.4) · ⏳ ไฟล์ 0135 รอ 0134 เข้า main
 > ต้นแบบ: D224 (`trg_bar_tx_guard` ใน 0132 · `lib/accounting/txLock.ts` · `docs/plans/BAR_F2_PLAN.md` ข้อ 0.2)
 > migration ที่จองไว้: **0135** (0133 = สต็อก D227 · 0134 = ใบลดหนี้บาร์ D228)
 > กิ่ง: `claude/distracted-robinson-e0ead7` (เริ่มจาก `main` 039163c)
@@ -112,8 +112,8 @@
 create or replace function trg_system_tx_guard() returns trigger
 language plpgsql set search_path = public as $fn$
 declare
-  -- ★ whitelist — ฝาแฝด TS: LOCK_EDITABLE_FIELDS / LOCK_SETTLE_FIELDS ใน lib/accounting/txLock.ts (เทสอ่านซอร์สเทียบ)
-  v_free text[] := array['category', 'description', 'account_name', 'payment_date'];
+  -- ★ whitelist — ฝาแฝด TS: LOCK_FREE_FIELDS / LOCK_SETTLE_FIELDS ใน lib/accounting/txLock.ts (เทสอ่านซอร์สเทียบ)
+  v_free text[] := array['category', 'description', 'account_name', 'payment_date'];  -- ฝาแฝด LOCK_FREE_FIELDS
 begin
   if current_user not in ('authenticated', 'anon') then return coalesce(new, old); end if;
   if tg_op = 'DELETE' then
@@ -340,6 +340,21 @@ create trigger trg_system_tx_items_guard before insert or update or delete on tr
 - DB ลูกค้า aim: รอบแรก ข้อ 6 × 39 = **บั๊กของสคริปต์ ไม่ใช่ข้อมูลผิด** — สคริปต์โหลดแค่บิล 3 source ที่ล็อก แต่บิลเงินเดือน มิ.ย.–ก.ย. + ประกันสังคม พ.ค. ที่ย้ายจาก GAS ลงเป็น `source='migration'` (D121) ⇒ ขึ้นว่า "หาย" · ตรวจอ่านอย่างเดียว: บิล 59 ใบที่ `post_state`/`payroll_items` อ้างอยู่ครบ (migration 39 · payroll 20) สถานะปกติทุกใบ · Σ บิลของทุกขาที่มีบิล = Σ `payroll_items` ตรงทุกงวด · แก้สคริปต์ให้โหลดบิลที่ต้นทางอ้างจากทุก source (เทียบยอด/วันที่เฉพาะ source ที่ล็อก) → รันซ้ำ DB ลูกค้า: aim ✅ · siamdist 8 เดิม
 - ผลต่อ 0135: บิลเงินเดือนของ aim ที่เป็น `migration` **ไม่ถูกล็อก** (ค้นบิลยังแก้/ยกเลิกได้เหมือนวันนี้) · `fn_unpost_payroll` (definer) ถอนงวดพวกนี้ได้เหมือนเดิม — 0135 ไม่เปลี่ยนพฤติกรรม
 - คำเตือนบนจอสำหรับขาที่ย้ายมาแบบไม่มีบิล (aim ม.ค.–เม.ย.: ถอนแล้ว ภ.ง.ด.1ก ขาด · ลงใหม่ = รายจ่ายซ้ำกับที่จ่ายนอกระบบ) — **ผู้ใช้ตัดสินไม่ทำ (มีแค่ aim)** · ไม่อยู่ใน D230 และไม่เปิดเป็นงานแยก
+
+### 11.4 P2 ส่วน TS (2026-12-23 · rebase บน main 30ad919 · ยังไม่มีไฟล์ 0135)
+
+| ชิ้น | ไฟล์ | หมายเหตุ |
+|---|---|---|
+| ตัวตัดสินล็อก | `lib/accounting/txLock.ts` | `TX_SOURCES` · `BAR_LOCK_SOURCES`/`SYSTEM_LOCK_SOURCES` → `DB_LOCKED_SOURCES` · `LOCK_FIX` (Record) · ใบลดหนี้ขายมีประโยคของตัวเอง `SALES_CN_FIX` (Q2 ยังไม่มีทางยกเลิก — ไม่ชี้ไปหน้าที่ทำไม่ได้) · `LOCK_FREE_FIELDS`/`LOCK_SETTLE_FIELDS` (แผนเดิมเรียก `LOCK_EDITABLE_FIELDS`) · `apArVoidLock` |
+| แก้หมวด/บัญชี (Q3) | `BillsTab.tsx` `LockedMetaModal` · `updateLockedTxMetaAction` | ปุ่มชื่อ **แก้หมวด/บัญชี** ใช้กับบาร์ด้วย · ส่ง `accountName` เฉพาะเมื่อเปลี่ยน · บิลค้าง = ไม่มีตัวเลือกบัญชี + ประโยค (action อ่าน `ap_ar_status` จาก DB ซ้ำ) |
+| ลูกหนี้-เจ้าหนี้ | `ApArTab.tsx` · `getApAr` (+`source`/`type`) | ยกเลิก = เทา + เหตุผล · ชำระคงเดิม |
+| ปุ่ม D229 | `BillsTab.tsx` (ปุ่มแถว → `<Button size="sm">` · ✕/+ เพิ่มรายการ/แก้ยอดเอง → `TextBtn`) | ออกจาก `PENDING` · BillsTab + ApArTab เข้า `MIGRATED` (`touch.test.ts`) |
+| ยกเลิกการรับเงิน (Q1) | `lib/sales/voidPayment.ts` (+เทส) · `getVoidPaymentPlan` · `voidSalesPaymentAction` · `EditPaymentDialog.tsx` | ปุ่มบนออเดอร์เปลี่ยนชื่อเป็น **แก้/ยกเลิกการรับเงิน** · ตัวอ่านแยก (คอลัมน์ snapshot มากับ 0135 — พังเฉพาะหน้าต่างนี้ + แถบแดง) · ด่าน VAT ใช้ `cancelMode` (D159) ตัวเดียวกัน |
+| เทสสแกน | `lib/accounting/txSourcesSql.test.ts` | literal source ทุกตัวใน `insert into transactions` ∈ `TX_SOURCES` · ผู้เขียนแถวล็อก = definer · Q5 รายงานไม่อ่าน `payment_date` |
+| ฝาแฝด 0135 | `txLock.test.ts` (`describe.skipIf` จนไฟล์มา) | WHEN · v_free · ประโยค `LOCK_FIX` |
+
+⏳ **รอ 0135** (หลัง 0134 เข้า main): `scripts/gen-0135.mjs` + ไฟล์ migration · ฝาแฝดลำดับด่าน/ข้อความ `VOID_PAY_BLOCK` ↔ `fn_sales_void_payment` · พิมพ์ใบของการรับเงินที่ยกเลิกพร้อมตรา (`cancelledDocs.ts` — เลขเอกสารของครั้งนั้นอยู่แถว `sales_payments` แต่ช่องเลขของออเดอร์ถูกคืนค่า ⇒ ต้องแก้ `print.ts` ให้อ่านเลขจากแถวการรับเงิน · ทำพร้อมเทสเบราว์เซอร์ P5 เพราะต้องมีข้อมูลจริง)
+🪤 **ห้าม merge/push กิ่งนี้ก่อน 0135 ลง DB** — จอบอกว่าบิลขาย/เงินเดือน/ภาษีล็อก แต่ DB ยังไม่ล็อก (จอโกหก) · หน้าต่างรับเงินอ่านคอลัมน์ที่ยังไม่มี (แถบแดงในหน้าต่างนั้น)
 
 ---
 
