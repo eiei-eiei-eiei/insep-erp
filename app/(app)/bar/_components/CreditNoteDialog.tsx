@@ -248,7 +248,8 @@ export function CreditNoteDialog({
       </div>
 
       {typeof totals !== "string" && (
-        <table className="mt-3 w-full text-sm">
+        <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-sm">
           <tbody>
             <tr><td className="text-muted">มูลค่าที่ยังลดได้</td><td className="text-right">{fmt(totals.original)}</td></tr>
             <tr><td className="text-muted">มูลค่าที่ถูกต้อง</td><td className="text-right">{fmt(totals.correct)}</td></tr>
@@ -257,6 +258,7 @@ export function CreditNoteDialog({
             <tr className="font-semibold text-ink"><td>รวมลดหนี้ · คืนเงินลูกค้า</td><td className="text-right">{fmt(totals.total)}</td></tr>
           </tbody>
         </table>
+        </div>
       )}
 
       {warn && <p className="mt-3 rounded border border-warn-line bg-warn-bg p-2 text-xs text-warn">{warn}</p>}
