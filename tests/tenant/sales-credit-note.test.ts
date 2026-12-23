@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { assertTestEnv, cleanupTestTenants, seedTenant, seedUser, signIn, admin, type Tenant } from "./harness";
+import { cnDateFiledText } from "../../lib/sales/creditNote";
 
 /**
  * D159 · 0106 — ใบลดหนี้ตอนยกเลิกออเดอร์ · ยิงฐานข้อมูลจริง
@@ -126,9 +127,16 @@ describe("D159 เดือนนี้", () => {
     expect(error?.message).toContain("ต้องออกใบลดหนี้");
     expect((await txRow(bill)).status).toBe("ปกติ");
   });
-  it("คืนเงินจากบัญชีที่ไม่มีจริง → ปฏิเสธ", async () => {
+  it("D232 Q4: ใบลดหนี้ลงวันที่ในเดือนที่ยื่น ภพ.30 แล้ว → ปฏิเสธก่อนด่านบัญชี (เคสก่อนหน้าติ๊กยื่นเดือนนี้ไว้)", async () => {
+    // ★ เดิมเคสนี้ใช้ CN-FILED + วันนี้ แล้วคาด "ไม่พบบัญชี" — หลัง D232 Q4 วันที่ใบลดหนี้อยู่เดือนที่ยื่นแล้ว = ห้ามก่อน (ด่านวันที่มาก่อนด่านบัญชี)
     const { error } = await asA.rpc("fn_cancel_order", { p_entity: A.entityId, p_qu_no: "CN-FILED", p_credit: credit({ refund_account: "ไม่มีบัญชีนี้" }) });
+    expect(error?.message).toBe(cnDateFiledText(today));
+  });
+  it("คืนเงินจากบัญชีที่ไม่มีจริง → ปฏิเสธ (ใบกำกับ + ใบลดหนี้อยู่เดือนก่อนที่ยังไม่ยื่น) · บิลเดิมไม่ถูกแตะ", async () => {
+    const bill = await orderWithBill("CN-ACC", { vat: 70, date: prevMonthDay });
+    const { error } = await asA.rpc("fn_cancel_order", { p_entity: A.entityId, p_qu_no: "CN-ACC", p_credit: credit({ date: prevMonthDay, refund_account: "ไม่มีบัญชีนี้" }) });
     expect(error?.message).toContain("ไม่พบบัญชี");
+    expect((await txRow(bill)).status).toBe("ปกติ");
   });
 });
 

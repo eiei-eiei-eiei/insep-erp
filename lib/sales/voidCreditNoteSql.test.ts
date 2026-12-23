@@ -7,7 +7,7 @@ import {
 import { CN_DATE_FILED_TAIL } from "./creditNote";
 
 /**
- * D232 — ฝาแฝด SQL ของ "ยกเลิกใบลดหนี้ขาย" (0137)
+ * D232 — ฝาแฝด SQL ของ "ยกเลิกใบลดหนี้ขาย" (0137 · ลำดับด่าน/ประโยค Q4 แก้ใน 0138)
  * ★ ด่านจริงอยู่ `fn_sales_cn_void_row` · จออ่านเหตุผลจาก `cnVoidBlockText()` — ชุดเดียวกัน ลำดับเดียวกัน ประโยคเดียวกัน
  * 🪤 ตรวจโค้ดหลังตัดคอมเมนต์ (D92/D95) · อ่านนิยามล่าสุดของแต่ละฟังก์ชัน (ไฟล์ท้ายสุด)
  */
@@ -79,14 +79,44 @@ describe("🚨 fn_sales_cn_void_row ↔ lib/sales/voidCreditNote", () => {
     expect(ROW).not.toMatch(/current_date/);
   });
 
-  it("ออกใบใหม่แทน: ตรวจใบใหม่ก่อนยกเลิกใบเดิม · คัดลอกยอดจากใบเดิม · เก็บเลขใบที่แทน", () => {
-    const q4 = REPL.indexOf(`'ภพ.30 เดือน % ${CN_DATE_FILED_TAIL}'`);
+  it("ออกใบใหม่แทน: ด่านใบเดิม (ตัวกลาง) ก่อนด่านใบใหม่ ก่อน insert (0138 · แผน D232) · คัดลอกยอดจากใบเดิม · เก็บเลขใบที่แทน", () => {
+    // 0137 ตรวจใบใหม่ก่อน ⇒ ใบบางส่วนที่ส่งบัญชีผิดได้ "ไม่พบบัญชี" แทนประโยคชนิด (test:tenant แดง)
+    // ใบเดิมยังไม่ถูกแตะเมื่อด่านใบใหม่ไม่ผ่าน เพราะ raise ถอยทั้งคำสั่ง (test:tenant คุม)
     const voidCall = REPL.indexOf("perform fn_sales_cn_void_row(v_tenant, p_entity, p_cn_no, p_reason, 'replace')");
-    expect(q4).toBeGreaterThan(-1);
-    expect(voidCall).toBeGreaterThan(q4);
+    const newGates = ["'เลือกเหตุที่ออกใบลดหนี้'", `'ภพ.30 เดือน % ${CN_DATE_FILED_TAIL}'`, "'ไม่พบบัญชี % ที่ใช้คืนเงิน'"].map((s) => {
+      const i = REPL.indexOf(s);
+      expect(i, s).toBeGreaterThan(-1);
+      return i;
+    });
+    const insert = REPL.indexOf("insert into transactions");
+    expect(voidCall).toBeGreaterThan(-1);
+    expect(REPL.split("perform fn_sales_cn_void_row").length, "เรียกตัวกลางครั้งเดียว").toBe(2);
+    for (const g of newGates) expect(g).toBeGreaterThan(voidCall);
+    expect(insert).toBeGreaterThan(Math.max(...newGates));
     expect(REPL).toMatch(/v_old\.original_value, v_old\.correct_value, v_old\.diff_value, v_old\.vat_amount, v_old\.total_amount/);
     expect(REPL).toMatch(/v_tx\.base_amount, v_tx\.discount, v_tx\.amount_after_discount, v_tx\.vat_amount/);
     expect(REPL).toMatch(/v_old\.restocked, p_cn_no\);/);
+  });
+});
+
+describe("ฝาแฝดลำดับด่านฝั่ง action (app/(app)/sales/actions.ts)", () => {
+  const src = read("app/(app)/sales/actions.ts");
+  const body = (name: string) => {
+    const i = src.indexOf(`export async function ${name}(`);
+    expect(i, name).toBeGreaterThan(-1);
+    return src.slice(i, src.indexOf("\n}\n", i));
+  };
+  it("ด่านใบเดิม (cnVoidGate = cnVoidBlockText → voidReasonError) ก่อนด่านใบใหม่ (cnInputError) ก่อน RPC", () => {
+    const gate = src.slice(src.indexOf("async function cnVoidGate("), src.indexOf("export async function voidCreditNoteAction("));
+    expect(gate.indexOf("cnVoidBlockText(")).toBeGreaterThan(-1);
+    expect(gate.indexOf("voidReasonError(")).toBeGreaterThan(gate.indexOf("cnVoidBlockText("));
+    const r = body("replaceCancelCreditNoteAction");
+    const at = ["cnVoidGate(", "cnInputError(", "fn_sales_replace_cancel_cn"].map((s) => r.indexOf(s));
+    expect(at.every((i) => i > -1), at.join()).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    const v = body("voidCreditNoteAction");
+    expect(v.indexOf("cnVoidGate(")).toBeGreaterThan(-1);
+    expect(v.indexOf("cnVoidGate(")).toBeLessThan(v.indexOf("fn_sales_void_credit_note"));
   });
 });
 

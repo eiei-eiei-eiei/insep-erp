@@ -103,6 +103,8 @@ beforeAll(async () => {
   const db = admin();
   const base = { tenant_id: A.tenantId, entity_id: A.entityId };
   const ok = (what: string, e: { message: string } | null) => { if (e) throw new Error(`${what}: ${e.message}`); };
+  // บัญชีที่ใช้คืนเงินในเคส "ออกใบใหม่แทน" (RPC ตรวจว่ามีบัญชีชื่อนี้ใน tenant)
+  ok("บัญชีคืนเงิน", (await db.from("bank_accounts").insert({ tenant_id: A.tenantId, account_id: "T-B-CNV", account_name: "บัญชีทดสอบ", entity_ids: [], opening_balance: 0 })).error);
   ok("product A", (await db.from("products").insert({ ...base, product_id: WH, name: "T-สินค้าA" })).error);
   ok("warehouse", (await db.from("warehouse_stock").insert({ ...base, item_code: WH, item_name: "T-สินค้าA", unit: "ชิ้น", qty: 5 })).error);
   ok("menu A", (await db.from("sale_menu").insert({ ...base, menu_name: "T-สินค้าA", price: 535, category: "อื่นๆ", product_id: WH })).error);

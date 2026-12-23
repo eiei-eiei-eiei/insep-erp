@@ -12,6 +12,7 @@ import { PAY_METHODS } from "@/lib/sales/payments";
 import { planError, planRowAmounts, percentToStore, isSent, type PlanRowInput } from "@/lib/sales/installments";
 import { getSalesBootstrap, getOrders, getOrderItems, getOrderPayments, getOrderPlan, getPendingWarehouse, getWarehouseStock, getSyncHistory, getOrderState, getSaleMenuFull, getMenuLinkOptions, getCancelPlan, getCreditNotes, getCreditNoteNos, getPartialCreditPlan, getVoidPaymentPlan, getVoidedPaymentPrint, getCreditNoteVoidPlan } from "./data";
 import { voidReasonError } from "@/lib/sales/voidPayment";
+import { cnVoidBlockText } from "@/lib/sales/voidCreditNote";
 import { cancelMode, cnInputError, cnReasonText, cnTotals, partialTotals, CANCEL_AFTER_PARTIAL_TEXT, type CnReason } from "@/lib/sales/creditNote";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
@@ -525,9 +526,20 @@ export async function getCreditNoteVoidPlanAction(quNo: string) {
  * ★ ด่านทั้งหมดอยู่ `fn_sales_cn_void_row` (0137 · ผ่าน fn_sales_void_credit_note: sales.config + entity_guard)
  * ★ ผล: บิลลดหนี้ "ยกเลิก" + ปล่อยคีย์ (D195) · สต็อกที่รับคืนถูกหักกลับ (คลังติดลบได้ — Q3) · แถวใบคงไว้ (เลขไม่ใช้ซ้ำ)
  */
-export async function voidCreditNoteAction(input: { entityId: string; cnNo: string; reason: string }): Promise<SaveResult> {
-  const bad = voidReasonError(input.reason);
-  if (bad) return fail(bad);
+/**
+ * ด่านของใบเดิม เรียงเดียวกับ `fn_sales_cn_void_row`: ยกเลิกแล้ว → ไม่ใช่ใบล่าสุด → เดือนที่ยื่น → ชนิด → เหตุผล
+ * (สิทธิ์ sales.config ให้ RPC ตัดสิน) · 0138: ใบใหม่ (cnInputError) ตรวจหลังด่านนี้ — ลำดับเดียวกับ fn_sales_replace_cancel_cn
+ */
+async function cnVoidGate(quNo: string, cnNo: string, mode: "void" | "replace", reason: string) {
+  const plan = await getCreditNoteVoidPlan(quNo);
+  const rows = plan.cns.map((c) => ({ cnNo: c.cnNo, kind: c.kind, cnDate: c.cnDate, createdAt: c.createdAt, voided: c.voided }));
+  const err = cnVoidBlockText({ canConfig: true, cnNo, rows, filedMonths: plan.filedVatMonths, mode }) ?? voidReasonError(reason);
+  return { plan, err };
+}
+
+export async function voidCreditNoteAction(input: { entityId: string; quNo: string; cnNo: string; reason: string }): Promise<SaveResult> {
+  const { err } = await cnVoidGate(input.quNo, input.cnNo, "void", input.reason);
+  if (err) return fail(err);
   const supabase = await db();
   const { data, error } = await supabase.rpc("fn_sales_void_credit_note", {
     p_entity: input.entityId,
@@ -542,15 +554,14 @@ export async function voidCreditNoteAction(input: { entityId: string; cnNo: stri
 
 /**
  * ออกใบใหม่แทนใบลดหนี้จากการยกเลิกทั้งออเดอร์ (Q1) — ยอดคัดลอกจากใบเดิมใน SQL · แก้ได้แค่ วันที่ · เหตุ · บัญชีคืนเงิน
- * ★ ตรวจข้อมูลใบใหม่ด้วยตัวเดียวกับตอนออก (cnInputError) ก่อนส่ง · RPC ตรวจซ้ำ (รวม Q4)
+ * ★ ด่านใบเดิมก่อน (cnVoidGate) แล้วค่อยตรวจใบใหม่ด้วยตัวเดียวกับตอนออก (cnInputError) · RPC ตรวจซ้ำลำดับเดียวกัน (0138)
  */
 export async function replaceCancelCreditNoteAction(input: {
   entityId: string; quNo: string; cnNo: string; reason: string;
   credit: { reason: string; detail: string; date: string; refundAccount: string };
 }): Promise<SaveResult> {
-  const badReason = voidReasonError(input.reason);
-  if (badReason) return fail(badReason);
-  const plan = await getCreditNoteVoidPlan(input.quNo);
+  const { plan, err } = await cnVoidGate(input.quNo, input.cnNo, "replace", input.reason);
+  if (err) return fail(err);
   const old = plan.cns.find((c) => c.cnNo === input.cnNo);
   if (!old) return fail(`ไม่พบใบลดหนี้เลขที่ ${input.cnNo}`);
   // บิลอ้างอิงของใบเดิม (วันที่ใบกำกับ + VAT) — ตรวจ "ไม่ก่อนวันที่ใบกำกับเดิม" ชุดเดียวกับตอนออก

@@ -114,7 +114,7 @@ export function CreditNoteListDialog({
     setBusy(true);
     setError(null);
     const r = mode === "void"
-      ? await voidCreditNoteAction({ entityId, cnNo: cn.cnNo, reason: voidReason })
+      ? await voidCreditNoteAction({ entityId, quNo: order.quNo, cnNo: cn.cnNo, reason: voidReason })
       : await replaceCancelCreditNoteAction({
           entityId, quNo: order.quNo, cnNo: cn.cnNo, reason: voidReason,
           credit: { reason, detail, date, refundAccount: account },
