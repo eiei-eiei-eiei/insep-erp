@@ -88,6 +88,13 @@ begin
   delete from app_settings     where tenant_id = v_tenant and value like '%ทดสอบ%';
   -- ★ D224 — ใบกำกับภาษีเต็มรูปบาร์ (0132) อ้าง contacts + bar_sale แบบ**ไม่ cascade** ⇒ ต้องลบก่อนคู่ค้า (ที่นี่) และก่อนบิลบาร์ (ข้อ 2.7)
   --    จับด้วย ผู้ซื้อชื่อมี "ทดสอบ" หรือ บิลทดสอบ (โต๊ะ/ลูกค้า/เมนูทดสอบ — ชุดเดียวกับ _t_bar_sales ข้างล่าง)
+  -- ★ D228 — ใบลดหนี้บาร์ (0134) อ้าง bar_tax_invoice แบบไม่ cascade ⇒ ลบก่อนใบเต็มรูป · จับชุดเดียวกัน
+  --    (แถวบัญชี 'ลดหนี้ขาย' ของใบที่ยกเลิกแล้ว = source bar + คู่ค้าทดสอบ → บรรทัดลบ transactions ข้างล่างครอบอยู่แล้ว
+  --     ใบลดหนี้ที่ยังปกติ = แถวบัญชีปกติค้าง → บรรทัดลบ contacts ล้มดัง ๆ ต้องกด ยกเลิกใบลดหนี้ บนจอก่อน — ถูกแล้ว)
+  delete from bar_credit_note where tenant_id = v_tenant and (
+       buyer_name like '%ทดสอบ%'
+    or sale_no in (select sale_no from bar_sale where tenant_id = v_tenant and (tab_name like '%ทดสอบ%' or customer_id like 'T-%'))
+    or sale_no in (select sale_no from bar_sale_item where tenant_id = v_tenant and menu_id like 'T-%'));
   delete from bar_tax_invoice where tenant_id = v_tenant and (
        buyer_name like '%ทดสอบ%'
     or sale_no in (select sale_no from bar_sale where tenant_id = v_tenant and (tab_name like '%ทดสอบ%' or customer_id like 'T-%'))

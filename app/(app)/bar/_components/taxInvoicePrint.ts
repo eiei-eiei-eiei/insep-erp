@@ -13,6 +13,8 @@ import type { ReceiptLayout } from "@/lib/bar/layout";
 import { buildReceipt, type ReceiptSeller } from "@/lib/bar/receipt";
 import type { TaxInvoiceRecord } from "@/lib/bar/taxInvoice";
 import { buildTaxInvoiceA4, showTaxInvoiceA4, taxInvoiceTotalsError } from "@/lib/bar/taxInvoiceDoc";
+import type { BarCnRecord } from "@/lib/bar/creditNote";
+import { buildCreditNoteA4, showCreditNoteA4, type CnBillLine } from "@/lib/bar/creditNoteDoc";
 
 export type TaxPrintCtx = {
   seller: ReceiptSeller | null;
@@ -70,4 +72,24 @@ export async function printTaxInvoice80(
     paper: doc.layout.paper,
   });
   return ok ? null : POPUP_BLOCKED;
+}
+
+/**
+ * D228 — ใบลดหนี้ A4 (ต้นฉบับ + สำเนา) · เนื้อหาจากค่าแช่ `bar_credit_note` (`lib/bar/creditNoteDoc`)
+ * 🪤 sync ทั้งตัว — `window.open` ต้องเกิดในจังหวะกดปุ่ม
+ */
+export function printCreditNoteA4(
+  cn: BarCnRecord,
+  ctx: { seller: ReceiptSeller | null; billLines: CnBillLine[]; dateFormat: DateFormat },
+): string | null {
+  if (!ctx.seller) return NO_SELLER;
+  const w = window.open("", "_blank", "width=900,height=1200");
+  if (!w) return POPUP_BLOCKED;
+  try {
+    showCreditNoteA4(w, buildCreditNoteA4({ cn, seller: ctx.seller, billLines: ctx.billLines, dateFormat: ctx.dateFormat }));
+    return null;
+  } catch (e) {
+    w.close();
+    return e instanceof Error ? e.message : "เปิดใบลดหนี้ไม่สำเร็จ";
+  }
 }

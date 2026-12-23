@@ -109,8 +109,8 @@ describe("ด่านบนฟังก์ชันบาร์เดิม + �
   });
   it("bar_rcpt กับ bar_tax ใช้ทะเบียนเลขร่วมกัน", () => {
     const nos = latestDef("fn_doc_nos");
-    expect(nos).toMatch(/select rcpt_no from bar_sale where p_type in \('bar_rcpt', 'bar_tax'\)/);
-    expect(nos).toMatch(/select tax_no from bar_tax_invoice where p_type in \('bar_rcpt', 'bar_tax'\)/);
+    expect(nos).toMatch(/select rcpt_no from bar_sale where p_type in \('bar_rcpt', 'bar_tax'(, 'bar_cn')?\)/);
+    expect(nos).toMatch(/select tax_no from bar_tax_invoice where p_type in \('bar_rcpt', 'bar_tax'(, 'bar_cn')?\)/);
   });
   it("fn_mig_truncate ลบ bar_tax_invoice ก่อน bar_sale (FK)", () => {
     const t = latestDef("fn_mig_truncate");

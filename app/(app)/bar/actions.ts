@@ -21,6 +21,8 @@ import {
 import type { BarGarnish, BarMenu, BarRecipeLine, CartLine, HouseSlot, SaleWindow } from "@/lib/bar/types";
 import { recipeRpcLines } from "@/lib/bar/recipe";
 import { buyerError, buyerFromForm, buyerMissingText, issueBlockReason, sellerMissingFields, type TaxBuyerForm } from "@/lib/bar/taxInvoice";
+import { BAR_CN_COLS, bangkokDate, barCnCtx, barCnInputError, barCnTotals, type BarCnInput, type BarPriorCn } from "@/lib/bar/creditNote";
+import { cnReasonText, type CnReason } from "@/lib/shared/creditNote";
 import type { SlotDraft } from "@/lib/bar/houseSlot";
 import { garnishPayload, type GarnishDraft } from "@/lib/bar/quickPick";
 import type { ReceiveRecord } from "@/lib/bar/receiveHistory";
@@ -843,7 +845,7 @@ export async function searchSalesAction(entityId: string, input: {
       return { data: data ?? [], error: error ? { message: mapDbError(error) } : null };
     }, limit);
 
-    if (!filtered.length) return okOf({ sales: [], lines: [], postedDates, total, taxInvoices: [] });
+    if (!filtered.length) return okOf({ sales: [], lines: [], postedDates, total, taxInvoices: [], creditNotes: [] });
 
     // 🐛 D201 — รายการของหลายร้อยบิลเกิน 1,000 แถวได้ ⇒ อ่านแบบแบ่งหน้า · ★ D202 ส่ง sale_no ทีละ 150 (URL ไม่ยาวเกิน)
     const nos = filtered.map((r) => r.sale_no as string);
@@ -881,7 +883,24 @@ export async function searchSalesAction(entityId: string, input: {
         }, { label: "ใบกำกับภาษีเต็มรูป" })),
       );
     }
-    return okOf({ sales: filtered, lines, postedDates, total, taxInvoices });
+    // D228 — ใบลดหนี้ของบิลที่แสดง (ทั้งปกติและยกเลิก — พิมพ์ซ้ำได้ · ใบปกติล็อกปุ่มบนบิล)
+    const creditNotes: Record<string, unknown>[] = [];
+    for (let i = 0; i < nos.length; i += 150) {
+      const chunk = nos.slice(i, i + 150);
+      creditNotes.push(
+        ...(await fetchAllRows<Record<string, unknown>>(async (from, to) => {
+          const { data, error } = await supabase
+            .from("bar_credit_note")
+            .select(BAR_CN_COLS)
+            .eq("entity_id", entity)
+            .in("sale_no", chunk)
+            .order("id", { ascending: true })
+            .range(from, to);
+          return { data: (data ?? []) as unknown as Record<string, unknown>[], error: error ? { message: mapDbError(error) } : null };
+        }, { label: "ใบลดหนี้" })),
+      );
+    }
+    return okOf({ sales: filtered, lines, postedDates, total, taxInvoices, creditNotes });
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "โหลดบิลไม่สำเร็จ" };
   }
@@ -966,6 +985,144 @@ export async function voidTaxInvoiceAction(entityId: string, input: { taxNo: str
   const reason = input.reason.trim();
   if (!reason) return { ok: false, error: "ต้องระบุเหตุผลที่ยกเลิกใบกำกับภาษี" };
   return rpc("fn_bar_void_tax_invoice", { p_entity: entity, p_tax_no: input.taxNo, p_reason: reason });
+}
+
+// ── D228 ใบลดหนี้ / เปลี่ยนใบกำกับภาษีเต็มรูป ─────────────────────────────────────────
+/**
+ * ยอดใบลดหนี้จากสูตรกลาง (`barCnTotals` → `partialTotals` ตัวเดียวกับแอปขาย D160)
+ * ★ อ่านใบ/บิล/บรรทัด/ใบลดหนี้เดิมจาก DB ทุกครั้ง — ไม่เชื่อยอดที่จอส่งมา (พรีวิวบนจอใช้สูตรตัวเดียวกัน · D75)
+ */
+async function cnTotalsFromDb(entity: string, taxNo: string, input: BarCnInput) {
+  const supabase = await createClient();
+  const inv = await supabase.from("bar_tax_invoice").select("tax_no, sale_no, issue_date, status, base, vat, gross")
+    .eq("entity_id", entity).eq("tax_no", taxNo).maybeSingle();
+  if (inv.error) return { error: mapDbError(inv.error) };
+  if (!inv.data) return { error: `ไม่พบใบกำกับภาษีเลขที่ ${taxNo}` };
+  const i = inv.data;
+  const [sale, lines, prior] = await Promise.all([
+    supabase.from("bar_sale").select("grand_total").eq("entity_id", entity).eq("sale_no", i.sale_no).maybeSingle(),
+    supabase.from("bar_sale_item").select("line_no, menu_name, qty, amount, voided_at")
+      .eq("entity_id", entity).eq("sale_no", i.sale_no).order("line_no"),
+    supabase.from("bar_credit_note").select("diff_value, vat_amount, total_amount, items")
+      .eq("entity_id", entity).eq("tax_no", taxNo).eq("status", "ปกติ"),
+  ]);
+  const bad = sale.error ?? lines.error ?? prior.error;
+  if (bad) return { error: mapDbError(bad) };
+  if (!sale.data) return { error: `ไม่พบบิล ${i.sale_no}` };
+  const ctx = barCnCtx(
+    { taxNo, saleNo: String(i.sale_no), issueDate: String(i.issue_date), base: Number(i.base), vat: Number(i.vat), gross: Number(i.gross) },
+    (lines.data ?? []).map((l) => ({
+      lineNo: Number(l.line_no), name: String(l.menu_name), qty: Number(l.qty), amount: Number(l.amount), voided: l.voided_at != null,
+    })),
+    (prior.data ?? []).map((c): BarPriorCn => ({
+      diff: Number(c.diff_value), vat: Number(c.vat_amount), total: Number(c.total_amount),
+      items: ((c.items as { id: number; qty: number }[] | null) ?? []).map((x) => ({ id: Number(x.id), qty: Number(x.qty) })),
+    })),
+    Number(sale.data.grand_total),
+  );
+  const t = barCnTotals(input, ctx);
+  if (typeof t === "string") return { error: t };
+  return { totals: t, issueDate: String(i.issue_date) };
+}
+
+/**
+ * D228 — ออกใบลดหนี้ (หัวหน้าบาร์ขึ้นไป · Q8) · ลงบัญชีทันทีเป็นแถว 'ลดหนี้ขาย' ของวันที่ออก (Q1)
+ * ★ ด่านจริงอยู่ใน RPC `fn_bar_credit_note` (วันลงบัญชีแล้ว · ยอดไม่เกินที่เหลือ · คืนไม่เกินที่ขาย)
+ */
+export async function creditNoteAction(entityId: string, input: {
+  taxNo: string;
+  kind: BarCnInput["kind"];
+  /** kind='return' — { line_no: จำนวนที่คืน } */
+  qtys?: Record<number, number>;
+  /** kind='discount' — ยอดลดรวม VAT */
+  gross?: number;
+  reason: string;
+  detail: string;
+  date: string;
+  refundAccount: string;
+  restock: boolean;
+}): Promise<Res> {
+  const entity = screenEntity(entityId);
+  if (!entity) return { ok: false, error: NO_ENTITY };
+  const cnInput: BarCnInput =
+    input.kind === "return" ? { kind: "return", qtys: input.qtys ?? {} }
+      : input.kind === "discount" ? { kind: "discount", gross: Number(input.gross ?? 0) }
+        : { kind: "full" };
+  const calc = await cnTotalsFromDb(entity, input.taxNo, cnInput);
+  if (calc.error || !calc.totals) return { ok: false, error: calc.error ?? "คิดยอดใบลดหนี้ไม่สำเร็จ" };
+  const bad = barCnInputError({
+    reason: input.reason, detail: input.detail, date: input.date, today: bangkokDate(),
+    issueDate: calc.issueDate, refundAccount: input.refundAccount,
+  });
+  if (bad) return { ok: false, error: bad };
+  const t = calc.totals;
+  const r = await rpc("fn_bar_credit_note", {
+    p_entity: entity,
+    p_tax_no: input.taxNo,
+    p_cn: {
+      kind: input.kind,
+      reason: input.reason,
+      detail: input.detail.trim(),
+      reason_text: cnReasonText(input.reason as CnReason, input.detail),
+      date: input.date,
+      refund_account: input.refundAccount.trim(),
+      restock: input.kind === "return" && input.restock,
+      pre: t.diff, vat: t.vat, total: t.total,
+      items: input.kind === "return" ? t.lines.map((l) => ({ id: l.id, qty: l.qty })) : [],
+    },
+  });
+  if (!r.ok) return r;
+  const cnNo = (r.data as { cn_no?: string } | null)?.cn_no;
+  if (!cnNo) return { ok: false, error: "ออกใบลดหนี้แล้วแต่ไม่ได้เลขที่กลับมา — เปิดแท็บประวัติดูใบของบิลนี้" };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("bar_credit_note").select(BAR_CN_COLS).eq("entity_id", entity).eq("cn_no", cnNo).maybeSingle();
+  // ★ ใบออกแล้วจริง — อ่านกลับไม่ได้ก็ต้องบอกว่าออกแล้ว (ไม่งั้นผู้ใช้กดออกซ้ำ)
+  if (error || !data) return okOf({ cnNo, creditNote: null, readError: error ? mapDbError(error) : "อ่านใบที่เพิ่งออกไม่ได้" });
+  return okOf({ cnNo, creditNote: data });
+}
+
+/** D228 — ยกเลิกใบลดหนี้ (เดือนของใบยังไม่ยื่น ภพ.30 · หัวหน้าบาร์ขึ้นไป) · เหตุผลบังคับ */
+export async function voidCreditNoteAction(entityId: string, input: { cnNo: string; reason: string }): Promise<Res> {
+  const entity = screenEntity(entityId);
+  if (!entity) return { ok: false, error: NO_ENTITY };
+  const reason = input.reason.trim();
+  if (!reason) return { ok: false, error: "ต้องระบุเหตุผลที่ยกเลิกใบลดหนี้" };
+  return rpc("fn_bar_void_credit_note", { p_entity: entity, p_cn_no: input.cnNo, p_reason: reason });
+}
+
+/**
+ * D228 ส่วน ก (Q2) — ใบเขียนผิด ยอดเท่าเดิม บนวันที่ลงบัญชีแล้ว: ยกเลิกใบเดิม + ออกใบใหม่ลงวันเดิม
+ * ★ ส่งเฉพาะช่องผู้ซื้อ 4 อย่าง (whitelist ฝาแฝด SQL `REPLACE_BUYER_KEYS`) — ยอด/วันที่ RPC ไม่รับ
+ */
+export async function replaceTaxInvoiceAction(entityId: string, input: {
+  taxNo: string;
+  buyer: TaxBuyerForm;
+  reason: string;
+  saveCustomer: boolean;
+}): Promise<Res> {
+  const entity = screenEntity(entityId);
+  if (!entity) return { ok: false, error: NO_ENTITY };
+  const reason = input.reason.trim();
+  if (!reason) return { ok: false, error: "ต้องระบุเหตุผลที่เปลี่ยนใบกำกับภาษี" };
+  const missing = buyerMissingText(input.buyer);
+  if (missing) return { ok: false, error: missing };
+  const buyer = buyerFromForm(input.buyer);
+  const bad = buyerError(buyer);
+  if (bad) return { ok: false, error: bad };
+  const r = await rpc("fn_bar_replace_tax_invoice", {
+    p_entity: entity,
+    p_tax_no: input.taxNo,
+    p_buyer: { name: buyer.name, address: buyer.address, tax_id: buyer.taxId, branch: buyer.branch },
+    p_reason: reason,
+    p_save_customer: input.saveCustomer,
+  });
+  if (!r.ok) return r;
+  const taxNo = (r.data as { tax_no?: string } | null)?.tax_no;
+  if (!taxNo) return { ok: false, error: "เปลี่ยนใบแล้วแต่ไม่ได้เลขที่ใบใหม่กลับมา — เปิดแท็บประวัติดูใบของบิลนี้" };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("bar_tax_invoice").select(TAX_INVOICE_COLS).eq("entity_id", entity).eq("tax_no", taxNo).maybeSingle();
+  if (error || !data) return okOf({ taxNo, invoice: null, readError: error ? mapDbError(error) : "อ่านใบที่เพิ่งออกไม่ได้" });
+  return okOf({ taxNo, invoice: data });
 }
 
 /**
@@ -1277,8 +1434,31 @@ export async function dashboardAction(
       return { data: data ?? [], error: error ? { message: mapDbError(error) } : null, count };
     }, { label: "ใบกำกับภาษีเต็มรูป" });
 
+    // D228 — ใบลดหนี้ตามวันที่ออก (บรรทัด "ใบลดหนี้ −xxx" ในตารางรายวัน + สรุปช่วง) · อ่านพลาดต้องฟ้อง (D89)
+    const creditNotes = await fetchAllRows<Record<string, unknown>>(async (from, to) => {
+      const q = ranged(
+        supabase.from("bar_credit_note").select("cn_no, cn_date, total_amount, status", from === 0 ? { count: "exact" } : undefined).eq("entity_id", entity).eq("status", "ปกติ"),
+        "cn_date",
+        input,
+      );
+      const { data, error, count } = await q.order("cn_no", { ascending: true }).range(from, to);
+      return { data: data ?? [], error: error ? { message: mapDbError(error) } : null, count };
+    }, { label: "ใบลดหนี้" });
+    // D228 — ใบลดหนี้ปกติตามวันที่ใบกำกับเดิม (ปุ่ม "ถอน" ของวันนั้นเทา + เหตุผลบนจอ · ฝาแฝดด่าน fn_bar_unpost_day)
+    const cnByRef = await fetchAllRows<Record<string, unknown>>(async (from, to) => {
+      const q = ranged(
+        supabase.from("bar_credit_note").select("cn_no, ref_date, status", from === 0 ? { count: "exact" } : undefined).eq("entity_id", entity).eq("status", "ปกติ"),
+        "ref_date",
+        input,
+      );
+      const { data, error, count } = await q.order("cn_no", { ascending: true }).range(from, to);
+      return { data: data ?? [], error: error ? { message: mapDbError(error) } : null, count };
+    }, { label: "ใบลดหนี้ตามวันที่ใบเดิม" });
+
     return okOf({
       taxFull,
+      creditNotes,
+      cnByRef,
       labUses,
       labCats: labCats.data ?? [],
       sales,

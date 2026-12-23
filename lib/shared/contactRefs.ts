@@ -15,6 +15,7 @@ export const CONTACT_REF_TABLES = [
   { table: "wht_certificates", column: "contact_id", label: "หนังสือรับรองหัก ณ ที่จ่าย (50ทวิ)" },
   { table: "sales_orders", column: "customer_id", label: "ใบเสนอราคา/ออเดอร์ฝั่งขาย" },
   { table: "bar_tax_invoice", column: "contact_id", label: "ใบกำกับภาษีเต็มรูปของบาร์" },
+  { table: "bar_credit_note", column: "contact_id", label: "ใบลดหนี้ของบาร์" },
 ] as const;
 
 export type ContactRefTable = (typeof CONTACT_REF_TABLES)[number]["table"];
