@@ -70,7 +70,11 @@ const BAR: Record<string, string[]> = {
   bar_receive: ["id"], bar_sale: ["sale_no"], bar_sale_item: ["sale_no", "line_no"], bar_move: ["id"], bar_post: ["id"],
   // D224 (0132) — ใบกำกับภาษีเต็มรูป · 🪤 เติมหลังลง 0132 แล้ว: snapshot ก่อนหน้านี้ไม่มีคีย์นี้ (เทียบกับไฟล์เก่า = ขึ้นต่าง 1 คีย์ ตามคาด)
   bar_tax_invoice: ["id"],
+  // D228 (0134) — ใบลดหนี้ · ก่อนลง 0134 ยังไม่มีตาราง = นับเป็นว่าง (ก่อน/หลังเทียบกันได้ ถ้ายังไม่มีใครออกใบ)
+  bar_credit_note: ["id"],
 };
+/** ตารางที่ migration ล่าสุดเพิ่ม — ยังไม่มีใน DB = ว่าง (ไม่ล้มทั้ง snapshot) */
+const NEW_TABLES = new Set(["bar_credit_note"]);
 /** ค่าตั้งบาร์ที่ 0120 ย้ายไปผูกกิจการ (ฝาแฝด BAR_SETTING_KINDS — bar_entity ไม่อยู่ในนี้) */
 const BAR_KINDS = [
   "bar_revenue_account", "bar_cash_account", "bar_income_cat", "bar_promptpay_type", "bar_promptpay_id",
@@ -95,7 +99,13 @@ async function snapshot(db: SupabaseClient) {
     // 1) ทุกตารางบาร์ ทุกคอลัมน์ (ต่อกิจการ)
     const barEnts = new Set<string>();
     for (const [tb, pk] of Object.entries(BAR)) {
-      const rows = await readAll(db, tb, "*", ["entity_id", ...pk], { tenant_id: t });
+      let rows: Row[];
+      try {
+        rows = await readAll(db, tb, "*", ["entity_id", ...pk], { tenant_id: t });
+      } catch (e) {
+        if (!NEW_TABLES.has(tb) || !/does not exist|schema cache|PGRST205|42P01/i.test(String(e))) throw e;
+        rows = [];
+      }
       for (const r of rows) barEnts.add(String(r.entity_id));
       per[tb] = { n: rows.length, h: hash(rows.map((r) => JSON.stringify(r)).sort()) };
     }
@@ -129,8 +139,10 @@ async function snapshot(db: SupabaseClient) {
     const today = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
     const next: Record<string, string> = {};
     for (const e of [...barEnts].sort()) {
-      for (const dt of ["bar_bill", "bar_rcpt", "bar_tax"]) {   // bar_tax = D224 (0132)
+      for (const dt of ["bar_bill", "bar_rcpt", "bar_tax", "bar_cn"]) {   // bar_tax = D224 (0132) · bar_cn = D228 (0134)
         const cfg = await db.rpc("fn_doc_cfg_get", { p_tenant: t, p_type: dt, p_entity: e });
+        // bar_cn ก่อนลง 0134 = ชนิดที่ DB ยังไม่รู้จัก → จด "absent" (หลังลงจะเป็นเลข BCN… = ต่างตามคาด)
+        if ((cfg.error || cfg.data == null) && dt === "bar_cn") { next[`${e}|${dt}`] = "absent"; continue; }
         if (cfg.error) throw new Error(`fn_doc_cfg_get ${dt}: ${cfg.error.message}`);
         const c = cfg.data as Record<string, unknown>;
         const peek = await db.rpc("fn_doc_peek", {

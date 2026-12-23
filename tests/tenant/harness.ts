@@ -104,6 +104,8 @@ export const TENANT_TABLES = [
   "bar_receive", "bar_sale", "bar_sale_item", "bar_move", "bar_post",
   // D224 — ใบกำกับภาษีเต็มรูป (หลัง bar_sale + contacts)
   "bar_tax_invoice",
+  // D228 — ใบลดหนี้ (หลัง bar_tax_invoice)
+  "bar_credit_note",
   "pay_inputs", "pay_components", "pay_rates", "pay_variables", "pay_post_legs",
   "employees", "payroll_periods", "payroll_items",
   "report_runs", "excise_month_close", "doc_numbering", "edit_log", "profiles",

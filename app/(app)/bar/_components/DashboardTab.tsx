@@ -14,7 +14,8 @@ import {
 import { businessDate } from "@/lib/bar/businessDate";
 import { Card, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
-import { dashboardAction, postDayAction, unpostDayAction } from "../actions";
+import { dashboardAction, postDayAction, unpostDayAction, vatFiledMonthsAction } from "../actions";
+import { unpostBlockReason, unpostConfirmDetail } from "@/lib/bar/creditNote";
 import { taxFullCountByDay, taxFullDayText } from "@/lib/bar/taxInvoice";
 import { labSummary, labDashboardText, labCategories, type LabUse } from "@/lib/bar/lab";
 import { unpostedText, unpostedTotal } from "@/lib/bar/posting";
@@ -78,6 +79,12 @@ export function DashboardTab({
   const [taxFull, setTaxFull] = useState<Map<string, number>>(new Map());
   const [customers, setCustomers] = useState<CustRow[]>([]);
   const [openBills, setOpenBills] = useState(0);
+  /**
+   * D228 ส่วน ค — งวด ภพ.30 ที่ยื่นแล้ว (ปุ่ม "ถอน" เทาพร้อมเหตุผล · ด่านจริงอยู่ใน fn_bar_unpost_day)
+   * null = บัญชีผู้ใช้นี้อ่าน tax_filings ไม่ได้ (ไม่มี acct.read) หรืออ่านพลาด — 🚨 ไม่ใช่ "ยังไม่ยื่น" (D89)
+   */
+  const [filedMonths, setFiledMonths] = useState<string[] | null>(null);
+  const [filedErr, setFiledErr] = useState<string | null>(null);
   const [labText, setLabText] = useState("");
   /**
    * ช่วงของข้อมูลที่โหลดมาแล้ว
@@ -95,7 +102,17 @@ export function DashboardTab({
     setBusy(true);
     setMsg(null);
     try {
-      const res = await dashboardAction(entityId, { from: r.from, to: r.to, prev: r.from && r.to ? comparisonRange(kind, r.from, r.to) : undefined });
+      const [res, fm] = await Promise.all([
+        dashboardAction(entityId, { from: r.from, to: r.to, prev: r.from && r.to ? comparisonRange(kind, r.from, r.to) : undefined }),
+        vatFiledMonthsAction(entityId),
+      ]);
+      if (fm.ok) {
+        setFiledMonths((fm.data as { filedMonths: string[] | null }).filedMonths);
+        setFiledErr(null);
+      } else {
+        setFiledMonths(null);
+        setFiledErr(fm.error ?? "อ่านไม่สำเร็จ");
+      }
       if (!res.ok) {
         setMsg({ ok: false, text: res.error ?? "โหลดข้อมูลไม่สำเร็จ" });
         return;
@@ -217,7 +234,8 @@ export function DashboardTab({
   async function unpostDay(date: string) {
     const ok = await ask({
       title: `ถอนการลงบัญชีของวัน ${df.date(date)}?`,
-      detail: "บิลบัญชีของวันนั้นจะถูกยกเลิก (ไม่ลบทิ้ง) แล้วลงบัญชีใหม่ได้",
+      // D228 Q3 — เดือนก่อน/อ่านสถานะการยื่นไม่ได้ = เตือนในกล่อง (ไม่บล็อก)
+      detail: unpostConfirmDetail(date, today, filedMonths),
       confirmText: "ถอนการลงบัญชี",
       danger: true,
     });
@@ -319,6 +337,12 @@ export function DashboardTab({
                 ยังไม่ได้ตั้ง <b>บัญชีที่รายได้บาร์เข้า</b> — ไปตั้งที่แท็บ <b>ตั้งค่าบาร์</b> ก่อน
               </p>
             )}
+            {/* D228 — อ่านสถานะการยื่นพลาด ต้องฟ้อง (D89) · ด่านถอนใน DB ยังทำงานอยู่ */}
+            {filedErr && (
+              <p className="mb-2 text-xs text-warn">
+                อ่านสถานะการยื่น ภพ.30 ไม่สำเร็จ ({filedErr}) — ปุ่มถอนยังกดได้ แต่ถ้าเดือนนั้นยื่นแล้ว ระบบจะไม่ให้ถอน
+              </p>
+            )}
             {days.length === 0 ? (
               <Empty>— ยังไม่มีบิลที่ปิดแล้วในช่วงนี้ —</Empty>
             ) : (
@@ -337,6 +361,8 @@ export function DashboardTab({
                   <tbody>
                     {days.map((d) => {
                       const post = postMap.get(d.date);
+                      // D228 ส่วน ค — เดือนที่ยื่น ภพ.30 แล้ว ถอนไม่ได้ (เหตุผลบนจอ · D83)
+                      const unpostBlock = unpostBlockReason(d.date, filedMonths, df.month);
                       return (
                         <tr key={d.date}>
                           <td className="whitespace-nowrap text-ink">
@@ -361,17 +387,22 @@ export function DashboardTab({
                           </td>
                           <td className="whitespace-nowrap">
                             {d.state === "posted" ? (
-                              <div className="flex items-center gap-2">
-                                <Badge tone="ok">ลงแล้ว</Badge>
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() => void unpostDay(d.date)}
-                                  title={post ? `บิลบัญชี: ${post.tx_ids.join(" · ")}` : undefined}
-                                  className="text-xs text-crit hover:underline disabled:opacity-50"
-                                >
-                                  ถอน
-                                </button>
+                              <div>
+                                <div className="flex items-center gap-2">
+                                  <Badge tone="ok">ลงแล้ว</Badge>
+                                  <button
+                                    type="button"
+                                    disabled={busy || Boolean(unpostBlock)}
+                                    onClick={() => void unpostDay(d.date)}
+                                    title={post ? `บิลบัญชี: ${post.tx_ids.join(" · ")}` : undefined}
+                                    className="text-xs text-crit hover:underline disabled:opacity-50 disabled:no-underline"
+                                  >
+                                    ถอน
+                                  </button>
+                                </div>
+                                {unpostBlock && (
+                                  <div className="mt-1 max-w-[18rem] whitespace-normal text-xs text-muted">{unpostBlock}</div>
+                                )}
                               </div>
                             ) : (
                               <div className="flex items-center gap-2">
