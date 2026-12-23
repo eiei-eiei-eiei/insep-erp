@@ -156,6 +156,14 @@ describe("D229 — ตัวกลางได้ 44px เฉพาะจอส�
     expect(code("app/(app)/_components/EntitySwitcher.tsx")).toContain("pointer-coarse:h-11");
   });
 
+  it("แท็บ /platform: 44 บนจอสัมผัส · จอคอม py-1.5 ทุกความกว้าง (เลิก 44 ตามความกว้าง < sm)", () => {
+    const tabs = code("app/(platform)/_components/platform-tabs.tsx");
+    expect(tabs).toContain("pointer-coarse:min-h-[44px]");
+    expect(tabs).toMatch(/className=\{`rounded px-3 py-1\.5 /);
+    expect(tabs).not.toMatch(BARE_44);
+    expect(tabs).not.toContain("leading-[44px]");
+  });
+
   it("globals.css: ช่องติ๊ก/radio 20px + label ที่ครอบสูง ≥ 44 — อยู่ใน @media (pointer: coarse) ของ layer base", () => {
     const css = read("app/globals.css");
     const block = css.slice(css.indexOf("@media (pointer: coarse)"));
@@ -200,14 +208,13 @@ describe("D229 — ตัวกลางได้ 44px เฉพาะจอส�
 
 describe("D229 — ไม่มีปุ่ม 44 แบบ 'ตามความกว้างจอ' (sm:min-h-0) หลงเหลือ นอกไฟล์ที่รอรอบตาม", () => {
   /**
-   * 🍸 บาร์รอ D228 · /platform ยังไม่ได้ย้าย — ย้ายแล้วลบออกจากลิสต์ (ลิสต์ยาวขึ้น = แดง)
+   * 🍸 บาร์รอ D231 (เซสชันบาร์ย้ายเอง) · /platform ย้ายแล้ว (รอบตาม D229) — ย้ายแล้วลบออกจากลิสต์ (ลิสต์ยาวขึ้น = แดง)
    * ★ ห้ามเติมไฟล์ใหม่เข้าลิสต์ — ปุ่มใหม่ใช้ Button/RowBtn/TextBtn/ToggleChip ที่ได้ 44 บนจอสัมผัสเอง
    */
   const PENDING = new Set([
     "app/(app)/bar/_components/LabTab.tsx",
     "app/(app)/bar/_components/RecipeEditor.tsx",
     "app/(app)/bar/_components/StockTab.tsx",
-    "app/(platform)/_components/platform-tabs.tsx",
   ]);
   const walk = (dir: string): string[] =>
     fs.readdirSync(path.join(process.cwd(), dir), { withFileTypes: true }).flatMap((e) => {
@@ -245,6 +252,16 @@ describe("D229 — ปุ่มเขียนเองนอกบาร์ย�
     "app/(app)/payroll/_components/ConfigTab.tsx",
     "app/(app)/payroll/_components/PeriodTab.tsx",
     "app/(app)/settings/_components/AppDisplayCard.tsx",
+    // รอบตาม D229 (2026-12-23) — ค้นบิล/ลูกหนี้ย้ายใน D230 แล้ว · /platform · ปุ่มตัวหนังสือที่หลงเหลือ
+    "app/(app)/accounting/_components/BillsTab.tsx",
+    "app/(app)/accounting/_components/ApArTab.tsx",
+    "app/(app)/accounting/_components/AdvanceCard.tsx",
+    "app/(app)/payroll/_components/EmployeesTab.tsx",
+    "app/(platform)/_components/platform-tabs.tsx",
+    "app/(platform)/platform/_components/platform-manager.tsx",
+    "app/(platform)/platform/billing/_components/billing-manager.tsx",
+    "app/(platform)/platform/connector/_components/connector-manager.tsx",
+    "app/(app)/sales/_components/InstallmentEditor.tsx",
   ];
   const buttonTags = (src: string) => tagsOf(src, "<button");
 

@@ -8,6 +8,7 @@ import {
 } from "@/lib/sales/installments";
 
 import { Button } from "@/lib/shared/page";
+import { ToggleChip } from "@/lib/shared/ui";
 /**
  * ตัวแก้แผนงวด (D146) — ใช้ทั้งในใบเสนอราคา (เฟส 3b) และป๊อปอัพปรับงวดของออเดอร์ (เฟส 3c)
  *
@@ -91,16 +92,13 @@ export function InstallmentEditor({
     }
   };
 
-  const tab = (on: boolean) =>
-    `rounded px-2 py-0.5 ${on ? "bg-brand text-on-brand" : "border border-line text-muted hover:bg-raised hover:text-ink"}`;
-
   return (
     <div className="space-y-2 text-xs">
       {ctx.isVat && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-faint">กรอกจำนวนเงินเป็น</span>
-          <button type="button" onClick={() => setBasis("incl")} className={tab(basis === "incl")} aria-pressed={basis === "incl"}>รวม VAT</button>
-          <button type="button" onClick={() => setBasis("ex")} className={tab(basis === "ex")} aria-pressed={basis === "ex"}>ก่อน VAT</button>
+          <ToggleChip look="mini" on={basis === "incl"} onClick={() => setBasis("incl")}>รวม VAT</ToggleChip>
+          <ToggleChip look="mini" on={basis === "ex"} onClick={() => setBasis("ex")}>ก่อน VAT</ToggleChip>
         </div>
       )}
       <div className="overflow-x-auto">

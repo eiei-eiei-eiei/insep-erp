@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { getAdvancesAction, clearAdvancesAction, unclearAdvancesAction, advanceToPersonalAction } from "../actions";
 import type { Bootstrap } from "./types";
 import { Card, Field, RowBtn, Select, TextInput, fmt, todayISO, useSaver, useRead, LoadError } from "./ui";
-import { CellCheck, useConfirm } from "@/lib/shared/ui";
+import { CellCheck, TextBtn, useConfirm } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { can, toRole } from "@/lib/shared/roles";
 import {
@@ -156,9 +156,9 @@ export function AdvanceCard({ boot, entityId, active }: { boot: Bootstrap; entit
             </table>
           </div>
           {data.cleared.length > 10 && (
-            <button type="button" onClick={() => setShowAllCleared((v) => !v)} className="mt-2 text-sm text-muted hover:underline">
+            <TextBtn tone="inherit" onClick={() => setShowAllCleared((v) => !v)} className="mt-2 text-sm text-muted hover:underline">
               {showAllCleared ? "แสดงแค่ 10 รายการล่าสุด" : `แสดงทั้งหมด ${data.cleared.length} รายการ`}
-            </button>
+            </TextBtn>
           )}
         </Card>
       )}
