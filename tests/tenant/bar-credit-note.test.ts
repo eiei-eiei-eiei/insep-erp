@@ -7,6 +7,7 @@ import {
   barCnCtx, barCnTotals, type BarCnInput, type BarPriorCn,
 } from "../../lib/bar/creditNote";
 import type { PartialResult } from "../../lib/shared/creditNote";
+import { taxReportBundleFor } from "../../lib/accounting/reportLoaders";
 
 /**
  * ใบลดหนี้/เปลี่ยนใบกำกับเต็มรูปบาร์ในเดือนที่ยื่น ภพ.30 แล้ว (D228 · migration 0134) — DB จริง (D79)
@@ -300,6 +301,27 @@ describe("ส่วน ข — ใบลดหนี้", () => {
       refund_account: ACC, restock: false, pre: 10, vat: 0.7, total: 10.7, items: [],
     });
     expect(error?.message).toMatch(/ลดได้ไม่เกินยอดที่เหลือ/);
+  });
+
+  it("ภพ.30 (ตัวโหลดจริง): ใบลดหนี้ปกติ = แถวติดลบเดือนที่ออก · ใบที่ยกเลิกไม่โผล่ · เดือนของใบเดิมไม่ขยับ", async () => {
+    const cns = must("ใบลดหนี้ทั้งหมด", await admin().from("bar_credit_note").select("cn_no, status, diff_value, vat_amount")
+      .eq("tenant_id", T.tenantId).eq("entity_id", EA)) as Row[];
+    const live = cns.filter((c) => c.status === "ปกติ").map((c) => String(c.cn_no)).sort();
+    const dead = cns.filter((c) => c.status === "ยกเลิก").map((c) => String(c.cn_no));
+    expect(live.length).toBe(3); // positive control — 3 ใบปิดยอดของข้อก่อน
+    expect(dead.length).toBe(2); // cn1 + cnN ถูกยกเลิกแล้ว
+    const cur = (await taxReportBundleFor(cMain, TODAY.slice(0, 7), EA)).taxReport;
+    const cnRows = cur.sales.filter((s) => s.invoiceNo.startsWith("BCN"));
+    expect(cnRows.map((s) => s.invoiceNo).sort()).toEqual(live);
+    expect(cnRows.every((s) => s.amount < 0 && s.vat < 0 && s.name === BUYER.name)).toBe(true);
+    const sum = (k: "amount" | "vat") => Math.round(cnRows.reduce((t, s) => t + s[k], 0) * 100) / 100;
+    expect([sum("amount"), sum("vat")]).toEqual([-1000, -70]);
+    // ยอดรวม VAT คิดรอบเดียวจากยอดรวม (กติกาเหล็ก) — เดือนนี้ไม่มีขายอื่น ⇒ −1000 × 7% = −70
+    expect([cur.totalSalesAmount, cur.totalSalesVat]).toEqual([-1000, -70]);
+    // เดือนของใบเดิม (ยื่นแล้ว) ยังมีแถวผู้ซื้อ 1000/70 เต็ม ไม่ถูกหักย้อนหลัง
+    const old = (await taxReportBundleFor(cMain, DF.slice(0, 7), EA)).taxReport.sales;
+    expect(old.find((s) => s.invoiceNo === S.taxF)).toMatchObject({ amount: 1000, vat: 70, name: BUYER.name });
+    expect(old.some((s) => s.amount < 0)).toBe(false);
   });
 });
 
