@@ -10,8 +10,9 @@ import { type OrderAction, type ActionPayload } from "@/lib/sales/orders";
 import { revenueAccountFor } from "@/lib/sales/cashAccount";
 import { PAY_METHODS } from "@/lib/sales/payments";
 import { planError, planRowAmounts, percentToStore, isSent, type PlanRowInput } from "@/lib/sales/installments";
-import { getSalesBootstrap, getOrders, getOrderItems, getOrderPayments, getOrderPlan, getPendingWarehouse, getWarehouseStock, getSyncHistory, getOrderState, getSaleMenuFull, getMenuLinkOptions, getCancelPlan, getCreditNotes, getCreditNoteNos, getPartialCreditPlan, getVoidPaymentPlan, getVoidedPaymentPrint } from "./data";
+import { getSalesBootstrap, getOrders, getOrderItems, getOrderPayments, getOrderPlan, getPendingWarehouse, getWarehouseStock, getSyncHistory, getOrderState, getSaleMenuFull, getMenuLinkOptions, getCancelPlan, getCreditNotes, getCreditNoteNos, getPartialCreditPlan, getVoidPaymentPlan, getVoidedPaymentPrint, getCreditNoteVoidPlan } from "./data";
 import { voidReasonError } from "@/lib/sales/voidPayment";
+import { cnVoidBlockText } from "@/lib/sales/voidCreditNote";
 import { cancelMode, cnInputError, cnReasonText, cnTotals, partialTotals, CANCEL_AFTER_PARTIAL_TEXT, type CnReason } from "@/lib/sales/creditNote";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
@@ -442,8 +443,10 @@ export async function getCancelPlanAction(quNo: string) {
     totals: cnTotals(vatBills),
     today,
     accounts: accountsFor(plan.accounts, plan.entityId).map((a) => a.account_name),
-    /** D160 — มีใบลดหนี้บางส่วนแล้ว = ยกเลิกทั้งออเดอร์ไม่ได้ (RPC บังคับซ้ำ) */
-    partialBlocked: cns.some((c) => c.kind !== "cancel") ? CANCEL_AFTER_PARTIAL_TEXT : null,
+    /** D160 — มีใบลดหนี้บางส่วนแล้ว = ยกเลิกทั้งออเดอร์ไม่ได้ (RPC บังคับซ้ำ) · D232 ใบที่ยกเลิกไม่นับ */
+    partialBlocked: cns.some((c) => c.kind !== "cancel" && !c.voided) ? CANCEL_AFTER_PARTIAL_TEXT : null,
+    /** D232 Q4 — เดือนที่ยื่น ภพ.30 แล้ว (ห้ามลงวันที่ใบลดหนี้ในเดือนเหล่านี้) */
+    filedVatMonths: plan.filedVatMonths,
   };
 }
 export async function getCreditNotesAction(quNo: string) {
@@ -462,6 +465,8 @@ export async function getPartialCreditPlanAction(quNo: string) {
     whtPercent: plan.whtPercent,
     today: bangkokDateISO(),
     accounts: accountsFor(plan.accounts, plan.entityId).map((a) => a.account_name),
+    /** D232 Q4 */
+    filedVatMonths: plan.filedVatMonths,
   };
 }
 
@@ -477,7 +482,7 @@ export async function issueCreditNoteAction(
 ): Promise<SaveResult> {
   const plan = await getPartialCreditPlan(quNo);
   if (plan.status !== "ปิดการขาย") return fail("ออกใบลดหนี้บางส่วนได้เฉพาะออเดอร์ที่ปิดการขายแล้ว");
-  const bad = cnInputError({ ...meta, bills: plan.bills, today: bangkokDateISO() });
+  const bad = cnInputError({ ...meta, bills: plan.bills, today: bangkokDateISO(), filedVatMonths: plan.filedVatMonths });
   if (bad) return fail(bad);
   const t = partialTotals(input, { bills: plan.bills, prior: plan.prior, items: plan.items, grandTotal: plan.grandTotal, whtPercent: plan.whtPercent });
   if (typeof t === "string") return fail(t);
@@ -502,6 +507,86 @@ export async function getCreditNoteNosAction() {
   return getCreditNoteNos();
 }
 
+// ── D232 — ยกเลิกใบลดหนี้ที่ออกผิด · ออกใบใหม่แทน ───────────────────────────────────
+/** ข้อมูลกล่อง "ใบลดหนี้" ของออเดอร์ — ทุกใบ + สถานะเงินคืน + เดือนที่ยื่น ภพ.30 + บัญชีคืนเงิน */
+export async function getCreditNoteVoidPlanAction(quNo: string) {
+  const plan = await getCreditNoteVoidPlan(quNo);
+  return {
+    entityId: plan.entityId,
+    cns: plan.cns,
+    txById: plan.txById,
+    filedVatMonths: plan.filedVatMonths,
+    today: bangkokDateISO(),
+    accounts: accountsFor(plan.accounts, plan.entityId).map((a) => a.account_name),
+  };
+}
+
+/**
+ * ยกเลิกใบลดหนี้บางส่วน (คืนสินค้า/ลดราคา) — ใบล่าสุดของออเดอร์เท่านั้น
+ * ★ ด่านทั้งหมดอยู่ `fn_sales_cn_void_row` (0137 · ผ่าน fn_sales_void_credit_note: sales.config + entity_guard)
+ * ★ ผล: บิลลดหนี้ "ยกเลิก" + ปล่อยคีย์ (D195) · สต็อกที่รับคืนถูกหักกลับ (คลังติดลบได้ — Q3) · แถวใบคงไว้ (เลขไม่ใช้ซ้ำ)
+ */
+/**
+ * ด่านของใบเดิม เรียงเดียวกับ `fn_sales_cn_void_row`: ยกเลิกแล้ว → ไม่ใช่ใบล่าสุด → เดือนที่ยื่น → ชนิด → เหตุผล
+ * (สิทธิ์ sales.config ให้ RPC ตัดสิน) · 0138: ใบใหม่ (cnInputError) ตรวจหลังด่านนี้ — ลำดับเดียวกับ fn_sales_replace_cancel_cn
+ */
+async function cnVoidGate(quNo: string, cnNo: string, mode: "void" | "replace", reason: string) {
+  const plan = await getCreditNoteVoidPlan(quNo);
+  const rows = plan.cns.map((c) => ({ cnNo: c.cnNo, kind: c.kind, cnDate: c.cnDate, createdAt: c.createdAt, voided: c.voided }));
+  const err = cnVoidBlockText({ canConfig: true, cnNo, rows, filedMonths: plan.filedVatMonths, mode }) ?? voidReasonError(reason);
+  return { plan, err };
+}
+
+export async function voidCreditNoteAction(input: { entityId: string; quNo: string; cnNo: string; reason: string }): Promise<SaveResult> {
+  const { err } = await cnVoidGate(input.quNo, input.cnNo, "void", input.reason);
+  if (err) return fail(err);
+  const supabase = await db();
+  const { data, error } = await supabase.rpc("fn_sales_void_credit_note", {
+    p_entity: input.entityId,
+    p_cn_no: input.cnNo,
+    p_reason: input.reason.trim(),
+  });
+  if (error) return fail(mapDbError(error));
+  revalidatePath("/sales");
+  revalidatePath("/accounting");
+  return { ok: true, data };
+}
+
+/**
+ * ออกใบใหม่แทนใบลดหนี้จากการยกเลิกทั้งออเดอร์ (Q1) — ยอดคัดลอกจากใบเดิมใน SQL · แก้ได้แค่ วันที่ · เหตุ · บัญชีคืนเงิน
+ * ★ ด่านใบเดิมก่อน (cnVoidGate) แล้วค่อยตรวจใบใหม่ด้วยตัวเดียวกับตอนออก (cnInputError) · RPC ตรวจซ้ำลำดับเดียวกัน (0138)
+ */
+export async function replaceCancelCreditNoteAction(input: {
+  entityId: string; quNo: string; cnNo: string; reason: string;
+  credit: { reason: string; detail: string; date: string; refundAccount: string };
+}): Promise<SaveResult> {
+  const { plan, err } = await cnVoidGate(input.quNo, input.cnNo, "replace", input.reason);
+  if (err) return fail(err);
+  const old = plan.cns.find((c) => c.cnNo === input.cnNo);
+  if (!old) return fail(`ไม่พบใบลดหนี้เลขที่ ${input.cnNo}`);
+  // บิลอ้างอิงของใบเดิม (วันที่ใบกำกับ + VAT) — ตรวจ "ไม่ก่อนวันที่ใบกำกับเดิม" ชุดเดียวกับตอนออก
+  const bills = old.refs.map((r) => ({ txId: r.docNo, date: r.date, taxInvoiceNo: r.docNo, taxInvoiceDate: r.date, preVat: r.preVat, vat: r.vat, net: 0, wht: 0 }));
+  const bad = cnInputError({ ...input.credit, bills, today: bangkokDateISO(), filedVatMonths: plan.filedVatMonths });
+  if (bad) return fail(bad);
+  const supabase = await db();
+  const { data, error } = await supabase.rpc("fn_sales_replace_cancel_cn", {
+    p_entity: input.entityId,
+    p_cn_no: input.cnNo,
+    p_credit: {
+      reason: input.credit.reason,
+      detail: input.credit.detail.trim(),
+      date: input.credit.date,
+      refund_account: input.credit.refundAccount,
+      reason_text: cnReasonText(input.credit.reason as CnReason, input.credit.detail),
+    },
+    p_reason: input.reason.trim(),
+  });
+  if (error) return fail(mapDbError(error));
+  revalidatePath("/sales");
+  revalidatePath("/accounting");
+  return { ok: true, data };
+}
+
 // ── ยกเลิกออเดอร์ + ย้อน side effect (role main) ─────────────────────────────
 /**
  * `credit` = ออกใบลดหนี้แทนการยกเลิกบิลรายรับเดิม (D159) · ไม่ส่ง = ยกเลิกแบบเดิม
@@ -516,7 +601,7 @@ export async function cancelOrderAction(
   let p_credit: Record<string, string> | null = null;
   if (credit) {
     const plan = await getCancelPlan(quNo);
-    const bad = cnInputError({ ...credit, bills: plan.bills, today: bangkokDateISO() });
+    const bad = cnInputError({ ...credit, bills: plan.bills, today: bangkokDateISO(), filedVatMonths: plan.filedVatMonths });
     if (bad) return fail(bad);
     p_credit = {
       reason: credit.reason,

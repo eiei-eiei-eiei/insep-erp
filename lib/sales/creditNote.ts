@@ -37,11 +37,32 @@ export function cancelMode(bills: CnBill[], todayMonth: string, filedVatMonths: 
   return locked ? "credit_note" : "choice";
 }
 
-/** ตรวจก่อนออก · null = ผ่าน */
-export function cnInputError(x: { reason: string; detail: string; date: string; bills: CnBill[]; today: string }): string | null {
+/** เดือน yyyy-MM → MM/YYYY (รูปแบบของข้อความ raise ใน SQL · จอส่งตัวจัดรูปตามค่าตั้งแอปเข้ามาแทน D161) */
+export const mmYyyy = (period: string) => `${period.slice(5, 7)}/${period.slice(0, 4)}`;
+
+/**
+ * D232 Q4 — ใบลดหนี้ลงวันที่ในเดือนที่ยื่น ภพ.30 แล้ว = ห้าม
+ * 🔴 เดิมไม่เช็ค ⇒ เลือกวันย้อนไปเดือนที่ยื่นแล้ว = ภาษีขายของงวดที่ยื่นเปลี่ยนเงียบ ๆ
+ * 🚨 ฝาแฝดข้อความ raise ใน `fn_cancel_order` · `fn_sales_credit_note` · `fn_sales_replace_cancel_cn` (0138)
+ * 0138: เดิม "…ในเดือนปัจจุบันแทน" แนะผิดเมื่อเดือนปัจจุบันเองก็ยื่นแล้ว ⇒ "เดือนที่ยังไม่ยื่น ภพ.30" ถูกทุกกรณี
+ */
+export const CN_DATE_FILED_TAIL = "ยื่นแล้ว — ลงวันที่ใบลดหนี้ในเดือนที่ยังไม่ยื่น ภพ.30";
+export function cnDateFiledText(date: string, fmtMonth: (period: string) => string = mmYyyy): string {
+  return `ภพ.30 เดือน ${fmtMonth(monthOf(date))} ${CN_DATE_FILED_TAIL}`;
+}
+
+/**
+ * ตรวจก่อนออก · null = ผ่าน
+ * `filedVatMonths` = เดือนที่ยื่น ภพ.30 แล้วของกิจการ (D232 Q4) · ไม่ส่ง = ไม่ตรวจข้อนี้ (DB ตัดสินซ้ำเสมอ)
+ */
+export function cnInputError(x: {
+  reason: string; detail: string; date: string; bills: CnBill[]; today: string;
+  filedVatMonths?: readonly string[] | null; fmtMonth?: (period: string) => string;
+}): string | null {
   const latest = x.bills.map((b) => b.taxInvoiceDate || b.date).sort().at(-1);
   const common = cnCommonError({ reason: x.reason, detail: x.detail, date: x.date, today: x.today, latest });
   if (common) return common;
+  if (x.filedVatMonths?.includes(monthOf(x.date))) return cnDateFiledText(x.date, x.fmtMonth);
   if (!x.bills.some((b) => b.vat > 0)) return "ออเดอร์นี้ไม่มีใบกำกับภาษีให้ลดหนี้";
   return null;
 }

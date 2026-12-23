@@ -550,9 +550,18 @@ export type CreditNoteRow = {
   /** รายการที่คืน (kind = return) */
   items: { id: number; name: string; qty: number; price: number }[];
   restocked: boolean;
+  /** D232 — ยกเลิกแล้วไม่ลบแถว (เลขไม่ใช้ซ้ำ) · พิมพ์ซ้ำได้พร้อมตรายกเลิก */
+  voided: boolean;
+  voidedAt: string;
+  voidReason: string;
+  /** D232 — ใบนี้ออกแทนใบเลขที่ (ออกใบใหม่แทน) */
+  replacesCnNo: string;
+  txId: string;
+  /** เวลาที่ออก — ตัดสิน "ใบล่าสุด" (D232) */
+  createdAt: string;
 };
 
-const CN_COLS = "cn_no, qu_no, cn_date, reason_text, refs, original_value, correct_value, diff_value, vat_amount, total_amount, refund_amount, wht_amount, refund_account, kind, items, restocked";
+const CN_COLS = "cn_no, qu_no, cn_date, reason_text, refs, original_value, correct_value, diff_value, vat_amount, total_amount, refund_amount, wht_amount, refund_account, kind, items, restocked, status, voided_at, void_reason, replaces_cn_no, tx_id, created_at";
 function mapCreditNote(r: Record<string, unknown>): CreditNoteRow {
   const refs = (r.refs as Record<string, unknown>[] | null) ?? [];
   return {
@@ -574,6 +583,12 @@ function mapCreditNote(r: Record<string, unknown>): CreditNoteRow {
       id: Number(x.id) || 0, name: (x.name as string) ?? "", qty: Number(x.qty) || 0, price: Number(x.price) || 0,
     })),
     restocked: Boolean(r.restocked),
+    voided: r.status === "ยกเลิก",
+    voidedAt: (r.voided_at as string) ?? "",
+    voidReason: (r.void_reason as string) ?? "",
+    replacesCnNo: (r.replaces_cn_no as string) ?? "",
+    txId: (r.tx_id as string) ?? "",
+    createdAt: (r.created_at as string) ?? "",
   };
 }
 
@@ -587,12 +602,13 @@ export async function getCreditNotes(quNo: string): Promise<CreditNoteRow[]> {
   return (data ?? []).map((r) => mapCreditNote(r as Record<string, unknown>));
 }
 
-/** เลขใบลดหนี้ของทุกออเดอร์ (qu_no → เลขทุกใบ) — ปุ่ม พิมพ์ใบลดหนี้ */
-export async function getCreditNoteNos(): Promise<Record<string, string[]>> {
+/** เลขใบลดหนี้ของทุกออเดอร์ (qu_no → ทุกใบ รวมใบที่ยกเลิก · D232) — ปุ่ม ใบลดหนี้ */
+export type CnNoRow = { cnNo: string; voided: boolean };
+export async function getCreditNoteNos(): Promise<Record<string, CnNoRow[]>> {
   const supabase = await db();
-  const data = mustRead(await supabase.from("sales_credit_notes").select("qu_no, cn_no").order("cn_no"), "เลขใบลดหนี้");
-  const out: Record<string, string[]> = {};
-  for (const r of data ?? []) (out[r.qu_no as string] ??= []).push(r.cn_no as string);
+  const data = mustRead(await supabase.from("sales_credit_notes").select("qu_no, cn_no, status").order("cn_no"), "เลขใบลดหนี้");
+  const out: Record<string, CnNoRow[]> = {};
+  for (const r of data ?? []) (out[r.qu_no as string] ??= []).push({ cnNo: r.cn_no as string, voided: r.status === "ยกเลิก" });
   return out;
 }
 
@@ -605,7 +621,8 @@ export async function getPartialCreditPlan(quNo: string) {
   const base = await getCancelPlan(quNo);
   const [items, prior, order] = await Promise.all([
     supabase.from("sales_order_items").select("id, item_name, qty, price").eq("qu_no", quNo).order("id"),
-    supabase.from("sales_credit_notes").select("diff_value, vat_amount, total_amount, wht_amount, items").eq("qu_no", quNo),
+    // ★ D232: ใบที่ยกเลิกไม่นับ (ฝาแฝดกรองใน fn_sales_credit_note 0137)
+    supabase.from("sales_credit_notes").select("diff_value, vat_amount, total_amount, wht_amount, items").eq("qu_no", quNo).eq("status", "ปกติ"),
     supabase.from("sales_orders").select("status, grand_total, wht_percent").eq("qu_no", quNo).maybeSingle(),
   ]);
   const o = mustRead<{ status: string; grand_total: number; wht_percent: number } | null>(order, "ออเดอร์");
@@ -694,7 +711,8 @@ export async function getVoidPaymentPlan(quNo: string) {
   const now = { ...order, installments: inst };
   const [paysR, cnR, filingsR] = await Promise.all([
     supabase.from("sales_payments").select("seq, tx_id, order_before, order_after, voided_at").eq("qu_no", quNo).order("seq"),
-    supabase.from("sales_credit_notes").select("cn_no").eq("qu_no", quNo).limit(1),
+    // ★ D232: ใบที่ยกเลิกไม่นับ (ฝาแฝดด่าน 3 ใน fn_sales_void_payment 0137)
+    supabase.from("sales_credit_notes").select("cn_no").eq("qu_no", quNo).eq("status", "ปกติ").limit(1),
     supabase.from("tax_filings").select("period").eq("kind", "vat").eq("entity_id", order.entity_id).is("reopened_at", null),
   ]);
   const pays = (mustRead(paysR, "การรับเงินของออเดอร์") ?? []) as {
@@ -721,5 +739,40 @@ export async function getVoidPaymentPlan(quNo: string) {
     rows,
     todayMonth: bangkokDateISO().slice(0, 7),
     filedVatMonths: (mustRead(filingsR, "การยื่น ภพ.30") ?? []).map((f) => String(f.period)),
+  };
+}
+
+/**
+ * D232 — ข้อมูลกล่อง "ใบลดหนี้" ของออเดอร์ (ยกเลิกใบ · ออกใบใหม่แทน)
+ * ★ ทุกใบรวมใบที่ยกเลิก (พิมพ์ซ้ำพร้อมตรา) · สถานะเงินคืนอ่านจากบิล `ลดหนี้ขาย` ของใบ (Q2 กล่องเหลือง)
+ * 🚨 อ่านไม่ได้ต้องฟ้อง (D89) — เดาว่า "ยังไม่คืนเงิน" = ไม่เตือนทั้งที่เงินคืนจะหายจากยอดบัญชี
+ * ★ ตัวตัดสินปุ่มอยู่ `lib/sales/voidCreditNote.ts` · ด่านจริงอยู่ `fn_sales_cn_void_row` (0137)
+ */
+export async function getCreditNoteVoidPlan(quNo: string) {
+  const supabase = await db();
+  const cns = await getCreditNotes(quNo);
+  const order = mustRead<{ entity_id: string } | null>(
+    await supabase.from("sales_orders").select("entity_id").eq("qu_no", quNo).maybeSingle(),
+    "ออเดอร์",
+  );
+  if (!order) throw new Error(`ไม่พบออเดอร์ ${quNo}`);
+  const txIds = cns.map((c) => c.txId).filter(Boolean);
+  const [txR, filingsR, accountsR] = await Promise.all([
+    txIds.length
+      ? supabase.from("transactions").select("tx_id, status, account_name, ap_ar_status, settled_on, transaction_date, net_amount").in("tx_id", txIds)
+      : Promise.resolve({ data: [], error: null }),
+    supabase.from("tax_filings").select("period").eq("kind", "vat").eq("entity_id", order.entity_id).is("reopened_at", null),
+    supabase.from("bank_accounts").select("account_name, entity_ids, active").order("account_name"),
+  ]);
+  const tx = (mustRead(txR, "บิลของใบลดหนี้") ?? []) as {
+    tx_id: string; status: string; account_name: string | null; ap_ar_status: string | null;
+    settled_on: string | null; transaction_date: string; net_amount: number;
+  }[];
+  return {
+    entityId: order.entity_id,
+    cns,
+    txById: Object.fromEntries(tx.map((t) => [t.tx_id, t])),
+    filedVatMonths: (mustRead(filingsR, "การยื่น ภพ.30") ?? []).map((f) => String(f.period)),
+    accounts: (mustRead(accountsR, "บัญชีเงิน") ?? []) as { account_name: string; entity_ids: string[] | null; active: boolean | null }[],
   };
 }

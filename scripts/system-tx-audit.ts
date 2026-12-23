@@ -137,11 +137,13 @@ async function auditTenant(db: SupabaseClient, tenant: string): Promise<{ findin
   // ══ ขาย ═══════════════════════════════════════════════════════════════════════
   const orders = await readAll(db, "sales_orders", "qu_no, order_no, entity_id, status, deposit, outstanding_balance", ["qu_no"], { tenant_id: tenant });
   const pays = await readAll(db, "sales_payments", "qu_no, seq, entity_id, label, amount, doc_date, doc_no, tx_id", ["qu_no", "seq"], { tenant_id: tenant });
-  const cns = await readAll(db, "sales_credit_notes", "cn_no, qu_no, entity_id, cn_date, kind, refund_amount, tx_id", ["cn_no"], { tenant_id: tenant });
+  const cns = await readAll(db, "sales_credit_notes", "cn_no, qu_no, entity_id, cn_date, kind, refund_amount, tx_id, status", ["cn_no"], { tenant_id: tenant });
   await loadRefs([...pays.map((p) => p.tx_id), ...cns.map((c) => c.tx_id)]);
   const orderBy = new Map(orders.map((o) => [s(o.qu_no), o]));
   const salesLinked = new Set<string>([...pays.map((p) => s(p.tx_id)), ...cns.map((c) => s(c.tx_id))].filter(Boolean));
-  const fullCnOrders = new Set(cns.filter((c) => s(c.kind || "cancel") === "cancel").map((c) => s(c.qu_no)));
+  // D232 (0137) — ใบที่ยกเลิก (status 'ยกเลิก') ไม่นับเป็นใบลดหนี้เต็มของออเดอร์ · 🚨 คอลัมน์ status มากับ 0137 (รันก่อนลง = อ่านไม่ได้)
+  const isVoidedCn = (c: Row) => s(c.status) === "ยกเลิก";
+  const fullCnOrders = new Set(cns.filter((c) => !isVoidedCn(c) && s(c.kind || "cancel") === "cancel").map((c) => s(c.qu_no)));
   const cancelledOrders = new Set(orders.filter((o) => o.status === "ยกเลิก").map((o) => s(o.qu_no)));
 
   // ข้อ 1 + 2 + 3 — ไล่ทีละออเดอร์
@@ -193,6 +195,11 @@ async function auditTenant(db: SupabaseClient, tenant: string): Promise<{ findin
     const t = txById.get(id);
     const ent = s(c.entity_id);
     const date = s(c.cn_date);
+    // D232 — ใบที่ยกเลิก: บิลต้องยกเลิกด้วย (ปกติ = ภาษีขายยังลดอยู่ทั้งที่ใบถูกยกเลิก)
+    if (isVoidedCn(c)) {
+      if (t && t.status === LIVE) add({ check: 4, entity: ent, date, tx: id, detail: `ใบลดหนี้ ${s(c.cn_no)} ยกเลิกแล้ว แต่บิลยังปกติ — ภาษีขายยังลดอยู่` });
+      continue;
+    }
     if (!t || t.status !== LIVE) {
       add({ check: 4, entity: ent, date, tx: id, detail: `ใบลดหนี้ ${s(c.cn_no)} (ออเดอร์ ${s(c.qu_no)}) ยังอยู่ แต่บิล ${t ? `สถานะ "${s(t.status)}"${srcNote(t)}` : "หาย"} — สต็อกที่คืน/ด่านยกเลิกออเดอร์ยังนับใบนี้` });
       continue;

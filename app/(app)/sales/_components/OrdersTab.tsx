@@ -8,11 +8,11 @@ import { Card, NumInput, Select, StatusBadge, TextInput, useSaver, fmt, LoadErro
 import { todayISO } from "./ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
-import { getOrdersAction, getOrderItemsAction, getOrderPaymentsAction, getOrderPlanAction, processOrderActionAction, voidDepositInvoiceAction, getCreditNotesAction, getCreditNoteNosAction } from "../actions";
+import { getOrdersAction, getOrderItemsAction, getOrderPaymentsAction, getOrderPlanAction, processOrderActionAction, voidDepositInvoiceAction, getCreditNoteNosAction } from "../actions";
 import { planTermsLines } from "@/lib/sales/installments";
 import { receivedOf } from "@/lib/sales/docPromptPay";
 import { type OrderAction, type ActionPayload } from "@/lib/sales/orders";
-import { printSalesDocs, printQuotation, printCreditNote, openPrintWindow, type OrderLike } from "./print";
+import { printSalesDocs, printQuotation, openPrintWindow, type OrderLike } from "./print";
 import { roundTo2 } from "@/lib/sales/calc";
 import {
   IconBox, IconClock, IconDoc, IconEdit, IconMoney, IconPrint, IconRefresh, IconSearch, IconTrash,
@@ -27,6 +27,7 @@ import { PlanPanel } from "./PlanPanel";
 import { EditPaymentDialog } from "./EditPaymentDialog";
 import { CancelOrderDialog } from "./CancelOrderDialog";
 import { CreditNoteDialog } from "./CreditNoteDialog";
+import { CreditNoteListDialog } from "./CreditNoteListDialog";
 import { Button, SkeletonCard, BTN_TONE } from "@/lib/shared/page";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { inDateRange } from "@/lib/shared/periodRange";
@@ -58,9 +59,11 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
   const [dialog, setDialog] = useState<{ order: OrderRow; action: OrderAction; installment?: Installment } | null>(null);
   const [editPay, setEditPay] = useState<OrderRow | null>(null);
   const [cancelling, setCancelling] = useState<OrderRow | null>(null);
-  /** D159/D160 — เลขใบลดหนี้ทุกใบของออเดอร์ (qu_no → cn_no[]) · ยกเลิกทั้งออเดอร์ หรือลดหนี้บางส่วน */
-  const [cnNos, setCnNos] = useState<Record<string, string[]>>({});
+  /** D159/D160 — ใบลดหนี้ทุกใบของออเดอร์ (qu_no → ใบ) · ยกเลิกทั้งออเดอร์ หรือลดหนี้บางส่วน · D232 รวมใบที่ยกเลิก */
+  const [cnNos, setCnNos] = useState<Record<string, { cnNo: string; voided: boolean }[]>>({});
   const [crediting, setCrediting] = useState<OrderRow | null>(null);
+  /** D232 — กล่องใบลดหนี้ของออเดอร์ (พิมพ์ · ยกเลิก · ออกใบใหม่แทน) */
+  const [cnList, setCnList] = useState<OrderRow | null>(null);
   const { setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
   const [err, setErr] = useState(false);
@@ -225,21 +228,6 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
     setCancelling(o);
   }
 
-  /** D159/D160 — พิมพ์ใบลดหนี้ทุกใบของออเดอร์ (ตัวเลขจากแถวที่บันทึกไว้ · หลายใบ = หลายหน้าในหน้าต่างเดียว) */
-  async function doPrintCreditNote(o: OrderRow) {
-    const w = openPrintWindow();
-    if (!w) { showToast({ ok: false, text: "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — โปรดอนุญาต popup แล้วลองใหม่" }); return; }
-    try {
-      const [cns, data] = await Promise.all([getCreditNotesAction(o.quNo), loadForPrint(o, w)]);
-      if (!data) return;
-      if (!cns.length) { w.close(); showToast({ ok: false, text: `ไม่พบใบลดหนี้ของ ${o.quNo}` }); return; }
-      printCreditNote(boot.company, data.order, data.items, cns, w);
-    } catch {
-      w.close();
-      showToast({ ok: false, text: `โหลดใบลดหนี้ของ ${o.quNo} ไม่สำเร็จ — ลองกดพิมพ์ใหม่อีกครั้ง` });
-    }
-  }
-
   // ปุ่มจัดการออเดอร์ (ใช้ร่วมทั้งตาราง desktop และการ์ด mobile)
   // D43: เดิมมีปุ่ม 7 สี (amber/indigo/purple/blue/teal/slate/red) = ตาลาย แยกไม่ออกว่าอันไหนสำคัญ
   // → เหลือ 3 ระดับตามความหมาย: primary (สิ่งที่ควรทำต่อ) · secondary (ทำได้) · danger (ทำลาย)
@@ -291,13 +279,14 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
         <ActBtn tone="secondary" icon={<IconPrint size={14} />} onClick={() => doPrintClosed(o)}>พิมพ์ใบกำกับฯ</ActBtn>
       )}
       {/* D159 — ยกเลิกแบบออกใบลดหนี้: ใบกำกับเดิมยังใช้ได้ (ไม่ใช่ใบที่ยกเลิก) → พิมพ์ใบลดหนี้แทน */}
-      {o.status === "ยกเลิก" && !cnNos[o.quNo]?.length && (
+      {o.status === "ยกเลิก" && !cnNos[o.quNo]?.some((c) => !c.voided) && (
         <ActBtn tone="secondary" icon={<IconPrint size={14} />} onClick={() => doPrintCancelled(o)}>พิมพ์ใบที่ยกเลิก</ActBtn>
       )}
-      {/* D160 — ใบลดหนี้ทุกใบของออเดอร์ (ยกเลิกทั้งออเดอร์ หรือลดหนี้บางส่วนบนออเดอร์ที่ปิดการขาย) */}
+      {/* D160 — ใบลดหนี้ทุกใบของออเดอร์ (ยกเลิกทั้งออเดอร์ หรือลดหนี้บางส่วนบนออเดอร์ที่ปิดการขาย)
+           D232 — กล่องเดียว: พิมพ์ · ยกเลิกใบ · ออกใบใหม่แทน (ใบที่ยกเลิกพิมพ์พร้อมตรา) */}
       {!!cnNos[o.quNo]?.length && (
-        <ActBtn tone="secondary" icon={<IconPrint size={14} />} onClick={() => doPrintCreditNote(o)} title={`ใบลดหนี้ ${cnNos[o.quNo].join(", ")}`}>
-          พิมพ์ใบลดหนี้{cnNos[o.quNo].length > 1 ? ` (${cnNos[o.quNo].length})` : ""}
+        <ActBtn tone="secondary" icon={<IconPrint size={14} />} onClick={() => { setMsg(null); setCnList(o); }}>
+          ใบลดหนี้{cnNos[o.quNo].length > 1 ? ` (${cnNos[o.quNo].length})` : ""}
         </ActBtn>
       )}
       {/* D160 — คืนสินค้าบางรายการ / ลดราคา หลังปิดการขาย · หัวหน้าฝ่ายขายขึ้นไป (RPC เช็ค sales.config ซ้ำ)
@@ -495,6 +484,15 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
           company={boot.company}
           onClose={() => setCrediting(null)}
           onDone={refresh}
+        />
+      )}
+      {cnList && (
+        <CreditNoteListDialog
+          order={cnList}
+          company={boot.company}
+          canConfig={canCancel}
+          onClose={() => setCnList(null)}
+          onChanged={refresh}
         />
       )}
       {editPay && (

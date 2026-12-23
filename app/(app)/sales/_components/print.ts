@@ -970,6 +970,10 @@ export type CreditNoteDoc = {
   /** D160 — cancel = ทั้งออเดอร์ (ตารางใช้รายการของออเดอร์) · return = รายการที่คืน · discount = บรรทัดลดราคา */
   kind?: "cancel" | "return" | "discount";
   items?: { name: string; qty: number; price: number }[];
+  /** D232 — ใบที่ยกเลิกแล้ว: พิมพ์ซ้ำพร้อมตรายกเลิก (ป.86/2542 ข้อ 25) · ตัวเลขเดิมไม่ขยับ */
+  voided?: boolean;
+  /** D232 — ใบนี้ออกแทนใบเลขที่ (ออกใบใหม่แทน) */
+  replacesCnNo?: string;
 };
 
 /** รายการในตารางของใบลดหนี้ (D160) — ไม่ได้ใช้คิดยอด ยอดอ่านจากแถวที่บันทึกไว้เสมอ */
@@ -1009,8 +1013,14 @@ function creditNoteHtml(c: CompanyInfo, order: OrderLike, items: OrderItem[], cn
   const refundLine = cn.refundAccount
     ? `คืนเงินเข้าบัญชีลูกค้าจาก: ${esc(cn.refundAccount)}`
     : "ยังไม่ได้คืนเงิน (บันทึกเป็นยอดค้างจ่ายลูกค้า)";
-  return `<div class="a4-container" data-doc-title="ใบลดหนี้" data-doc-copy="${escAttr(copyType)}" data-doc-no="${escAttr(cn.cnNo)}" style="${brk}font-family:'Kanit',sans-serif;color:#111;line-height:1.5;">
-    ${companyHeader(c, "ใบลดหนี้", "Credit Note", copyType)}
+  // D232 — ใบที่ยกเลิก: หัวกระดาษ/ชื่อไฟล์บอก "(ยกเลิก)" + ตราทับกลางหน้า (แบบ D153)
+  const title = cn.voided ? `ใบลดหนี้ (${CANCELLED_STAMP})` : "ใบลดหนี้";
+  const replaces = cn.replacesCnNo
+    ? `<tr><td style="padding:3px 0;font-weight:600;">ออกแทนใบเลขที่</td><td style="padding:3px 0;text-align:right;">${esc(cn.replacesCnNo)}</td></tr>`
+    : "";
+  return `<div class="a4-container" data-doc-title="${escAttr(title)}" data-doc-copy="${escAttr(copyType)}" data-doc-no="${escAttr(cn.cnNo)}" style="${brk}${cn.voided ? "position:relative;" : ""}font-family:'Kanit',sans-serif;color:#111;line-height:1.5;">
+    ${cn.voided ? cancelledStamp() : ""}
+    ${companyHeader(c, title, "Credit Note", copyType)}
     <div style="display:flex;justify-content:space-between;width:100%;margin-bottom:15px;font-size:14px;box-sizing:border-box;">
       ${customerBox(order.customerName, order.customerAddress, order.customerTaxId, order.customerBranch)}
       <div style="width:41%;border:2px solid #cbd5e1;padding:12px 15px;border-radius:8px;background-color:#f8fafc;box-sizing:border-box;">
@@ -1019,6 +1029,7 @@ function creditNoteHtml(c: CompanyInfo, order: OrderLike, items: OrderItem[], cn
           <tr><td style="padding:3px 0;font-weight:600;">วันที่ / Date</td><td style="padding:3px 0;text-align:right;">${esc(docDate(c)(cn.cnDate))}</td></tr>
           <tr><td style="padding:3px 0;font-weight:600;vertical-align:top;">อ้างอิงใบกำกับภาษีเดิม</td><td style="padding:3px 0;text-align:right;">${refs || "-"}</td></tr>
           <tr><td style="padding:3px 0;font-weight:600;">อ้างอิง / Ref No.</td><td style="padding:3px 0;text-align:right;">${esc(order.quNo)}</td></tr>
+          ${replaces}
         </table>
       </div>
     </div>
