@@ -212,8 +212,7 @@ describe("D229 — ไม่มีปุ่ม 44 แบบ 'ตามควา�
    * 🍸 บาร์รอ D231 (เซสชันบาร์ย้ายเอง) · /platform ย้ายแล้ว (รอบตาม D229) — ย้ายแล้วลบออกจากลิสต์ (ลิสต์ยาวขึ้น = แดง)
    * ★ ห้ามเติมไฟล์ใหม่เข้าลิสต์ — ปุ่มใหม่ใช้ Button/RowBtn/TextBtn/ToggleChip ที่ได้ 44 บนจอสัมผัสเอง
    */
-  const PENDING = new Set([
-  ]);
+  const PENDING = new Set<string>([]); // ว่าง = ย้ายครบ (D231 + รอบตาม D229 · 2026-12-24)
   const walk = (dir: string): string[] =>
     fs.readdirSync(path.join(process.cwd(), dir), { withFileTypes: true }).flatMap((e) => {
       const p = `${dir}/${e.name}`;
