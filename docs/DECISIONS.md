@@ -13009,3 +13009,37 @@ job ล้ม · ไม่รับประกันว่าจะไม่ย
 **ไฟล์ฝั่งบัญชีที่แตะ**: ไม่มี — `lib/accounting/*` · `txLock.ts` · `trg_bar_tx_guard` ไม่แตะ · `tests/tenant/bar-credit-note.test.ts` import `reportLoaders` อ่านอย่างเดียว
 
 **เทส**: `lib/bar/creditNote.test.ts` (B32 + เทสอ่าน 0134) · `lib/bar/creditNoteDoc.test.ts` · `lib/sales/creditNote.test.ts` / S22 / S23 เดิม (ผ่าน shared) · `tests/tenant/bar-credit-note.test.ts` (DB จริง 17 ข้อ: ด่าน ค 2 ทิศ · ภพ.30 ตัวโหลดจริง เดือนใบลดหนี้ติดลบ/เดือนเดิมไม่ขยับ/ใบยกเลิกไม่โผล่ · ปิดยอด Σ = ใบเดิม · คืนสต็อก · ล็อกบิล · Q2 แก้ยอดทางเปลี่ยนใบ = ปฏิเสธ · สิทธิ์) · ลง 0134 แล้วทั้ง 2 DB (ผู้คุม · snapshot ก่อน/หลังต่างแค่เลขชุด `bar_cn` · audit-grants ผ่าน · test:tenant 1052/1054 — 2 ข้อแดงเป็นของ 0133/D227)
+
+### D230 — ล็อกบิลที่แอปขาย / เงินเดือน / ภาษี สร้าง ไม่ให้แก้ยอดหรือยกเลิกจากฝั่งบัญชี · ยกเลิกการรับเงินครั้งล่าสุดในแอปขาย (migration 0135 · 2026-12-23)
+
+**ปัญหา**: บิลใน `transactions` ที่ระบบอื่นสร้าง (`source` = `sales` · `payroll` · `tax`) แก้ยอด/ยกเลิกได้จากค้นบิล · `fn_edit_transaction` · `fn_void_transaction` · connector `edit_bill` · ลบตรง — แต่ต้นทางไม่ถอยตาม (เจ้าของเจอ: ยกเลิกบิลรายรับในค้นบิล แล้วออเดอร์ยังขึ้นว่าจ่ายแล้ว · `sales_orders.deposit/outstanding_balance/status` ไม่ขยับ) ·
+ต้นแบบคือ D224 (`trg_bar_tx_guard` ของแถวบาร์)
+แผนเต็ม: `docs/plans/D230_LOCK_SYSTEM_BILLS_PLAN.md` (อนุมัติ 2026-12-23 · Q1–Q5 ข้อ 11.1)
+
+**คำตัดสินของเจ้าของ (ตายตัว)**
+1. แก้/ยกเลิกที่ต้นทางเท่านั้น · ค้นบิลแก้ได้แค่ **หมวด · คำอธิบาย · ชื่อบัญชีเงิน · ช่องเคลียค้างรับ/ค้างจ่าย** · ปุ่มที่กดไม่ได้ = เทา + บอกบนจอว่าไปแก้ที่ไหน (D83)
+2. สคริปต์ตรวจย้อนหลัง **อ่านอย่างเดียว — รายงาน ไม่ซ่อม** (`scripts/system-tx-audit.ts`) · ผลที่เจอ (DB เจ้าของ 4 · siamdist 8 = service role ยุคเก่า) ผู้คุมตัดสินไม่ซ่อม
+3. **ไม่มีทางหนีฉุกเฉินให้ main** — คนที่แก้ได้คือคนถือกุญแจ DB (SQL Editor / service role) เหมือนบาร์
+
+**ตัดสิน (ของจริงที่ทำ)**
+- **ด่าน DB ใช้ role ไม่ใช้ธง** — ไล่ครบแล้ว ฟังก์ชันต้นทางที่เขียน `transactions` source พวกนี้เป็น `security definer` ทุกตัว ⇒ trigger บล็อกเฉพาะ `current_user in ('authenticated','anon')` ไม่ต้องยกฟังก์ชันเดิมมาเติมธง
+  - `trg_system_tx_guard` (BEFORE UPDATE/DELETE · `when old.source in ('sales','payroll','tax')`) — **whitelist** เทียบ jsonb ทั้งแถว: `category` · `description` · `account_name` · `payment_date` (Q5 — ไล่แล้วไม่มีรายงาน/คิว/เอกสารภาษีอ่านช่องนี้ของแถวที่ล็อก) + `ap_ar_status`/`settled_on` เฉพาะทาง "ค้าง → เคลียแล้ว" · ลบ = ห้าม · คอลัมน์ใหม่ในอนาคตล็อกเอง (ต่างจาก blacklist ของบาร์ — `idempotency_key`/`tx_id`/`tenant_id`/`settled_on` ต้องล็อกด้วย)
+  - `trg_system_tx_items_guard` บน `transaction_items` (Q4 — **รวมแถวบาร์**) — ปิดช่อง "ส่งยอดหัวบิลเดิม แต่รายการสินค้าถูกเขียนใหม่" ผ่าน `fn_edit_transaction` / policy `ti_w` · RPC definer ของบาร์ (D224/D228) ผ่านเหมือนเดิม (test:tenant `bar-credit-note` 17/17)
+  - ไม่บล็อก INSERT (เหมือนบาร์ — ยิง insert ปลอมได้แค่บิลที่ตัวเองแก้ไม่ได้ ไม่มีช่องโหว่เงิน)
+  - ข้อความ error = `fn_system_tx_lock_text(src, type)` ฝาแฝดประโยคจอ `lockFixOf()` (เทสอ่านซอร์สเทียบทุกตัวอักษร)
+- **ตัวจัดกลุ่ม source** `TX_SOURCES` (`lib/accounting/txLock.ts`): editable `ui/claude/migration` · ownGuard `advance` (`trg_advance_guard` — writer เป็น invoker ห้ามเข้าชุดล็อก) / `bar` · locked `sales/payroll/tax` · เทสสแกน migration: literal source ทุกตัวที่ `insert into transactions` ต้องอยู่ในกลุ่ม · writer ของ source ที่ล็อกต้องเป็น definer
+- **จอ**: ค้นบิล (`BillsTab`) แก้ไข/ยกเลิกเทา + `LOCK_FIX` ต่อ source · ปุ่ม **แก้หมวด/บัญชี** (Q3 — ใช้กับบาร์ด้วย · บิลค้างไม่มีตัวเลือกบัญชี + ประโยค) · ลูกหนี้-เจ้าหนี้ (`ApArTab`) ยกเลิกเทา + เหตุผล · **ชำระคงเดิม** (ใบลดหนี้ขายที่ยังไม่คืนเงิน) · ใบลดหนี้ขายมีประโยคของตัวเอง `SALES_CN_FIX` (Q2 ยังไม่มีทางยกเลิก — ไม่ชี้ไปหน้าที่ทำไม่ได้) · ใบลดหนี้บาร์ `BAR_CN_FIX` (ปิด follow-up D228)
+- **ยกเลิกการรับเงินครั้งล่าสุด** (Q1 = ก) — ช่องว่างจริง: หลังล็อก ผิดยอด/วันที่ของการรับเงินครั้งเดียวจะเหลือแค่ยกเลิกทั้งออเดอร์
+  - ยก `fn_apply_order_action` ด้วย `scripts/gen/gen-0135.mjs` (assert ถอด 3 ท่อนแล้วได้ 0118 เป๊ะ) ให้เก็บ `order_before`/`order_after` (jsonb ทั้งแถวออเดอร์ + แผนงวด · `fn_sales_order_snapshot`) ลงแถว `sales_payments` ของครั้งนั้น
+  - `fn_sales_void_payment` (definer · `sales.config` + `entity_guard`) ด่านตามลำดับ: ออเดอร์ยกเลิก → ยกเลิกไปแล้ว → มีใบลดหนี้ → ไม่ใช่ครั้งล่าสุด → ไม่มีภาพ (รับก่อน 0135) → **ออเดอร์เปลี่ยนไปหลังรับเงินครั้งนี้** (คลังตัดของ/ออกใบอื่น — เทียบ `order_after` ทุกช่องที่ `fn_apply_order_action` เขียน) → บิลมี VAT ข้ามเดือน/เดือนยื่นแล้ว (ด่านเดียวกับ `fn_cancel_order` D159) · ฝาแฝดจอ `lib/sales/voidPayment.ts`
+  - ผ่านแล้ว: บิล `ยกเลิก` + ปล่อยคีย์ `<คีย์>#void-<tx>` (D195) · `integration_log` ของคีย์ → `duplicate` · ออเดอร์ + แผนงวดคืนค่าจาก `order_before` · แถว `sales_payments` คงไว้ + `voided_at/voided_by/void_reason` · เลขเอกสารของครั้งนั้นไม่ถูกใช้ซ้ำ (`fn_doc_nos` อ่าน `sales_payments.doc_no`) ⇒ รับใหม่ได้เลขถัดไป
+  - จอ: ขาย → จัดการออเดอร์ → **แก้/ยกเลิกการรับเงิน** → ปุ่ม danger + ช่องเหตุผล (≥ 3 ตัวอักษร) + `useConfirm` · ปุ่มเทา + เหตุผลบนจอเมื่อไม่ผ่านด่าน · ป้าย "ยกเลิกแล้ว"
+  - **พิมพ์ใบที่ยกเลิกพร้อมตรา** (ป.86/2542 ข้อ 25 — เรียกใบเดิมคืนประทับตรา): ปุ่ม **พิมพ์ใบที่ยกเลิก** บนแถวที่ยกเลิก — ช่องเลขของออเดอร์ถูกคืนค่าแล้ว ⇒ อ่านจากภาพ `order_after` (เลข/วันที่/ยอดเดิม) · ใบของครั้งนั้น = ใบที่มีเลขใน after แต่ไม่มีใน before (`voidedPaymentDocTypes` · ครอบรับงวดที่เป็นจุดส่งของ = ใบเสร็จงวด + ใบแจ้งหนี้/ใบส่งสินค้า) · ออเดอร์ที่มีครั้งที่ยกเลิกยังโชว์ปุ่มเปิดกล่องแม้ยอดรับกลับเป็น 0 (`hasVoidedPayment` · ไม่รวมออเดอร์ยกเลิกทั้งใบ)
+  - 🔴 **บั๊กที่เจอตอนเทสเบราว์เซอร์**: ยกเลิกแล้วรับงวดเดิมใหม่ = 2 แถวงวดเดียวกัน · `paymentForDoc` ใช้ `find` ⇒ พิมพ์ซ้ำใบเสร็จงวดได้**เลข/ยอดของใบที่ยกเลิก** · แก้: `SalesPayment.voided` (จาก `voided_at` เท่านั้น — ไม่ใช่สถานะบิล เพราะยกเลิกทั้งออเดอร์ก็ทำบิลเป็นยกเลิกแต่ใบต้องพิมพ์ครบ D153) + `paymentForDoc`/`cancelledDocTypes` ข้ามแถวที่ยกเลิก
+- ไม่แตะสูตรเงิน (ยกเลิกแล้วรับใหม่ผ่านโฟลว์เดิม) ⇒ golden S-series ไม่ขยับ
+
+**ผลข้างเคียง (ไม่ใช่บั๊ก — ผลของคำตัดสินข้อ 1 · แจ้งเจ้าของใน GOLIVE)**: ผู้ทำบัญชีที่มีแต่สิทธิ์บัญชียกเลิก/แก้บิลขาย-เงินเดือน-ภาษีไม่ได้แล้ว ต้องให้คนที่มี `sales.config` / `pay.write` / `acct.config` ทำที่ต้นทาง · บิลเงินเดือนของ aim ที่ย้ายจาก GAS เป็น `source='migration'` ไม่ถูกล็อก (D121 · พฤติกรรมเดิม)
+
+**ยังไม่ทำ (แยกงาน)**: ยกเลิกใบลดหนี้ขายที่ออกผิด (Q2 — ต้องถอยสต็อกที่คืน + ด่านเดือนยื่น · NEXT_STEPS ลำดับต้น)
+
+**เทส**: `lib/accounting/txLock.test.ts` (ฝาแฝด 0135: WHEN · whitelist · ประโยค) · `txSourcesSql.test.ts` (สแกน source/definer · Q5 รายงานไม่อ่าน `payment_date`) · `lib/sales/voidPayment.test.ts` + `voidPaymentSql.test.ts` · `cancelledDocs.test.ts` S18b + `payments.test.ts` S15b (ใบที่ยกเลิก · ข้ามแถวที่ยกเลิก) · test:tenant `system-tx-lock.test.ts` 29 + `sales-void-payment.test.ts` 18 (DB จริง 2 ทิศ) · ลง 0135 ครบ 2 DB แล้ว (ผู้คุม · สำรอง `D:/insep-erp-backup/2026-12-23-0135` · audit-grants ผ่าน · test:tenant ผ่านหลังแก้ fixture งวดที่ขาด `entity_id`) · เทสเบราว์เซอร์ siamdist 2 ทิศ (TESTING ส่วนที่ 173)

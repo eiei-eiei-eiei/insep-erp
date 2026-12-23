@@ -12,7 +12,8 @@ import {
 } from "@/lib/sales/payments";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
-import { editPaymentMethodAction, getOrderItemsAction, getOrderPaymentsAction, getVoidPaymentPlanAction, voidSalesPaymentAction } from "../actions";
+import { editPaymentMethodAction, getOrderItemsAction, getOrderPaymentsAction, getVoidPaymentPlanAction, getVoidedPaymentPrintAction, voidSalesPaymentAction } from "../actions";
+import { voidedPaymentDocTypes } from "@/lib/sales/cancelledDocs";
 import {
   voidPaymentBlock, voidPaymentConfirmText, voidReasonError, VOID_PAY_BLOCK, VOID_PAY_BUTTON, VOID_PAY_HINT, VOIDED_PAY_LABEL,
   type VoidPayCtx,
@@ -134,6 +135,28 @@ export function EditPaymentDialog({
     }
   }
 
+  /**
+   * D230 — ใบของครั้งที่ยกเลิก: พิมพ์ใบเดิม (เลข/วันที่/ยอดเดิมจากภาพแช่ order_after) พร้อมตรายกเลิก เก็บเข้าแฟ้ม
+   * ★ ใบไหนตัดสินที่ voidedPaymentDocTypes (lib/sales/cancelledDocs) — ใบที่มีเลขหลังรับครั้งนี้แต่ไม่มีก่อน
+   */
+  async function printVoided(p: SalesPayment) {
+    const w = openPrintWindow(); // เปิดก่อน await กัน popup blocker
+    if (!w) { showToast({ ok: false, text: "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — โปรดอนุญาต popup แล้วลองใหม่" }); return; }
+    try {
+      const [items, data] = await Promise.all([getOrderItemsAction(order.quNo), getVoidedPaymentPrintAction(order.quNo, p.seq)]);
+      const docs = voidedPaymentDocTypes(data.before, data.after, data.payment);
+      if (!docs.length) {
+        w.close();
+        showToast({ ok: false, text: `การรับเงินครั้งที่ ${p.seq} ไม่ได้ออกเอกสารที่มีเลข — ไม่มีใบให้พิมพ์` });
+        return;
+      }
+      printSalesDocs(company, { ...(data.after as OrderLike), payments: [{ ...data.payment, voided: false }] }, items, docs, w, { cancelled: true });
+    } catch (e) {
+      w.close();
+      showToast({ ok: false, text: `โหลดใบของการรับเงินครั้งที่ ${p.seq} ไม่สำเร็จ — ${(e as Error).message || "ลองกดพิมพ์ใหม่อีกครั้ง"}` });
+    }
+  }
+
   return (
     // เปลี่ยนวิธีรับเงิน/บัญชี = ห้ามส่ง onSubmit (กฎข้อ 3) · ปุ่มบันทึกอยู่ในแต่ละแถวที่กำลังแก้
     <Modal title="แก้/ยกเลิกการรับเงิน" onClose={onClose} size="md" busy={pending} footer={<ModalCancel onClick={onClose}>ปิด</ModalCancel>}>
@@ -160,7 +183,8 @@ export function EditPaymentDialog({
           <div className="space-y-2">
             {payments.map((p) => {
               const vBlock = voidCtx ? voidPaymentBlock(voidCtx, p.seq) : null;
-              const isVoided = vBlock === "voided";
+              // p.voided อ่านจากแถวเอง (D230) — ไม่ต้องรอข้อมูลด่านโหลดเสร็จถึงจะรู้ว่ายกเลิกแล้ว
+              const isVoided = Boolean(p.voided) || vBlock === "voided";
               return (
               <div key={p.seq} className={`rounded-lg border border-line p-3 text-sm ${isVoided ? "opacity-70" : ""}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -170,6 +194,11 @@ export function EditPaymentDialog({
                     <div className="mt-0.5 text-muted">วิธีชำระ: <b>{p.method || "ไม่ระบุ"}</b></div>
                     {p.chequeDetail && <div className="text-xs text-faint">{p.chequeDetail}</div>}
                   </div>
+                  {isVoided && (
+                    <Button tone="secondary" size="sm" onClick={() => printVoided(p)}>
+                      พิมพ์ใบที่ยกเลิก
+                    </Button>
+                  )}
                   {editing !== p.seq && !isVoided && (
                     <div className="flex gap-1.5">
                       {justEdited === p.seq && receiptDocFor(p.label, order) && (

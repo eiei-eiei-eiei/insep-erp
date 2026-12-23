@@ -198,6 +198,11 @@ export type OrderRow = {
   installments?: Installment[];
   /** D147 — การรับเงินรายงวด (บิลยังไม่ยกเลิก) */
   instPayments?: SalesPayment[];
+  /**
+   * D230 — ออเดอร์นี้มีการรับเงินที่ "ยกเลิกการรับเงินครั้งนี้" ไปแล้ว ⇒ ปุ่ม "แก้/ยกเลิกการรับเงิน" ต้องยังโชว์
+   * (ยกเลิกครั้งเดียวที่มี = ยอดค้างกลับเต็ม ⇒ hasReceivedPayment เป็น false แต่ใบที่ยกเลิกยังต้องพิมพ์พร้อมตราได้)
+   */
+  hasVoidedPayment?: boolean;
 };
 
 const ORDER_COLS =
@@ -294,11 +299,29 @@ export async function getOrders(): Promise<OrderRow[]> {
     contactInfoMap(supabase),
   ]);
   // D147 — แผนงวด + การรับเงินรายงวด (การ์ดออเดอร์โชว์ตารางงวด) · คำขอเดียวทั้งหน้า
-  const { plans, payments } = await loadPlansFor(supabase);
+  // D230 — ออเดอร์ที่มีการรับเงินที่ยกเลิกแล้ว (ปุ่มเปิดกล่องพิมพ์ใบที่ยกเลิก) · วนอ่านครบ (D212)
+  const [{ plans, payments }, voidedRows] = await Promise.all([
+    loadPlansFor(supabase),
+    fetchAllRows<{ qu_no: string }>(
+      async (from, to) => {
+        const { data, error, count } = await supabase
+          .from("sales_payments")
+          .select("qu_no", from === 0 ? { count: "exact" } : undefined)
+          .not("voided_at", "is", null)
+          .order("qu_no")
+          .order("seq")
+          .range(from, to);
+        return { data: (data ?? []) as { qu_no: string }[], error, count };
+      },
+      { label: "การรับเงินที่ยกเลิก" },
+    ),
+  ]);
+  const voidedQu = new Set(voidedRows.map((v) => v.qu_no));
   return orders.map((r) => ({
     ...mapOrder(r, cmap),
     installments: plans.get(r.qu_no as string) ?? [],
     instPayments: payments.get(r.qu_no as string) ?? [],
+    hasVoidedPayment: voidedQu.has(r.qu_no as string),
   }));
 }
 
@@ -329,6 +352,52 @@ export async function getOrderPayments(quNo: string): Promise<SalesPayment[]> {
     for (const p of pays) p.txVat = vat.get(p.txId) ?? null;
   }
   return pays;
+}
+
+/**
+ * D230 — ข้อมูลพิมพ์ใบของการรับเงินที่ยกเลิกไปแล้ว (พร้อมตรายกเลิก) จากภาพแช่ของแถวนั้น
+ * ★ ออเดอร์ตอนนี้ถูกคืนค่าไปแล้ว (ไม่มีเลขใบนั้น) ⇒ ใช้ `order_after` = ออเดอร์ตอนที่ใบออก · `order_before` = ใบที่มีอยู่ก่อน
+ *   แปลงด้วย mapOrder ตัวเดียวกับรายการออเดอร์ (ภาพแช่ = แถว sales_orders ทั้งแถว · fn_sales_order_snapshot 0135)
+ * ★ ที่อยู่/เลขผู้เสียภาษีลูกค้าอ่านจากทะเบียนตอนนี้ — แบบเดียวกับพิมพ์ใบที่ยกเลิกของออเดอร์ (D153)
+ * 🚨 ไม่ใช่ครั้งที่ยกเลิก / ไม่มีภาพ = โยน error (ไม่พิมพ์ใบที่ไม่รู้ว่าออกจริงหน้าตาแบบไหน)
+ */
+export async function getVoidedPaymentPrint(quNo: string, seq: number) {
+  const supabase = await db();
+  const [payR, cmap] = await Promise.all([
+    supabase.from("sales_payments").select(`${PAYMENT_COLS}, order_before, order_after`).eq("qu_no", quNo).eq("seq", seq).maybeSingle(),
+    contactInfoMap(supabase),
+  ]);
+  const row = mustRead<Record<string, unknown> | null>(payR, "การรับเงินที่ยกเลิก");
+  if (!row) throw new Error(`ไม่พบการรับเงินครั้งที่ ${seq} ของ ${quNo}`);
+  if (row.voided_at == null) throw new Error(`การรับเงินครั้งที่ ${seq} ยังไม่ได้ยกเลิก`);
+  const before = row.order_before as Record<string, unknown> | null;
+  const after = row.order_after as Record<string, unknown> | null;
+  if (!before || !after) throw new Error(`การรับเงินครั้งที่ ${seq} ไม่มีภาพออเดอร์ตอนรับเงิน — พิมพ์ใบที่ยกเลิกไม่ได้`);
+  const pay = mapPayment(row);
+  if (pay.txId) {
+    const tx = mustRead<{ vat_amount: unknown } | null>(
+      await supabase.from("transactions").select("vat_amount").eq("tx_id", pay.txId).maybeSingle(),
+      "บิลรายรับของการรับเงิน",
+    );
+    pay.txVat = tx ? (Number(tx.vat_amount) || 0) > 0 : null; // D154 — หัวใบตามที่ออกจริง
+  }
+  const plan = (s: Record<string, unknown>): Installment[] =>
+    ((s.installments as Record<string, unknown>[] | null) ?? []).map((i) => ({
+      seq: Number(i.seq),
+      label: (i.label as string) ?? "",
+      percent: i.percent == null ? null : Number(i.percent),
+      amount: Number(i.amount) || 0,
+      dueDate: (i.due_date as string) ?? "",
+      invNo: (i.inv_no as string) ?? "",
+      invDate: (i.inv_date as string) ?? "",
+      shipPoint: !!i.ship_point,
+      paid: false, // ใช้แค่ตัดสิน QR — ใบที่ยกเลิกไม่มี QR อยู่แล้ว
+    }));
+  return {
+    before: { ...mapOrder(before, cmap), installments: plan(before) },
+    after: { ...mapOrder(after, cmap), installments: plan(after) },
+    payment: pay,
+  };
 }
 
 /**

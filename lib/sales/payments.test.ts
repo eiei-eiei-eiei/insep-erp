@@ -177,3 +177,35 @@ describe("S15 parseCheque — เติมเช็คเดิมตอนแ�
     expect(parseCheque("")).toEqual({ bank: "", no: "", date: "" });
   });
 });
+
+/**
+ * D230 — ยกเลิกการรับเงินครั้งนี้แล้วรับใหม่ = แถวการรับเงิน 2 แถวของงวด/ป้ายเดียวกัน
+ * 🔴 บั๊กที่เจอตอนเทสเบราว์เซอร์: `find` ของใบเสร็จงวดได้แถวแรก (ที่ยกเลิก) ⇒ พิมพ์ซ้ำใบเสร็จงวดได้เลข/ยอดของใบที่ยกเลิก
+ */
+describe("S15b paymentForDoc ข้ามแถวที่ยกเลิก (D230)", () => {
+  const voided = (s: SalesPayment): SalesPayment => ({ ...s, voided: true });
+  it("ใบเสร็จงวด 2: แถวที่ยกเลิก (ครั้งที่ 2) มาก่อนแถวที่รับใหม่ (ครั้งที่ 3) → ได้ครั้งที่ 3", () => {
+    const rows = [
+      { ...pay(1, "งวด 1", "โอนเงิน"), installmentSeq: 1 },
+      voided({ ...pay(2, "งวด 2", "เงินสด"), installmentSeq: 2 }),
+      { ...pay(3, "งวด 2", "โอนเงิน"), installmentSeq: 2 },
+    ];
+    expect(paymentForDoc("tax-invoice-installment:2", rows)?.docNo).toBe("TAX-3");
+  });
+  it("ใบเสร็จยอดค้าง: ครั้งล่าสุดยกเลิกแล้ว → ไม่เอาแถวนั้น (คืน null = ใช้ค่าของออเดอร์)", () => {
+    const rows = [pay(1, PAY_LABEL.deposit, "เงินสด"), voided(pay(2, PAY_LABEL.balance, "โอนเงิน"))];
+    expect(paymentForDoc("tax-invoice-balance", rows)).toBeNull();
+    expect(paymentForDoc("tax-invoice-deposit", rows)?.seq).toBe(1);
+  });
+  it("งวดที่มีแต่แถวที่ยกเลิก → null", () => {
+    expect(paymentForDoc("tax-invoice-installment:1", [voided({ ...pay(1, "งวด 1", "โอนเงิน"), installmentSeq: 1 })])).toBeNull();
+  });
+});
+
+describe("S15b mapPayment — voided มาจาก voided_at เท่านั้น (ซอร์ส)", () => {
+  const src = readFileSync("lib/sales/orderLoaders.ts", "utf8");
+  it("PAYMENT_COLS อ่าน voided_at และ mapPayment ตั้ง voided จาก voided_at (ไม่ใช่สถานะบิล — D153 ยกเลิกทั้งออเดอร์ยังพิมพ์ใบครบ)", () => {
+    expect(src).toMatch(/export const PAYMENT_COLS = "[^"]*\bvoided_at\b[^"]*"/);
+    expect(src).toMatch(/voided: r\.voided_at != null,/);
+  });
+});

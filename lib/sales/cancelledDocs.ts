@@ -44,7 +44,8 @@ export function cancelledDocTypes(o: CancelledDocSource): string[] {
     const seqs = [...o.installments].sort((a, b) => a.seq - b.seq);
     for (const i of seqs) {
       if (i.invNo) out.push(`invoice-installment:${i.seq}`);
-      if (o.payments?.some((p) => p.installmentSeq === i.seq && p.docNo)) out.push(`tax-invoice-installment:${i.seq}`);
+      // D230 — ครั้งที่ "ยกเลิกการรับเงินครั้งนี้" ไปแล้วไม่นับ (ใบนั้นพิมพ์ทาง voidedPaymentDocTypes)
+      if (o.payments?.some((p) => p.installmentSeq === i.seq && p.docNo && !p.voided)) out.push(`tax-invoice-installment:${i.seq}`);
     }
     if (o.invNo) out.push("invoice");
     return out;
@@ -57,6 +58,46 @@ export function cancelledDocTypes(o: CancelledDocSource): string[] {
   }
   if (o.taxNo2 || o.rcptNo2) out.push("tax-invoice-balance");
   return out;
+}
+
+/**
+ * เลขเอกสารของชนิดเอกสารหนึ่ง — กฎเดียวกับ `setupDoc` ใน print.ts (ช่องเลขที่ใบนั้นอ่าน)
+ * ★ ใช้เทียบ "ใบนี้มีอยู่ก่อนรับเงินครั้งนี้ไหม" เท่านั้น — ไม่ใช่ตัวพิมพ์เลข
+ */
+export function docNoOf(docType: string, o: CancelledDocSource): string {
+  const inst = /^(invoice-installment|tax-invoice-installment):(\d+)$/.exec(docType);
+  if (inst) {
+    const seq = Number(inst[2]);
+    if (inst[1] === "invoice-installment") return o.installments?.find((i) => i.seq === seq)?.invNo || "";
+    return o.payments?.find((p) => p.installmentSeq === seq && p.docNo && !p.voided)?.docNo || "";
+  }
+  switch (docType) {
+    case "invoice-deposit": return o.depInvNo || "";
+    case "invoice": case "invoice-only": return o.invNo || "";
+    case "tax-invoice-deposit": case "tax-invoice-receipt": case "tax-invoice-receipt-do": return o.taxNo1 || o.rcptNo1 || "";
+    case "tax-invoice-balance": return o.taxNo2 || o.rcptNo2 || "";
+    default: return "";
+  }
+}
+
+/**
+ * D230 — ใบที่ "ยกเลิกการรับเงินครั้งนี้" ทำให้เป็นโมฆะ: พิมพ์ซ้ำพร้อมตรายกเลิก (ป.86/2542 ข้อ 25 — เรียกใบเดิมคืน ประทับตรา เก็บเข้าแฟ้ม)
+ *
+ * ★ ทำไมต้องใช้ภาพแช่: `fn_sales_void_payment` คืนช่องเลขของออเดอร์กลับเป็นก่อนรับเงินครั้งนั้น
+ *   ⇒ ออเดอร์ตอนนี้ไม่มีเลขใบนั้นแล้ว · ภาพ `order_after` ของแถวการรับเงิน = ออเดอร์ตอนที่ใบนั้นออก (เลข/วันที่/ยอดเดิม)
+ * ★ ใบของครั้งนี้ = ใบที่มีเลขใน `after` แต่ไม่มีใน `before` — ไม่เดาจากป้ายการรับเงิน
+ *   (รับเงินครั้งเดียวออกได้หลายใบ เช่น ใบเสร็จ + ใบแจ้งหนี้/ใบส่งสินค้า ตอนรับงวดที่เป็นจุดส่งของ)
+ * `pay` = แถวที่ยกเลิก (ใส่เป็นแถวเดียวของ after เพื่อให้ใบเสร็จรายงวดหาเจอ · before ไม่มีแถวนี้)
+ */
+export function voidedPaymentDocTypes(before: CancelledDocSource, after: CancelledDocSource, pay: SalesPayment): string[] {
+  const live = { ...pay, voided: false };
+  const a: CancelledDocSource = { ...after, payments: [live] };
+  const b: CancelledDocSource = { ...before, payments: [] };
+  const had = new Set(cancelledDocTypes(b).map((t) => docNoOf(t, b)).filter(Boolean));
+  return cancelledDocTypes(a).filter((t) => {
+    const no = docNoOf(t, a);
+    return no !== "" && !had.has(no);
+  });
 }
 
 /**

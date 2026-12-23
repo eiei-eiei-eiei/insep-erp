@@ -30,9 +30,11 @@ export function mapPayment(r: Record<string, unknown>): SalesPayment {
     docNo: (r.doc_no as string) ?? "",
     txId: (r.tx_id as string) ?? "",
     installmentSeq: r.installment_seq == null ? null : Number(r.installment_seq),
+    // D230 — ยกเลิกการรับเงินครั้งนี้ (0135) · ไม่ใช่สถานะบิล (ดูคอมเมนต์ SalesPayment.voided)
+    voided: r.voided_at != null,
   };
 }
-export const PAYMENT_COLS = "qu_no, seq, label, amount, method, cheque_detail, doc_date, doc_no, tx_id, installment_seq";
+export const PAYMENT_COLS = "qu_no, seq, label, amount, method, cheque_detail, doc_date, doc_no, tx_id, installment_seq, voided_at";
 
 /**
  * แผนงวด + การรับเงินรายงวด ของหลายออเดอร์ในคำขอเดียว (D147) — แหล่งเดียวของ getOrderPlan/getOrders/คิวคลัง

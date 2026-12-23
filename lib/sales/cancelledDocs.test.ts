@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { cancelledDocTypes, CANCEL_ORDER_DETAIL, type CancelledDocSource } from "./cancelledDocs";
+import { cancelledDocTypes, docNoOf, voidedPaymentDocTypes, CANCEL_ORDER_DETAIL, type CancelledDocSource } from "./cancelledDocs";
 import type { Installment } from "./installments";
 import type { SalesPayment } from "./payments";
 
@@ -114,5 +114,61 @@ describe("S18 หน้าจอ — ปุ่มกับคำอธิบา�
     const plain = tab.match(/doReprintQuotation\(o\)/g) ?? [];
     expect(plain.length).toBe(0);
     expect((tab.match(/doReprintQuotation\(o, undefined, o\.status === "ยกเลิก"\)/g) ?? []).length).toBe(2);
+  });
+});
+
+/**
+ * D230 — ใบของ "ยกเลิกการรับเงินครั้งนี้": ใบที่มีเลขในภาพหลังรับ (order_after) แต่ไม่มีในภาพก่อนรับ (order_before)
+ * ★ บทเรียนที่คุม: ยกเลิกแล้วรับงวดเดิมใหม่ = 2 แถวงวดเดียวกัน — แถวที่ยกเลิกห้ามถูกนับเป็นใบของออเดอร์
+ */
+describe("S18b voidedPaymentDocTypes — ใบของการรับเงินที่ยกเลิก (D230)", () => {
+  it("รับมัดจำ (ช่อง 1) → ใบกำกับค่ามัดจำ · ใบแจ้งหนี้มัดจำที่มีก่อนแล้วไม่นับ", () => {
+    const before = { ...base, depInvNo: "INV-D", dueDate: "2026-12-31" };
+    const after = { ...before, taxNo1: "TAX1", deposit: 500 };
+    const p = { ...pay(1, null, "TAX1"), label: "มัดจำ" };
+    expect(voidedPaymentDocTypes(before, after, p)).toEqual(["tax-invoice-deposit"]);
+  });
+
+  it("รับยอดค้าง (ช่อง 2) → ใบกำกับยอดค้างใบเดียว · ใบแจ้งหนี้/ใบกำกับมัดจำเดิมไม่นับ", () => {
+    const before = { ...base, invNo: "INV1", taxNo1: "TAX1", deposit: 500, dueDate: "2026-12-31" };
+    const after = { ...before, taxNo2: "TAX2" };
+    expect(voidedPaymentDocTypes(before, after, pay(2, null, "TAX2"))).toEqual(["tax-invoice-balance"]);
+  });
+
+  it("จ่ายเต็มพร้อมส่ง (ผู้ไม่จด VAT ใช้เลขใบเสร็จ) → ใบเสร็จ/ใบส่งสินค้า", () => {
+    expect(voidedPaymentDocTypes(base, { ...base, rcptNo1: "RC1" }, pay(1, null, "RC1"))).toEqual(["tax-invoice-receipt-do"]);
+  });
+
+  it("รับงวดที่เป็นจุดส่งของ → ใบเสร็จงวด + ใบแจ้งหนี้/ใบส่งสินค้าที่ออกพร้อมกัน (ยกเลิกไปด้วยกัน)", () => {
+    const before = { ...base, installments: [inst(1), inst(2)] };
+    const after = { ...before, invNo: "INV1" };
+    expect(voidedPaymentDocTypes(before, after, pay(1, 1, "TAX1"))).toEqual(["tax-invoice-installment:1", "invoice"]);
+  });
+
+  it("รับงวด 2 (ใบแจ้งหนี้งวด/ใบส่งสินค้ามีอยู่ก่อนแล้ว) → ใบเสร็จงวด 2 ใบเดียว", () => {
+    const before = { ...base, invNo: "INV1", installments: [inst(1, "INV-I1"), inst(2, "INV-I2")] };
+    expect(voidedPaymentDocTypes(before, { ...before }, pay(3, 2, "TAX3"))).toEqual(["tax-invoice-installment:2"]);
+  });
+
+  it("แถวที่ส่งมาเป็นแถวที่ยกเลิกแล้ว (voided) ก็ยังหาใบของตัวเองเจอ", () => {
+    const before = { ...base, installments: [inst(1)] };
+    expect(voidedPaymentDocTypes(before, { ...before }, { ...pay(2, 1, "TAX2"), voided: true })).toEqual(["tax-invoice-installment:1"]);
+  });
+
+  it("ไม่มีเลขใหม่ = ไม่มีใบให้พิมพ์ (ไม่สร้างเอกสารที่ไม่เคยมี)", () => {
+    const before = { ...base, invNo: "INV1", taxNo1: "TAX1", deposit: 500, dueDate: "2026-12-31" };
+    expect(voidedPaymentDocTypes(before, { ...before }, pay(2, null, ""))).toEqual([]);
+  });
+
+  it("🚨 พิมพ์ใบที่ยกเลิกของออเดอร์ (D153): งวดที่มีแค่แถวที่ยกเลิกไม่นับใบเสร็จงวด", () => {
+    const o = { ...base, installments: [inst(1), inst(2)], payments: [pay(1, 1), { ...pay(2, 2), voided: true }] };
+    expect(cancelledDocTypes(o)).toEqual(["tax-invoice-installment:1"]);
+  });
+
+  it("docNoOf อ่านช่องเลขเดียวกับตัวพิมพ์ (ใบเสร็จงวดข้ามแถวที่ยกเลิก)", () => {
+    const o = { ...base, installments: [inst(2, "INV-I2")], payments: [{ ...pay(2, 2, "TAX2"), voided: true }, pay(3, 2, "TAX3")] };
+    expect(docNoOf("tax-invoice-installment:2", o)).toBe("TAX3");
+    expect(docNoOf("invoice-installment:2", o)).toBe("INV-I2");
+    expect(docNoOf("tax-invoice-balance", { ...base, rcptNo2: "RC2" })).toBe("RC2");
   });
 });

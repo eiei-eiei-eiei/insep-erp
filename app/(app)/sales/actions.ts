@@ -10,7 +10,7 @@ import { type OrderAction, type ActionPayload } from "@/lib/sales/orders";
 import { revenueAccountFor } from "@/lib/sales/cashAccount";
 import { PAY_METHODS } from "@/lib/sales/payments";
 import { planError, planRowAmounts, percentToStore, isSent, type PlanRowInput } from "@/lib/sales/installments";
-import { getSalesBootstrap, getOrders, getOrderItems, getOrderPayments, getOrderPlan, getPendingWarehouse, getWarehouseStock, getSyncHistory, getOrderState, getSaleMenuFull, getMenuLinkOptions, getCancelPlan, getCreditNotes, getCreditNoteNos, getPartialCreditPlan, getVoidPaymentPlan } from "./data";
+import { getSalesBootstrap, getOrders, getOrderItems, getOrderPayments, getOrderPlan, getPendingWarehouse, getWarehouseStock, getSyncHistory, getOrderState, getSaleMenuFull, getMenuLinkOptions, getCancelPlan, getCreditNotes, getCreditNoteNos, getPartialCreditPlan, getVoidPaymentPlan, getVoidedPaymentPrint } from "./data";
 import { voidReasonError } from "@/lib/sales/voidPayment";
 import { cancelMode, cnInputError, cnReasonText, cnTotals, partialTotals, CANCEL_AFTER_PARTIAL_TEXT, type CnReason } from "@/lib/sales/creditNote";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
@@ -204,6 +204,10 @@ export async function editPaymentMethodAction(input: {
 /** D230 — ข้อมูลตัดสินปุ่มยกเลิกการรับเงินรายครั้ง (อ่านอย่างเดียว) */
 export async function getVoidPaymentPlanAction(quNo: string) {
   return getVoidPaymentPlan(quNo);
+}
+/** D230 — พิมพ์ใบของการรับเงินที่ยกเลิกแล้ว พร้อมตรายกเลิก (อ่านภาพแช่ของแถวนั้น) */
+export async function getVoidedPaymentPrintAction(quNo: string, seq: number) {
+  return getVoidedPaymentPrint(quNo, seq);
 }
 
 /**
