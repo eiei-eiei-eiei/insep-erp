@@ -12,10 +12,10 @@ import {
   TOP_SORT_LABEL, type TopSort, type DayRow,
 } from "@/lib/bar/dashDays";
 import { businessDate } from "@/lib/bar/businessDate";
-import { Card, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { TextBtn, Card, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { dashboardAction, postDayAction, unpostDayAction, vatFiledMonthsAction } from "../actions";
-import { unpostBlockReason, unpostConfirmDetail } from "@/lib/bar/creditNote";
+import { unpostBlockReason, unpostConfirmDetail, postDayConfirmDetail, postAllFiledWarn } from "@/lib/bar/creditNote";
 import { taxFullCountByDay, taxFullDayText } from "@/lib/bar/taxInvoice";
 import { cnByDay, cnDayText, cnPeriodText, cnNosByRefDay, cnUnpostLockText, type CnDashRow, type CnRefRow } from "@/lib/bar/creditNote";
 import { labSummary, labDashboardText, labCategories, type LabUse } from "@/lib/bar/lab";
@@ -210,6 +210,12 @@ export function DashboardTab({
    * 🚨 **ยิงทีละวัน ไม่รวบเป็นคำสั่งเดียว** — วันหนึ่งล้มต้องไม่ทำให้วันอื่นล้มตาม
    */
   async function postAll() {
+    // D231 — วันในเดือนที่ยื่น ภพ.30 แล้ว (หรืออ่านสถานะไม่ได้) = ถามครั้งเดียวพร้อมลิสต์วัน (เตือน ไม่บล็อก)
+    const warn = postAllFiledWarn(boot.unposted.map((d) => d.date), filedMonths, df.month, df.date);
+    if (warn) {
+      const ok = await ask({ title: `ลงบัญชีย้อนหลัง ${boot.unposted.length} วัน?`, detail: `⚠️ ${warn}`, confirmText: "ลงบัญชี" });
+      if (!ok) return;
+    }
     setBusy(true);
     setMsg(null);
     const failed: string[] = [];
@@ -230,9 +236,12 @@ export function DashboardTab({
   }
 
   async function postDay(day: DayRow) {
-    const warn = postConfirmText(day.state, openBills);
+    // D231 — เดือนที่ยื่น ภพ.30 แล้ว = ถามเสมอ (แม้ไม่มีบิลเปิด) · เตือน ไม่บล็อก
+    const open = postConfirmText(day.state, openBills);
+    const warn = postDayConfirmDetail(open, day.date, filedMonths, df.month);
     if (warn) {
-      const ok = await ask({ title: `ลงบัญชีวันขาย ${df.date(day.date)} ตอนนี้เลย?`, detail: warn, confirmText: "ลงบัญชี" });
+      const title = open ? `ลงบัญชีวันขาย ${df.date(day.date)} ตอนนี้เลย?` : `ลงบัญชีวันขาย ${df.date(day.date)}?`;
+      const ok = await ask({ title, detail: warn, confirmText: "ลงบัญชี" });
       if (!ok) return;
     }
     void run(() => postDayAction(entityId, day.date), `ลงบัญชีวันที่ ${df.date(day.date)} แล้ว`);
@@ -404,7 +413,7 @@ export function DashboardTab({
                               <div>
                                 <div className="flex items-center gap-2">
                                   <Badge tone="ok">ลงแล้ว</Badge>
-                                  <button
+                                  <TextBtn tone="inherit"
                                     type="button"
                                     disabled={busy || Boolean(unpostBlock)}
                                     onClick={() => void unpostDay(d.date)}
@@ -412,7 +421,7 @@ export function DashboardTab({
                                     className="text-xs text-crit hover:underline disabled:opacity-50 disabled:no-underline"
                                   >
                                     ถอน
-                                  </button>
+                                  </TextBtn>
                                 </div>
                                 {unpostBlock && (
                                   <div className="mt-1 max-w-[18rem] whitespace-normal text-xs text-muted">{unpostBlock}</div>
@@ -421,7 +430,7 @@ export function DashboardTab({
                             ) : (
                               <div className="flex items-center gap-2">
                                 {d.state === "selling" && <Badge tone="brand">วันขายปัจจุบัน</Badge>}
-                                <button
+                                <TextBtn tone="inherit"
                                   type="button"
                                   disabled={busy || !canPost}
                                   title={canPost ? undefined : "ยังไม่ได้ตั้งบัญชีที่รายได้บาร์เข้า"}
@@ -433,7 +442,7 @@ export function DashboardTab({
                                   }`}
                                 >
                                   ลงบัญชี
-                                </button>
+                                </TextBtn>
                               </div>
                             )}
                           </td>
@@ -484,7 +493,7 @@ export function DashboardTab({
               <span className="text-faint">เรียงตาม</span>
               <div className="inline-flex overflow-hidden rounded-md border border-line">
                 {(Object.keys(TOP_SORT_LABEL) as TopSort[]).map((k) => (
-                  <button
+                  <TextBtn tone="inherit"
                     key={k}
                     type="button"
                     onClick={() => setTopSort(k)}
@@ -492,7 +501,7 @@ export function DashboardTab({
                     className={`px-3 py-1 text-xs ${topSort === k ? "bg-brand font-medium text-on-brand" : "bg-raised text-muted hover:text-ink"}`}
                   >
                     {TOP_SORT_LABEL[k]}
-                  </button>
+                  </TextBtn>
                 ))}
               </div>
             </div>

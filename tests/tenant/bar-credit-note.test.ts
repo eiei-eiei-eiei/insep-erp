@@ -5,6 +5,7 @@ import { ENTITY_HEADER } from "../../lib/shared/entityWorkspace";
 import {
   UNPOST_FILED_TAIL, CN_NEEDS_POSTED_TAIL, CN_LIVE_LOCK_TAIL, CN_VOID_FILED_TAIL, CN_UNPOST_LOCK_TAIL,
   barCnCtx, barCnTotals, type BarCnInput, type BarPriorCn,
+  BAR_CN_COLS, barCnFromRow, laterLiveCnNos, cnVoidLaterText, FULL_INVOICE_DESC_LABEL,
 } from "../../lib/bar/creditNote";
 import type { PartialResult } from "../../lib/shared/creditNote";
 import { taxReportBundleFor } from "../../lib/accounting/reportLoaders";
@@ -15,6 +16,7 @@ import { taxReportBundleFor } from "../../lib/accounting/reportLoaders";
  * ส่วน ค  fn_bar_unpost_day: เดือนยื่นแล้วถอนไม่ได้ · reopen แล้วถอนได้ · เดือนยังไม่ยื่นถอนได้ · มีใบลดหนี้ถอนไม่ได้
  * ส่วน ข  fn_bar_credit_note / fn_bar_void_credit_note: ยอดจากสูตรกลาง (barCnTotals) · ด่านทุกทิศ · สต็อกคืน/ถอนคืน
  * ส่วน ก  fn_bar_replace_tax_invoice (Q2): แก้แถวบัญชีที่ล็อกได้เฉพาะคู่ค้า/เลขใบ · ส่งช่องยอด = ปฏิเสธ · edit_log จด
+ * D231 (0136): description ชี้เลขใบใหม่ (เลขมี . / · เปลี่ยนซ้ำไม่พอกวงเล็บ) · ยกเลิกใบลดหนี้ได้เฉพาะใบล่าสุด
  * ★ ทุกข้อที่บล็อกมีคู่ตรงข้าม · ยิงด้วยผู้ใช้จริง (JWT) — service role ใช้แค่ seed/ตรวจผล
  * ★ ข้อมูลทดสอบทุกชิ้นขึ้นต้น "ทดสอบ D228"
  */
@@ -361,9 +363,12 @@ describe("ส่วน ก — เปลี่ยนใบกำกับภา�
     expect(o.status).toBe("ยกเลิก");
     expect(nw).toMatchObject({ status: "ปกติ", issue_date: DN, replaces_no: S.taxN, buyer_name: BUYER2.name, buyer_tax_id: BUYER2.tax_id, sale_no: S.saleN });
     expect([n(nw.gross), n(nw.base), n(nw.vat)]).toEqual([n(o.gross), n(o.base), n(o.vat)]);
-    // แถวบัญชี: เปลี่ยนเฉพาะคู่ค้า/เลขใบ
+    // แถวบัญชี: เปลี่ยนเฉพาะคู่ค้า/เลขใบ + รายละเอียดชี้เลขใหม่ (D231 · 0136)
     const after = await tx(fullTx);
-    expect(after).toEqual({ ...before, contact_id: nw.contact_id, contact_name: BUYER2.name, tax_invoice_no: newNo });
+    const desc = `ยอดขายบาร์ ${dmy(DN)} · โอน/QR · ${FULL_INVOICE_DESC_LABEL}${newNo} (ออกแทน ${S.taxN}) (บิล ${S.saleN})`;
+    expect(before.description).toBe(`ยอดขายบาร์ ${dmy(DN)} · โอน/QR · ${FULL_INVOICE_DESC_LABEL}${S.taxN} (บิล ${S.saleN})`);
+    expect(after).toEqual({ ...before, contact_id: nw.contact_id, contact_name: BUYER2.name, tax_invoice_no: newNo, description: desc });
+    S.taxN2 = newNo;
     // bar_post: แถวเดิม (ไม่ได้ถอน) ยังปกติ · totals.full ชี้เลขใหม่
     const p = await postRow(DN);
     expect(p?.id).toBe(postBefore?.id);
@@ -376,8 +381,61 @@ describe("ส่วน ก — เปลี่ยนใบกำกับภา�
     expect(mine.length).toBe(1);
     const b = mine[0].before as Row; const a = mine[0].after as Row;
     const changed = Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort();
-    expect(changed.filter((k) => k !== "updated_at")).toEqual(["contact_id", "contact_name", "tax_invoice_no"]);
+    expect(changed.filter((k) => k !== "updated_at")).toEqual(["contact_id", "contact_name", "description", "tax_invoice_no"]);
     // ยังถอนวันนั้นไม่ได้ (เดือนยื่นแล้ว) — ทางเปลี่ยนใบไม่ได้เปิดช่องถอน
     expect((await unpost(cMain, DN)).error?.message).toContain(UNPOST_FILED_TAIL);
+  });
+});
+
+describe("D231 (0136) — description หลังเปลี่ยนใบ · ยกเลิกใบลดหนี้จากใบล่าสุด", () => {
+  it("เปลี่ยนซ้ำ 2 รอบ เลขรูปแบบตั้งเองมี . และ / — จับแบบตัวอักษรตรง · ไม่พอกวงเล็บ · ยอด/VAT/วันที่ไม่ขยับ", async () => {
+    // รูปแบบเลขตั้งเอง (D100) — "." ใน regex = อักขระใดก็ได้ · "(" "+" ตั้งไม่ได้ (PREFIX_RE / ด่าน SQL 0076) — unit test คุม
+    must("ตั้งเลข", await cMain.rpc("fn_doc_numbering_save", {
+      p_type: "bar_tax", p_entity: EA, p_next: null,
+      p_cfg: { prefix: "B.T/", date_fmt: "YYMMDD", era: "ce", reset: "day", digits: 3, sep: ".", num_first: false },
+    }));
+    const fullTx = await fullTxOf(DN, S.taxN2);
+    const before = await tx(fullTx);
+    const r2 = String((must("เปลี่ยนรอบ 2", await replace(mgr, S.taxN2, BUYER)) as Row).tax_no);
+    expect(r2).toMatch(/^B\.T\/\d{6}\.\d{3}$/);
+    const r3 = String((must("เปลี่ยนรอบ 3", await replace(mgr, r2, BUYER2)) as Row).tax_no);
+    expect(r3).toMatch(/^B\.T\/\d{6}\.\d{3}$/);
+    const after = await tx(fullTx);
+    // รอบ 3: เลขเดิม (r2) มี . / — ต้องเจอและแทนได้ · ท่อน "(ออกแทน r2)" ของรอบก่อน (replaces_no) ไม่ซ้อน
+    expect(after.description).toBe(`ยอดขายบาร์ ${dmy(DN)} · โอน/QR · ${FULL_INVOICE_DESC_LABEL}${r3} (ออกแทน ${r2}) (บิล ${S.saleN})`);
+    expect(after).toEqual({ ...before, contact_id: after.contact_id, contact_name: BUYER2.name, tax_invoice_no: r3, description: after.description });
+    expect([n(after.base_amount), n(after.vat_amount), n(after.net_amount)]).toEqual([1000, 70, 1070]);
+    S.taxN3 = r3;
+  });
+
+  it("คนแก้รายละเอียดเองแล้ว (ไม่มีเลขเดิม) — เปลี่ยนใบอีกรอบ = คงข้อความที่คนเขียน (ผู้คุม Q-a)", async () => {
+    const fullTx = await fullTxOf(DN, S.taxN3);
+    // ปุ่ม "แก้หมวด" ฝั่งบัญชีแก้ description ได้ (LOCKED_META_FIELDS) — ที่นี่จำลองด้วย admin
+    must("แก้มือ", await admin().from("transactions").update({ description: "ทดสอบ D231 งานเลี้ยงบริษัท" })
+      .eq("tenant_id", T.tenantId).eq("tx_id", fullTx));
+    const r4 = String((must("เปลี่ยนรอบ 4", await replace(mgr, S.taxN3, BUYER)) as Row).tax_no);
+    const after = await tx(fullTx);
+    expect(after.tax_invoice_no).toBe(r4);
+    expect(after.description).toBe("ทดสอบ D231 งานเลี้ยงบริษัท");
+  });
+
+  it("ยกเลิกใบลดหนี้: ใบเก่ากว่าไม่ได้ (บอกเลขใบที่ต้องยกเลิกก่อน · ตรงกับจอ) → ย้อนจากใบล่าสุดได้ทีละใบ", async () => {
+    const rows = must("ใบลดหนี้", await admin().from("bar_credit_note").select(BAR_CN_COLS)
+      .eq("tenant_id", T.tenantId).eq("entity_id", EA).eq("tax_no", S.taxF).eq("status", "ปกติ").order("id")) as unknown as Row[];
+    const cns = rows.map(barCnFromRow);
+    expect(cns.length).toBe(3); // positive control — 3 ใบปิดยอดของส่วน ข
+    const [c1, c2, c3] = cns;
+    // ใบแรก: ใบหลัง 2 ใบยังปกติ — ข้อความ SQL = ประโยคบนจอ (laterLiveCnNos เรียงล่าสุดก่อน)
+    expect(laterLiveCnNos(cns, c1)).toEqual([c3.cnNo, c2.cnNo]);
+    expect((await voidCn(mgr, c1.cnNo)).error?.message).toBe(cnVoidLaterText(laterLiveCnNos(cns, c1)));
+    expect((await voidCn(mgr, c2.cnNo)).error?.message).toBe(cnVoidLaterText([c3.cnNo]));
+    const st = async (no: string) =>
+      (must("cn", await admin().from("bar_credit_note").select("status").eq("tenant_id", T.tenantId).eq("cn_no", no).single()) as Row).status;
+    expect([await st(c1.cnNo), await st(c2.cnNo)]).toEqual(["ปกติ", "ปกติ"]);
+    // ทิศกลับ: จากใบล่าสุดย้อนลงมา
+    must("ยกเลิก c3", await voidCn(mgr, c3.cnNo));
+    must("ยกเลิก c2", await voidCn(mgr, c2.cnNo));
+    must("ยกเลิก c1", await voidCn(mgr, c1.cnNo));
+    expect([await st(c1.cnNo), await st(c2.cnNo), await st(c3.cnNo)]).toEqual(["ยกเลิก", "ยกเลิก", "ยกเลิก"]);
   });
 });

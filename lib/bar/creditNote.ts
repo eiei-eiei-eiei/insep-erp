@@ -9,7 +9,7 @@
  *   Q4 คืนเงินตอนออกเสมอ (ไม่มีค้างจ่าย — แถวบาร์ล็อกจากฝั่งบัญชี ปุ่มชำระแก้ไม่ได้)
  * 🚨 ฝาแฝด SQL อยู่ใน migration 0134 — `creditNote.test.ts` อ่านซอร์ส SQL มาเทียบข้อความ/เงื่อนไข
  */
-import type { DateText } from "./taxInvoice";
+import { liveInvoiceLockText, type DateText } from "./taxInvoice";
 import {
   cnCommonError, partialRemaining, partialTotals, type PartialCtx, type PartialResult,
 } from "../shared/creditNote";
@@ -68,6 +68,51 @@ export const UNPOST_CONFIRM_BASE = "บิลบัญชีของวัน�
 export function unpostConfirmDetail(date: string, today: string, filedMonths: readonly string[] | null): string {
   const w = unpostWarnText(date, today, filedMonths);
   return w ? `${UNPOST_CONFIRM_BASE} · ⚠️ ${w}` : UNPOST_CONFIRM_BASE;
+}
+
+// ── D231 ข้อ 3 — เตือนตอน "ลงบัญชี" วันที่อยู่ในเดือนที่ยื่น ภพ.30 แล้ว (เตือน ไม่บล็อก) ─────────
+/**
+ * นโยบายทั้งแอป (D88/D132): ทางที่ *เพิ่ม* เงินไม่กันเดือนที่ยื่นแล้ว — มีแต่ทางถอน/ยกเลิกที่กัน
+ * ⇒ `fn_bar_post_day` ไม่เช็ค `tax_filings` (ไม่แตะ DB) · จอเตือนในกล่องยืนยันเสมอเมื่อเดือนนั้นยื่นแล้ว
+ * `filedMonths` null = อ่านไม่ได้ (ไม่มี acct.read / อ่านพลาด) → เตือนว่าเช็คไม่ได้ (D89 อ่านไม่ได้ ≠ ยังไม่ยื่น)
+ */
+export const POST_FILED_TAIL =
+  "ยื่นไปแล้ว — ลงบัญชีแล้วยอด ภพ.30 ของเดือนนั้นจะต่างจากที่ยื่น ต้องยื่นเพิ่มเติม (ถามผู้ทำบัญชีก่อน)";
+export const POST_FILED_UNKNOWN_TEXT =
+  "เช็คไม่ได้ว่าเดือนนั้นยื่น ภพ.30 ไปแล้วหรือยัง — ถ้ายื่นแล้ว ลงบัญชีแล้วยอด ภพ.30 จะต่างจากที่ยื่น (ถามผู้ทำบัญชีก่อน)";
+export function postFiledWarn(
+  date: string,
+  filedMonths: readonly string[] | null,
+  fmtMonth: (period: string) => string = mmYyyy,
+): string | null {
+  if (filedMonths === null) return POST_FILED_UNKNOWN_TEXT;
+  if (!filedMonths.includes(monthOf(date))) return null;
+  return `ภพ.30 เดือน ${fmtMonth(monthOf(date))} ${POST_FILED_TAIL}`;
+}
+/** ปุ่มลงบัญชีรายวัน: ประโยคเดิม (วันขายปัจจุบัน/บิลเปิด) + เตือนเดือนที่ยื่นแล้ว · null = ไม่ต้องถาม */
+export function postDayConfirmDetail(
+  openWarn: string | null,
+  date: string,
+  filedMonths: readonly string[] | null,
+  fmtMonth: (period: string) => string = mmYyyy,
+): string | null {
+  const w = postFiledWarn(date, filedMonths, fmtMonth);
+  if (!openWarn && !w) return null;
+  return [openWarn, w && `⚠️ ${w}`].filter(Boolean).join(" · ");
+}
+/** ปุ่ม "ลงบัญชีย้อนหลังทุกวันที่ค้าง" — เดิมไม่ถามเลย · มีวันในเดือนที่ยื่นแล้ว/อ่านไม่ได้ = ถามครั้งเดียวพร้อมลิสต์วัน */
+export function postAllFiledWarn(
+  dates: readonly string[],
+  filedMonths: readonly string[] | null,
+  fmtMonth: (period: string) => string = mmYyyy,
+  fmtDate: DateText = dmy,
+): string | null {
+  if (!dates.length) return null;
+  if (filedMonths === null) return POST_FILED_UNKNOWN_TEXT;
+  const hit = [...dates].filter((d) => filedMonths.includes(monthOf(d))).sort();
+  if (!hit.length) return null;
+  const months = [...new Set(hit.map(monthOf))].map(fmtMonth).join(", ");
+  return `ภพ.30 เดือน ${months} ${POST_FILED_TAIL} · วันที่อยู่ในเดือนนั้น: ${hit.map(fmtDate).join(", ")}`;
 }
 
 
@@ -203,12 +248,33 @@ export function cnIssueBlockReason(s: {
   return null;
 }
 
-/** ปุ่ม "ยกเลิกใบลดหนี้" เทาไหม */
+/**
+ * D231 ข้อ 2 — ยกเลิกได้เฉพาะใบลดหนี้ที่ออกล่าสุดของใบกำกับเดียวกัน (ฝาแฝด fn_bar_void_credit_note · 0136)
+ * ใบที่ออกทีหลังพิมพ์ "หัก ลดหนี้ครั้งก่อน" ด้วยยอดของใบนี้ไว้แล้ว
+ */
+export const CN_VOID_LATER_TAIL = "ก่อน — ใบนั้นหักยอดของใบนี้ไว้แล้ว (ยกเลิกจากใบล่าสุดย้อนลงมา)";
+export function cnVoidLaterText(laterNos: readonly string[]): string {
+  return `ยกเลิกใบลดหนี้เลขที่ ${laterNos.join(", ")} ${CN_VOID_LATER_TAIL}`;
+}
+/**
+ * ใบลดหนี้ปกติของใบกำกับเดียวกันที่ออก **หลัง** ใบนี้ — เรียงใบล่าสุดก่อน (= ลำดับที่ต้องยกเลิก)
+ * "หลัง" = `id` มากกว่า (bigserial = ลำดับที่ออกจริง) · 🚨 ห้ามเทียบ cn_no: เลขรันตามวันที่ใบที่เลือกย้อนได้
+ */
+export function laterLiveCnNos(cns: readonly BarCnRecord[], cn: Pick<BarCnRecord, "id" | "taxNo">): string[] {
+  return cns
+    .filter((c) => c.taxNo === cn.taxNo && c.status === "ปกติ" && c.id > cn.id)
+    .sort((a, b) => b.id - a.id)
+    .map((c) => c.cnNo);
+}
+
+/** ปุ่ม "ยกเลิกใบลดหนี้" เทาไหม (ลำดับเดียวกับด่าน SQL: สิทธิ์ → เดือนยื่นแล้ว → มีใบหลังยังปกติ) */
 export function cnVoidBlockReason(s: {
   canConfig: boolean; cnDate: string; filedMonths: readonly string[] | null; fmtMonth?: (period: string) => string;
+  laterLiveCnNos?: readonly string[];
 }): string | null {
   if (!s.canConfig) return "ยกเลิกใบลดหนี้ได้เฉพาะหัวหน้าบาร์หรือเจ้าของ";
   if (s.filedMonths && s.filedMonths.includes(monthOf(s.cnDate))) return cnVoidFiledText(s.cnDate, s.fmtMonth);
+  if (s.laterLiveCnNos?.length) return cnVoidLaterText(s.laterLiveCnNos);
   return null;
 }
 
@@ -219,6 +285,15 @@ export function cnVoidBlockReason(s: {
  * 🚨 ช่องผู้ซื้อที่ส่งเข้า RPC เป็น whitelist — ส่งคีย์อื่น (ยอด/วันที่) = ปฏิเสธ (ฝาแฝด SQL)
  */
 export const REPLACE_BUYER_KEYS = ["name", "address", "tax_id", "branch"] as const;
+/**
+ * D231 ข้อ 4 — ค่า `p_save_customer` ที่ส่งตอนเปลี่ยนใบ
+ * 🪤 SQL (fn_bar_issue_tax_invoice · 0132) ตีความ true + บิลไม่มีลูกค้าบาร์ = **สร้างลูกค้าใหม่แล้วผูกบิล**
+ *   บิลที่ไม่มีลูกค้าตอนเปลี่ยนใบ = ตอนออกใบเดิมมีคนเอาติ๊กออก ⇒ จอไม่แสดงช่อง และต้องส่ง false
+ *   (ซ่อนช่องแต่ค่ายังเป็น true = สร้างลูกค้าเงียบ ๆ)
+ */
+export function replaceSaveCustomer(hasBarCustomer: boolean, ticked: boolean): boolean {
+  return hasBarCustomer && ticked;
+}
 export function replaceBlockReason(s: {
   canConfig: boolean; dayPosted: boolean; liveCnNos: readonly string[]; fmtDate?: DateText; issueDate: string;
 }): string | null {
@@ -229,14 +304,38 @@ export function replaceBlockReason(s: {
   return null;
 }
 
+/**
+ * D231 ข้อ 1 — รายละเอียดของแถวบัญชีหลังเปลี่ยนใบ (ฝาแฝด fn_bar_replace_tax_invoice · 0136)
+ *   '… ใบกำกับภาษีเต็มรูป <เดิม> (บิล …)' → '… ใบกำกับภาษีเต็มรูป <ใหม่> (ออกแทน <เดิม>) (บิล …)'
+ * 🚨 จับท่อนแบบตัวอักษรตรง ห้าม `new RegExp(เลข)` — รูปแบบเลขตั้งเองได้ (D100 · `PREFIX_RE` ใน `lib/shared/docNumbering.ts`)
+ *    มี `.` ได้ (regex = อักขระอะไรก็ได้) และ `/` · ไม่มี `(` `+` (PREFIX_RE ไม่ยอม) — คอมเมนต์ใน 0136 เขียนเกินจริง (ไฟล์ลง DB แล้ว ห้ามแก้)
+ * · ต้องตามด้วยช่องว่างหรือจบข้อความ (BT-1 ไม่ไปเจอใน BT-10)
+ * · ตัดท่อน " (ออกแทน <oldReplacesNo>)" ของรอบก่อน (เปลี่ยนซ้ำไม่พอกวงเล็บ) — ใช้เลขที่แช่ไว้ ไม่เดาจากวงเล็บ
+ * · ไม่เจอ (คนแก้ผ่าน "แก้หมวด" แล้ว) = คงข้อความที่คนเขียน
+ */
+export const FULL_INVOICE_DESC_LABEL = "ใบกำกับภาษีเต็มรูป ";
+export function replacedDescription(desc: string | null, oldNo: string, newNo: string, oldReplacesNo: string | null): string | null {
+  if (desc == null) return desc;
+  const find = FULL_INVOICE_DESC_LABEL + oldNo;
+  const pos = desc.indexOf(find);
+  if (pos < 0) return desc;
+  let tail = desc.slice(pos + find.length);
+  if (!(tail === "" || tail.startsWith(" "))) return desc;
+  const prev = ` (ออกแทน ${oldReplacesNo})`;
+  if (oldReplacesNo != null && tail.startsWith(prev)) tail = tail.slice(prev.length);
+  return `${desc.slice(0, pos)}${FULL_INVOICE_DESC_LABEL}${newNo} (ออกแทน ${oldNo})${tail}`;
+}
+
 // ── ค่าแช่ของใบลดหนี้ (แถว `bar_credit_note`) ───────────────────────────────────────
 /** คอลัมน์ที่จอ/ใบพิมพ์ใช้ (server action อ่านด้วยรายการนี้) */
 export const BAR_CN_COLS =
-  "cn_no, tax_no, sale_no, cn_date, kind, reason, detail, reason_text, buyer_name, buyer_address, buyer_tax_id, buyer_branch, " +
+  "id, cn_no, tax_no, sale_no, cn_date, kind, reason, detail, reason_text, buyer_name, buyer_address, buyer_tax_id, buyer_branch, " +
   "ref_date, ref_base, ref_vat, original_value, correct_value, diff_value, vat_amount, total_amount, items, restocked, " +
   "refund_account, status, void_reason, created_at";
 
 export type BarCnRecord = {
+  /** ลำดับที่ออกจริง (bigserial) — ตัดสิน "ใบล่าสุด" ตอนยกเลิก (D231) */
+  id: number;
   cnNo: string;
   taxNo: string;
   saleNo: string;
@@ -267,6 +366,7 @@ export function barCnFromRow(r: Record<string, unknown>): BarCnRecord {
   const items = Array.isArray(r.items) ? (r.items as Record<string, unknown>[]) : [];
   const kind = String(r.kind ?? "");
   return {
+    id: Number(r.id ?? 0),
     cnNo: String(r.cn_no ?? ""),
     taxNo: String(r.tax_no ?? ""),
     saleNo: String(r.sale_no ?? ""),
@@ -341,6 +441,31 @@ export function barVoidInvoiceReason(s: {
     return `ยอดวันที่ ${d} ลงบัญชีแล้ว และเดือนนั้น${filed ? "ยื่น ภพ.30 แล้ว" : "ผ่านไปแล้ว"} — ยกเลิกใบไม่ได้ · ${way}`;
   }
   return `ยอดวันที่ ${d} ลงบัญชีไปแล้ว — ${way} (หรือถอนการลงบัญชีวันนั้นก่อน แล้วยกเลิกใบ แล้วลงบัญชีใหม่)`;
+}
+
+/**
+ * D231 ข้อ 5 — ประโยคท้ายกล่องรายละเอียดบิล (บิลที่มีใบกำกับเต็มรูปปกติ): ทำไมยกเลิกบิล/ย้ายวันขายไม่ได้ และต้องทำอะไร
+ * ตัดสินตามสาเหตุจริง (เดิมขึ้น "ให้หัวหน้าบาร์ยกเลิกใบกำกับก่อน" เสมอ — ผิดเมื่อมีใบลดหนี้/เดือนยื่นแล้ว):
+ *   1. มีใบลดหนี้ปกติ → ข้อความเดียวกับด่าน SQL (cnLiveLockText)
+ *   2. วันลงบัญชีแล้ว + เดือนยื่น ภพ.30 แล้ว → ยกเลิก/ย้ายไม่ได้ ชี้ไปใบลดหนี้/เปลี่ยนใบ
+ *   3. วันลงบัญชีแล้ว → ต้องถอนการลงบัญชีก่อน แล้วยกเลิกใบ (หรือใช้ใบลดหนี้/เปลี่ยนใบ)
+ *   4. อื่น ๆ → ประโยคเดิม (ฝาแฝด fn_bar_void_sale · B31)
+ * `filedMonths` null (อ่านไม่ได้) = ไม่สรุปว่ายื่นแล้ว (DB ตัดสินตอนถอน)
+ */
+export function saleLockText(s: {
+  taxNo: string; liveCnNos: readonly string[]; dayPosted: boolean; businessDate: string | null;
+  filedMonths: readonly string[] | null; fmtDate?: DateText; fmtMonth?: (period: string) => string;
+}): string {
+  if (s.liveCnNos.length) return cnLiveLockText(s.liveCnNos);
+  if (!s.dayPosted || !s.businessDate) return liveInvoiceLockText(s.taxNo);
+  const head = `บิลนี้มีใบกำกับภาษีเต็มรูปเลขที่ ${s.taxNo} และยอดวันที่ ${(s.fmtDate ?? dmy)(s.businessDate)} ลงบัญชีแล้ว`;
+  const way = "ยอดลด/คืนของ ให้กด ออกใบลดหนี้ · ข้อมูลผู้ซื้อผิด ให้กด เปลี่ยนใบกำกับภาษี";
+  const keep = "(เปลี่ยนวิธีรับเงินยังทำได้)";
+  const m = monthOf(s.businessDate);
+  if (s.filedMonths?.includes(m)) {
+    return `${head} และ ภพ.30 เดือน ${(s.fmtMonth ?? mmYyyy)(m)} ยื่นแล้ว — ยกเลิกทั้งบิลหรือย้ายวันขายไม่ได้ · ${way} ${keep}`;
+  }
+  return `${head} — ยกเลิกทั้งบิลหรือย้ายวันขาย ต้องถอนการลงบัญชีวันนั้น แล้วให้หัวหน้าบาร์ยกเลิกใบกำกับภาษีก่อน · หรือ ${way} ${keep}`;
 }
 
 /** เตือนเหลืองในป๊อปอัพใบลดหนี้: วันที่ที่เลือกอยู่ในเดือนที่ยื่น ภพ.30 แล้ว (ไม่บล็อก — DB ไม่บล็อกการออก) */

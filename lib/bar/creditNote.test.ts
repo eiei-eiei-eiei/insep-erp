@@ -10,8 +10,12 @@ import {
   cnIssueBlockReason, cnVoidBlockReason, replaceBlockReason, cnLiveLockText, cnNeedsPostedText, cnVoidFiledText,
   CN_NEEDS_POSTED_TAIL, CN_LIVE_LOCK_TAIL, CN_VOID_FILED_TAIL, REPLACE_BUYER_KEYS, CN_UNPOST_LOCK_TAIL, cnUnpostLockText,
   barVoidInvoiceReason, cnDateFiledWarn, replaceFiledWarn, cnBadgeText, bangkokDate, cnByDay, cnDayText, cnPeriodText, cnNosByRefDay,
-  type BarCnInvoice, type BarCnLine, type BarPriorCn,
+  type BarCnInvoice, type BarCnLine, type BarPriorCn, type BarCnRecord,
+  replacedDescription, FULL_INVOICE_DESC_LABEL, laterLiveCnNos, cnVoidLaterText, CN_VOID_LATER_TAIL,
+  postFiledWarn, postDayConfirmDetail, postAllFiledWarn, POST_FILED_TAIL, POST_FILED_UNKNOWN_TEXT,
+  replaceSaveCustomer, saleLockText,
 } from "./creditNote";
+import { liveInvoiceLockText } from "./taxInvoice";
 import * as shared from "../shared/creditNote";
 import * as sales from "../sales/creditNote";
 
@@ -298,5 +302,197 @@ describe("แดชบอร์ด — ปุ่มถอนเทาเมื�
     expect(m.get("2026-12-01")).toEqual(["BCN261223-001", "BCN261223-002"]);
     expect(m.has("2026-12-02")).toBe(false);
     expect(cnUnpostLockText("2026-12-01", m.get("2026-12-01")!)).toMatch(/BCN261223-001, BCN261223-002 .*ต้องยกเลิกใบลดหนี้ก่อน/);
+  });
+});
+
+// ── B33 · D231 (migration 0136) ─────────────────────────────────────────────────
+const mig0136 = () => {
+  const f = readdirSync(MIG).find((x) => x.includes("000136_"));
+  if (!f) throw new Error("ไม่พบ migration 0136");
+  return readFileSync(`${MIG}/${f}`, "utf8").replace(/\r\n/g, "\n");
+};
+
+describe("B33 ข้อ 1 — description หลังเปลี่ยนใบกำกับ (replacedDescription)", () => {
+  const D = (no: string) => `ยอดขายบาร์ 20/12/2026 · โอน/QR · ${FULL_INVOICE_DESC_LABEL}${no} (บิล B261220-001)`;
+  it("รอบแรก: ชี้เลขใหม่ + (ออกแทน เลขเดิม) · ท่อนอื่นคงเดิม", () => {
+    expect(replacedDescription(D("BT261220-001"), "BT261220-001", "BT261220-002", null)).toBe(
+      "ยอดขายบาร์ 20/12/2026 · โอน/QR · ใบกำกับภาษีเต็มรูป BT261220-002 (ออกแทน BT261220-001) (บิล B261220-001)",
+    );
+  });
+  it("เปลี่ยนซ้ำรอบ 2: ไม่พอกวงเล็บ (ใช้ replaces_no ที่แช่ไว้)", () => {
+    const r1 = replacedDescription(D("BT-001"), "BT-001", "BT-002", null);
+    expect(replacedDescription(r1, "BT-002", "BT-003", "BT-001")).toBe(
+      "ยอดขายบาร์ 20/12/2026 · โอน/QR · ใบกำกับภาษีเต็มรูป BT-003 (ออกแทน BT-002) (บิล B261220-001)",
+    );
+  });
+  it("เลขจริงที่ตั้งรูปแบบได้ (prefix BT. · ตัวคั่น /) — '.' จับแบบตัวอักษรตรง ไม่ใช่อักขระอะไรก็ได้", () => {
+    // ★ PREFIX_RE (lib/shared/docNumbering.ts) ยอม . / - · ตัวคั่น - / . "" ⇒ เลขจริงมี . และ / ได้ แต่ไม่มี ( +
+    const real = "BT.261220/001";
+    expect(replacedDescription(D(real), real, "BT.261220/002", null)).toBe(
+      "ยอดขายบาร์ 20/12/2026 · โอน/QR · ใบกำกับภาษีเต็มรูป BT.261220/002 (ออกแทน BT.261220/001) (บิล B261220-001)",
+    );
+    // ถ้าเป็น regex "BT.261220/001" จะไปเจอ "BTX261220/001"
+    expect(replacedDescription(D("BTX261220/001"), real, "X", null)).toBe(D("BTX261220/001"));
+    const r1 = replacedDescription(D(real), real, "BT.261220/002", null);
+    expect(replacedDescription(r1, "BT.261220/002", "BT.261220/003", real)).toBe(
+      "ยอดขายบาร์ 20/12/2026 · โอน/QR · ใบกำกับภาษีเต็มรูป BT.261220/003 (ออกแทน BT.261220/002) (บิล B261220-001)",
+    );
+  });
+  it("(เกินจริง · กันพลาดเผื่ออนาคต) อักขระ regex อื่น ( ) + ก็ยังจับแบบตัวอักษรตรง", () => {
+    const odd = "T.69/(1)+001";
+    expect(replacedDescription(D(odd), odd, "T.69/(1)+002", null)).toBe(
+      "ยอดขายบาร์ 20/12/2026 · โอน/QR · ใบกำกับภาษีเต็มรูป T.69/(1)+002 (ออกแทน T.69/(1)+001) (บิล B261220-001)",
+    );
+    // "." ต้องไม่จับตัวอักษรอื่นแทน (ถ้าเป็น regex "T.69" จะเจอ "TX69")
+    expect(replacedDescription(D("TX69/(1)+001"), odd, "X", null)).toBe(D("TX69/(1)+001"));
+    // รอบสองที่ replaces_no มีวงเล็บ — ตัดท่อนเดิมครบ ไม่ตัดที่ ")" ตัวแรก
+    const r1 = replacedDescription(D(odd), odd, "T.69/(1)+002", null);
+    expect(replacedDescription(r1, "T.69/(1)+002", "T.69/(1)+003", odd)).toBe(
+      "ยอดขายบาร์ 20/12/2026 · โอน/QR · ใบกำกับภาษีเต็มรูป T.69/(1)+003 (ออกแทน T.69/(1)+002) (บิล B261220-001)",
+    );
+  });
+  it("ขอบเลข: BT-1 ไม่ไปเจอใน BT-10 · จบข้อความก็ได้", () => {
+    expect(replacedDescription(D("BT-10"), "BT-1", "BT-2", null)).toBe(D("BT-10"));
+    expect(replacedDescription("x ใบกำกับภาษีเต็มรูป BT-1", "BT-1", "BT-2", null)).toBe("x ใบกำกับภาษีเต็มรูป BT-2 (ออกแทน BT-1)");
+  });
+  it("คนแก้ข้อความไปแล้ว (ไม่มีเลขเดิม) = คงข้อความที่คนเขียน · null คง null", () => {
+    expect(replacedDescription("ขายงานเลี้ยงบริษัท A", "BT-001", "BT-002", null)).toBe("ขายงานเลี้ยงบริษัท A");
+    expect(replacedDescription(null, "BT-001", "BT-002", null)).toBeNull();
+  });
+  it("ใบเดิมที่ออกแทนใบอื่นก่อนลงบัญชี (description ไม่มีท่อนออกแทน) — ไม่ตัดอะไรเพิ่ม", () => {
+    expect(replacedDescription(D("BT-002"), "BT-002", "BT-003", "BT-001")).toBe(
+      "ยอดขายบาร์ 20/12/2026 · โอน/QR · ใบกำกับภาษีเต็มรูป BT-003 (ออกแทน BT-002) (บิล B261220-001)",
+    );
+  });
+});
+
+describe("B33 ข้อ 2 — ยกเลิกใบลดหนี้ได้เฉพาะใบล่าสุด", () => {
+  const cn = (id: number, cnNo: string, status: "ปกติ" | "ยกเลิก" = "ปกติ", taxNo = "BT-001") =>
+    ({ id, cnNo, taxNo, status }) as BarCnRecord;
+  it("ใบหลัง = id มากกว่า (ไม่ใช่ cn_no) · เรียงใบล่าสุดก่อน · ไม่นับใบที่ยกเลิก/ใบกำกับอื่น", () => {
+    // ใบ id 3 ลงวันย้อน → เลขน้อยกว่า แต่ออกทีหลัง
+    const all = [cn(1, "BCN261220-002"), cn(2, "BCN261222-001"), cn(3, "BCN261219-001"), cn(4, "BCN261223-001", "ยกเลิก"), cn(5, "BCN261223-002", "ปกติ", "BT-009")];
+    expect(laterLiveCnNos(all, all[0])).toEqual(["BCN261219-001", "BCN261222-001"]);
+    expect(laterLiveCnNos(all, all[2])).toEqual([]);
+  });
+  it("ปุ่มเทา: สิทธิ์ → เดือนยื่นแล้ว → มีใบหลังยังปกติ", () => {
+    const s = { canConfig: true, cnDate: "2026-12-20", filedMonths: [] as string[], laterLiveCnNos: ["BCN261223-002"] };
+    expect(cnVoidBlockReason(s)).toBe(cnVoidLaterText(["BCN261223-002"]));
+    expect(cnVoidLaterText(["BCN261223-002"])).toBe("ยกเลิกใบลดหนี้เลขที่ BCN261223-002 ก่อน — ใบนั้นหักยอดของใบนี้ไว้แล้ว (ยกเลิกจากใบล่าสุดย้อนลงมา)");
+    expect(cnVoidBlockReason({ ...s, filedMonths: ["2026-12"] })).toBe(cnVoidFiledText("2026-12-20"));
+    expect(cnVoidBlockReason({ ...s, canConfig: false })).toMatch(/เฉพาะหัวหน้าบาร์/);
+    expect(cnVoidBlockReason({ ...s, laterLiveCnNos: [] })).toBeNull();
+  });
+});
+
+describe("B33 SQL ⇄ TS (0136)", () => {
+  it("fn_bar_replace_tax_invoice: เขียน description ด้วย strpos/left/substr — ไม่มี regex · ตรวจซ้ำยอดเดิมยังอยู่", () => {
+    const raw = fnBody(mig0136(), "fn_bar_replace_tax_invoice");
+    const b = codeOnly(raw);
+    expect(b).not.toMatch(/regexp_|~\*?\s*'|similar to|\blike\b/i);
+    expect(b).toContain(`strpos(v_desc, '${FULL_INVOICE_DESC_LABEL}' || p_tax_no)`);
+    expect(b).toContain("v_tail = '' or left(v_tail, 1) = ' '");
+    expect(b).toContain("v_prev := ' (ออกแทน ' || v_old.replaces_no || ')'");
+    expect(b).toContain(`v_desc := v_head || '${FULL_INVOICE_DESC_LABEL}' || v_new.tax_no || ' (ออกแทน ' || p_tax_no || ')' || v_tail`);
+    const upd = b.match(/update transactions\s+set ([\s\S]*?)\s+where/);
+    expect(upd?.[1].replace(/\s+/g, " ")).toBe(
+      "contact_id = v_contact, contact_name = v_new.buyer_name, tax_invoice_no = v_new.tax_no, description = v_desc",
+    );
+    // ทูเพิลตรวจซ้ำยังครอบยอด/VAT/วันที่ และไม่มี description
+    const at = b.indexOf("select * into v_after");
+    const tuple = b.slice(at, b.indexOf("is distinct from", at));
+    for (const k of ["base_amount", "vat_amount", "net_amount", "transaction_date", "tax_invoice_date", "status"]) expect(tuple).toContain(k);
+    expect(tuple).not.toContain("description");
+    expect(b).toContain(CN_LIVE_LOCK_TAIL); // ด่านเดิมจาก 0134 ยังอยู่
+  });
+  it("fn_bar_void_credit_note: ใบหลัง = id > v_cn.id · เรียง id desc · ข้อความเดียวกับจอ · ด่านมาก่อนการยกเลิกแถวบัญชี", () => {
+    const raw = fnBody(mig0136(), "fn_bar_void_credit_note");
+    const b = codeOnly(raw);
+    expect(b).toMatch(/from bar_credit_note[\s\S]{0,200}tax_no = v_cn\.tax_no[\s\S]{0,80}status = 'ปกติ' and id > v_cn\.id/);
+    expect(b).toContain("string_agg(cn_no, ', ' order by id desc)");
+    expect(b).toContain(`'ยกเลิกใบลดหนี้เลขที่ % ${CN_VOID_LATER_TAIL}', v_later`);
+    expect(b).not.toMatch(/order by cn_no/);
+    expect(b.indexOf("tax_filings")).toBeLessThan(b.indexOf("id > v_cn.id"));
+    expect(b.indexOf("id > v_cn.id")).toBeLessThan(b.indexOf("update transactions set status"));
+    expect(b).toContain(CN_VOID_FILED_TAIL); // ด่านเดิมจาก 0134 ยังอยู่
+    // คอมเมนต์กันคนมาเปลี่ยนเป็น cn_no (ผู้คุมสั่ง)
+    expect(raw).toMatch(/ห้ามเปลี่ยนเป็นเรียง cn_no/);
+  });
+  it("0136 ไม่แตะ trigger ล็อก / fn_mig_truncate / fn_doc_*", () => {
+    const src = codeOnly(mig0136());
+    expect(src).not.toMatch(/trg_bar_tx_guard|trg_system_tx_guard|fn_mig_truncate|fn_doc_/);
+  });
+});
+
+describe("B33 ข้อ 3 — เตือนตอนลงบัญชีวันในเดือนที่ยื่น ภพ.30 แล้ว (เตือน ไม่บล็อก)", () => {
+  it("postFiledWarn: เดือนยื่นแล้ว = เตือน · ยังไม่ยื่น = null · อ่านไม่ได้ = เตือนว่าเช็คไม่ได้ (D89)", () => {
+    expect(postFiledWarn("2026-12-05", ["2026-12"])).toBe(`ภพ.30 เดือน 12/2026 ${POST_FILED_TAIL}`);
+    expect(postFiledWarn("2026-12-05", ["2026-11"])).toBeNull();
+    expect(postFiledWarn("2026-12-05", [])).toBeNull();
+    expect(postFiledWarn("2026-12-05", null)).toBe(POST_FILED_UNKNOWN_TEXT);
+  });
+  it("postDayConfirmDetail: กล่องขึ้นแม้ไม่มีบิลเปิด · ต่อท้ายประโยคเดิม · ไม่มีอะไร = ไม่ถาม", () => {
+    expect(postDayConfirmDetail(null, "2026-12-05", ["2026-12"])).toBe(`⚠️ ภพ.30 เดือน 12/2026 ${POST_FILED_TAIL}`);
+    expect(postDayConfirmDetail("วันนี้ยังเป็นวันขายปัจจุบัน", "2026-12-05", ["2026-12"])).toBe(
+      `วันนี้ยังเป็นวันขายปัจจุบัน · ⚠️ ภพ.30 เดือน 12/2026 ${POST_FILED_TAIL}`,
+    );
+    expect(postDayConfirmDetail("วันนี้ยังเป็นวันขายปัจจุบัน", "2026-12-05", [])).toBe("วันนี้ยังเป็นวันขายปัจจุบัน");
+    expect(postDayConfirmDetail(null, "2026-12-05", [])).toBeNull();
+  });
+  it("postAllFiledWarn: ลิสต์เดือน + วันที่ตรงเดือนยื่นแล้ว (เรียงวัน) · ไม่มีวันค้าง = null", () => {
+    expect(postAllFiledWarn(["2026-12-03", "2026-11-30", "2026-11-02"], ["2026-11"])).toBe(
+      `ภพ.30 เดือน 11/2026 ${POST_FILED_TAIL} · วันที่อยู่ในเดือนนั้น: 02/11/2026, 30/11/2026`,
+    );
+    expect(postAllFiledWarn(["2026-12-03"], ["2026-11"])).toBeNull();
+    expect(postAllFiledWarn([], null)).toBeNull();
+    expect(postAllFiledWarn(["2026-12-03"], null)).toBe(POST_FILED_UNKNOWN_TEXT);
+  });
+  it("DashboardTab: ลงรายวันใช้ postDayConfirmDetail · ลงย้อนหลังถามก่อนวนลง · DB ไม่แตะ (ไม่บล็อก)", () => {
+    const src = readFileSync("app/(app)/bar/_components/DashboardTab.tsx", "utf8");
+    expect(src).toMatch(/postDayConfirmDetail\(open, day\.date, filedMonths/);
+    const all = src.slice(src.indexOf("async function postAll()"));
+    expect(all.indexOf("postAllFiledWarn(")).toBeGreaterThan(0);
+    expect(all.indexOf("postAllFiledWarn(")).toBeLessThan(all.indexOf("postDayAction("));
+  });
+});
+
+describe("B33 ข้อ 4 — ป๊อปอัพเปลี่ยนใบ: บิลไม่มีลูกค้าบาร์", () => {
+  it("ไม่มีลูกค้า = ส่ง false เสมอ (SQL 0132: true + ไม่มีลูกค้า = สร้างลูกค้าใหม่)", () => {
+    expect(replaceSaveCustomer(false, true)).toBe(false);
+    expect(replaceSaveCustomer(true, true)).toBe(true);
+    expect(replaceSaveCustomer(true, false)).toBe(false);
+  });
+  it("จอ: ช่องติ๊กอยู่ใต้ hasBarCustomer · ค่าที่ส่งผ่าน replaceSaveCustomer · HistoryTab ส่งจาก customer_id ของบิล", () => {
+    const src = readFileSync("app/(app)/bar/_components/CreditNoteDialog.tsx", "utf8").replace(/\r\n/g, "\n");
+    expect(src).toMatch(/\{hasBarCustomer && \(\s*<label[\s\S]{0,300}อัปเดตข้อมูลนี้เข้าลูกค้าบาร์/);
+    expect(src).toContain("saveCustomer: replaceSaveCustomer(hasBarCustomer, saveCustomer)");
+    expect(readFileSync("app/(app)/bar/_components/HistoryTab.tsx", "utf8")).toContain("hasBarCustomer={Boolean(replacing.sale.customer_id)}");
+  });
+});
+
+describe("B33 ข้อ 5 — ประโยคท้ายกล่องประวัติตามสาเหตุจริง (saleLockText)", () => {
+  const base = { taxNo: "BT261205-001", liveCnNos: [] as string[], dayPosted: true, businessDate: "2026-12-05", filedMonths: [] as string[] };
+  it("มีใบลดหนี้ = ข้อความเดียวกับด่าน SQL (มาก่อนเหตุอื่น)", () => {
+    expect(saleLockText({ ...base, liveCnNos: ["BCN261220-001"], filedMonths: ["2026-12"] })).toBe(cnLiveLockText(["BCN261220-001"]));
+  });
+  it("ลงบัญชีแล้ว + เดือนยื่นแล้ว = ไม่บอกให้ยกเลิกใบ · ชี้ใบลดหนี้/เปลี่ยนใบ", () => {
+    const t = saleLockText({ ...base, filedMonths: ["2026-12"] });
+    expect(t).toBe(
+      "บิลนี้มีใบกำกับภาษีเต็มรูปเลขที่ BT261205-001 และยอดวันที่ 05/12/2026 ลงบัญชีแล้ว และ ภพ.30 เดือน 12/2026 ยื่นแล้ว — " +
+        "ยกเลิกทั้งบิลหรือย้ายวันขายไม่ได้ · ยอดลด/คืนของ ให้กด ออกใบลดหนี้ · ข้อมูลผู้ซื้อผิด ให้กด เปลี่ยนใบกำกับภาษี (เปลี่ยนวิธีรับเงินยังทำได้)",
+    );
+    expect(t).not.toMatch(/ยกเลิกใบกำกับภาษีก่อน/);
+  });
+  it("ลงบัญชีแล้ว (ยังไม่ยื่น / อ่านไม่ได้) = ต้องถอนก่อน", () => {
+    expect(saleLockText(base)).toMatch(/ลงบัญชีแล้ว — ยกเลิกทั้งบิลหรือย้ายวันขาย ต้องถอนการลงบัญชีวันนั้น แล้วให้หัวหน้าบาร์ยกเลิกใบกำกับภาษีก่อน/);
+    expect(saleLockText({ ...base, filedMonths: null })).toBe(saleLockText(base));
+  });
+  it("ยังไม่ลงบัญชี = ประโยคเดิม (ฝาแฝด fn_bar_void_sale · B31)", () => {
+    expect(saleLockText({ ...base, dayPosted: false })).toBe(liveInvoiceLockText("BT261205-001"));
+  });
+  it("HistoryTab ใช้ saleLockText (ไม่เรียก liveInvoiceLockText ตรงแล้ว)", () => {
+    const src = readFileSync("app/(app)/bar/_components/HistoryTab.tsx", "utf8");
+    expect(src).toContain("saleLockText({");
+    expect(src).not.toContain("liveInvoiceLockText");
   });
 });

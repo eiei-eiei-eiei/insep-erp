@@ -16,6 +16,7 @@ import {
   cnDateFiledWarn,
   priorOf,
   replaceFiledWarn,
+  replaceSaveCustomer,
   type BarCnKind,
   type BarCnLine,
   type BarCnRecord,
@@ -315,10 +316,12 @@ export function VoidCreditNoteModal({
  * ★ เดือนที่ยื่นแล้ว = เตือนเหลือง (ชื่อผู้ซื้อในรายงานภาษีขายเปลี่ยน) ไม่บล็อก
  */
 export function ReplaceTaxInvoiceDialog({
-  entityId, inv, filedMonths, onClose, onReplaced, onPrintA4,
+  entityId, inv, hasBarCustomer, filedMonths, onClose, onReplaced, onPrintA4,
 }: {
   entityId: string;
   inv: TaxInvoiceRecord;
+  /** บิลมีลูกค้าบาร์ไหม — ไม่มี = ไม่แสดงช่อง "อัปเดตเข้าลูกค้าบาร์" และส่ง false (D231 · replaceSaveCustomer) */
+  hasBarCustomer: boolean;
   filedMonths: string[] | null | undefined;
   onClose: () => void;
   onReplaced: () => void | Promise<void>;
@@ -345,7 +348,7 @@ export function ReplaceTaxInvoiceDialog({
     if (missing || busy) return;
     setBusy(true);
     try {
-      const r = await replaceTaxInvoiceAction(entityId, { taxNo: inv.taxNo, buyer: f, reason, saveCustomer });
+      const r = await replaceTaxInvoiceAction(entityId, { taxNo: inv.taxNo, buyer: f, reason, saveCustomer: replaceSaveCustomer(hasBarCustomer, saveCustomer) });
       if (!r.ok) {
         showToast({ ok: false, text: r.error ?? "เปลี่ยนใบกำกับภาษีไม่สำเร็จ" });
         return;
@@ -414,10 +417,12 @@ export function ReplaceTaxInvoiceDialog({
         <Field label="เหตุผลที่เปลี่ยน">
           <TextInput value={reason} onChange={(e) => setReason(e.target.value)} placeholder="เช่น พิมพ์ชื่อบริษัทผิด" />
         </Field>
-        <label className="flex items-start gap-2 text-sm text-ink">
-          <input type="checkbox" className="mt-1" checked={saveCustomer} onChange={(e) => setSaveCustomer(e.target.checked)} />
-          <span>อัปเดตข้อมูลนี้เข้าลูกค้าบาร์ของบิล (ครั้งหน้าไม่ต้องพิมพ์ใหม่)</span>
-        </label>
+        {hasBarCustomer && (
+          <label className="flex items-start gap-2 text-sm text-ink">
+            <input type="checkbox" className="mt-1" checked={saveCustomer} onChange={(e) => setSaveCustomer(e.target.checked)} />
+            <span>อัปเดตข้อมูลนี้เข้าลูกค้าบาร์ของบิล (ครั้งหน้าไม่ต้องพิมพ์ใหม่)</span>
+          </label>
+        )}
       </div>
       {warn && <p className="mt-3 rounded border border-warn-line bg-warn-bg p-2 text-xs text-warn">{warn}</p>}
       {missing && <p className="mt-3 text-sm text-warn">{missing}</p>}

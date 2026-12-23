@@ -14,7 +14,7 @@ import {
   type ReceiveDraft, type NewItemDraft, type NewItemRow, type CountDraft, type ItemEditDraft, type QtyUnit,
 } from "@/lib/bar/stockBatch";
 import {
-  Card, TextInput, NumBox, Select, Field, Badge, Empty, Modal, ModalCancel, Combobox, fmt, useSaver,
+  CellCheck, TextBtn, Card, TextInput, NumBox, Select, Field, Badge, Empty, Modal, ModalCancel, Combobox, fmt, useSaver,
 } from "@/lib/shared/ui";
 import {
   STOCK_VIEW_LABEL, parseStockView, itemPasses, countPasses, countRowFilled, visibleRows,
@@ -121,13 +121,13 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
       {views.length > 1 && (
         <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-card sm:grid-cols-4" role="tablist">
           {views.map((v) => (
-            <button
+            <TextBtn tone="inherit"
               key={v}
               type="button"
               role="tab"
               aria-selected={view === v}
               onClick={() => setView(v)}
-              className={`min-h-[44px] px-2 py-2 text-sm sm:min-h-0 ${
+              className={`px-2 py-2 text-sm ${
                 view === v ? "bg-brand-soft font-semibold text-brand" : "text-muted hover:bg-raised"
               }`}
             >
@@ -137,7 +137,7 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
               {dirty[v] && (
                 <span className="ml-1 inline-block h-2 w-2 rounded-full bg-warn align-middle" title="มีที่กรอกไว้ ยังไม่ได้บันทึก" />
               )}
-            </button>
+            </TextBtn>
           ))}
         </div>
       )}
@@ -222,9 +222,9 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
                       {/* 🚨 ต้นทุนไม่ได้ถูกส่งมาให้พนักงานบาร์ตั้งแต่ชั้น data.ts — ไม่ใช่ซ่อนด้วย CSS */}
                       {data.canSeeCost && <td className="text-right">{fmt(i.costPerUnit)}</td>}
                       <td className="text-right">
-                        <button type="button" onClick={() => setOpenItem(i.itemId)} className="text-xs text-muted underline">
+                        <TextBtn tone="inherit" type="button" onClick={() => setOpenItem(i.itemId)} className="text-xs text-muted underline">
                           ประวัติ
-                        </button>
+                        </TextBtn>
                       </td>
                     </tr>
                   ))}
@@ -314,28 +314,28 @@ function SearchBar<F extends string>({
           aria-label="ค้นชื่อวัตถุดิบ"
         />
         {query && (
-          <button
+          <TextBtn tone="inherit"
             type="button"
             aria-label="ล้างคำค้น"
             onClick={() => onQuery("")}
             className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-muted hover:text-ink"
           >
             ✕
-          </button>
+          </TextBtn>
         )}
       </div>
       <div className="flex flex-wrap gap-1">
         {(Object.keys(labels) as F[]).map((f) => (
-          <button
+          <TextBtn tone="inherit"
             key={f}
             type="button"
             onClick={() => onFilter(f)}
-            className={`min-h-[44px] rounded-full border px-3 py-1 text-xs sm:min-h-0 ${
+            className={`rounded-full border px-3 py-1 text-xs ${
               filter === f ? "border-brand-line bg-brand-soft text-brand" : "border-line bg-card text-muted hover:bg-raised"
             }`}
           >
             {labels[f]}
-          </button>
+          </TextBtn>
         ))}
       </div>
       {filtering && (
@@ -364,14 +364,14 @@ function UnitToggle({
   return (
     <div className="inline-flex overflow-hidden rounded border border-line text-xs">
       {(["pack", "base"] as const).map((u) => (
-        <button
+        <TextBtn tone="inherit"
           key={u}
           type="button"
           onClick={() => onChange(u)}
           className={`px-2 py-1 ${value === u ? "bg-brand text-on-brand" : "bg-input text-muted"}`}
         >
           {unitLabel(item, u)}
-        </button>
+        </TextBtn>
       ))}
     </div>
   );
@@ -486,7 +486,7 @@ function ItemsEditor({
                     )}
                   </td>
                   <td className="text-center">
-                    <input type="checkbox" checked={r.active} onChange={(e) => set(idx, { active: e.target.checked })} />
+                    <CellCheck checked={r.active} onChange={(e) => set(idx, { active: e.target.checked })} aria-label={`ใช้งาน ${r.name}`} />
                   </td>
                 </tr>
               );
@@ -631,33 +631,33 @@ function ReceiveCard({
             <div className="w-32">
               <NumBox value={r.costTotal} onChange={(v) => set(idx, { costTotal: v })} blankZero placeholder="ราคา" />
               {boot.canSeeCost && suggested > 0 && r.costTotal === "" && (
-                <button
+                <TextBtn tone="inherit"
                   type="button"
                   onClick={() => set(idx, { costTotal: suggested })}
                   className="block w-full text-right text-xs text-muted underline"
                 >
                   ใช้ราคาล็อตก่อน ({fmt(suggested)})
-                </button>
+                </TextBtn>
               )}
             </div>
-            <button
+            <TextBtn tone="inherit"
               type="button"
               aria-label="ลบแถว"
               onClick={() => setRows((rs) => dropRow(rs, idx, newReceive))}
               className={`${iconBtn} mt-1.5`}
             >
               ✕
-            </button>
+            </TextBtn>
           </div>
         );
       })}
-      <button
+      <TextBtn tone="inherit"
         type="button"
         onClick={() => setRows((rs) => [...rs, newReceive()])}
         className="mt-2 block text-sm text-muted underline"
       >
         ＋ เพิ่มแถว
-      </button>
+      </TextBtn>
 
       <div className="mt-3 max-w-sm">
         <Field label="ซื้อจาก (ใช้กับทุกรายการในชุดนี้)">
@@ -850,9 +850,9 @@ function CountCard({
           {plan.rows.length > 0 ? `บันทึกการนับ ${plan.rows.length} รายการ` : "บันทึกการนับ"}
         </Button>
         {Object.keys(edits).length > 0 && (
-          <button type="button" onClick={() => setEdits({})} className="text-sm text-muted underline">
+          <TextBtn tone="inherit" type="button" onClick={() => setEdits({})} className="text-sm text-muted underline">
             ล้างที่กรอก
-          </button>
+          </TextBtn>
         )}
       </div>
       {plan.same > 0 && (
@@ -967,27 +967,27 @@ function NewItemsModal({
                     )}
                   </td>
                   <td>
-                    <button
+                    <TextBtn tone="inherit"
                       type="button"
                       aria-label="ลบแถว"
                       onClick={() => setRows((rs) => dropRow(rs, idx, newItem))}
                       className={iconBtn}
                     >
                       ✕
-                    </button>
+                    </TextBtn>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-        <button
+        <TextBtn tone="inherit"
           type="button"
           onClick={() => setRows((rs) => [...rs, newItem()])}
           className="mt-2 block text-sm text-muted underline"
         >
           ＋ เพิ่มแถว
-        </button>
+        </TextBtn>
 
         {plan.errors.length > 0 && <p className="mt-2 text-xs text-warn">ยังบันทึกไม่ได้ — {errorsText(plan.errors)}</p>}
         {/* ★ D134 — ผลการบันทึกขึ้นป้ายลอยเหนือป๊อปอัพ (z สูงกว่า) จึงไม่โดนบังแบบที่ D71 เจอ */}

@@ -11,7 +11,7 @@ import { RecipeEditor, PriceSuggest } from "./RecipeEditor";
 import { lineCost } from "@/lib/bar/cost";
 import { searchMenus } from "@/lib/bar/menuFilter";
 import { customerLabel } from "@/lib/bar/customerName";
-import { Card, TextInput, TextArea, NumBox, Select, Combobox, Field, Badge, Empty, Help, Modal, ModalCancel, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { TextBtn, Card, TextInput, TextArea, NumBox, Select, Combobox, Field, Badge, Empty, Help, Modal, ModalCancel, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import {
   saveMenuAction, saveCategoryAction, deleteCategoryAction, saveCategoriesAction,
@@ -138,7 +138,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
 
       {/* 🚨 แถบตามเก็บ — ต้องบอกจำนวนและกดเข้าไปดูได้ ไม่ใช่แค่เตือนลอย ๆ */}
       {unset.length > 0 && (
-        <button
+        <TextBtn tone="inherit"
           type="button"
           onClick={() => {
             setCat("");
@@ -148,7 +148,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
         >
           ⚠️ เมนูที่ยังไม่ตั้งต้นทุน <b>{unset.length} รายการ</b> — ขายได้แต่{" "}
           <b>ไม่ตัดสต็อกและกำไรจะเกินจริง</b>: {unset.map((m) => m.name).join(" · ")}
-        </button>
+        </TextBtn>
       )}
 
       <Card title="เมนู">
@@ -259,22 +259,22 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
                     </td>
                     <td className="whitespace-nowrap text-right text-xs">
                       {canWrite && (
-                        <button type="button" onClick={() => setEdit(m.menuId)} className="text-muted underline">
+                        <TextBtn tone="inherit" type="button" onClick={() => setEdit(m.menuId)} className="text-muted underline">
                           แก้
-                        </button>
+                        </TextBtn>
                       )}
                       {rm.showToggle && (
-                        <button
+                        <TextBtn tone="inherit"
                           type="button"
                           disabled={busy}
                           onClick={() => void toggleActive(m)}
                           className="ml-3 text-muted underline disabled:opacity-40"
                         >
                           {rm.toggleLabel}
-                        </button>
+                        </TextBtn>
                       )}
                       {rm.showDelete && (
-                        <button
+                        <TextBtn tone="inherit"
                           type="button"
                           disabled={busy || rm.deleteBlocked !== null}
                           title={rm.deleteBlocked ?? undefined}
@@ -282,7 +282,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
                           className="ml-3 text-crit underline disabled:text-faint disabled:no-underline"
                         >
                           ลบ
-                        </button>
+                        </TextBtn>
                       )}
                       {rm.showDelete && rm.deleteBlocked !== null && (
                         <div className="ml-auto max-w-56 whitespace-normal text-xs text-faint">ลบไม่ได้ — {rm.deleteBlocked}</div>
@@ -385,7 +385,7 @@ function CategoryEditor({
         const n = count(id);
         return (
           <div key={id} className="flex flex-wrap items-center gap-2 py-0.5 text-sm">
-            <button
+            <TextBtn tone="inherit"
               type="button"
               aria-label="เลื่อนขึ้น"
               disabled={busy || i === 0}
@@ -393,8 +393,8 @@ function CategoryEditor({
               className={btn}
             >
               ▲
-            </button>
-            <button
+            </TextBtn>
+            <TextBtn tone="inherit"
               type="button"
               aria-label="เลื่อนลง"
               disabled={busy || i === ids.length - 1}
@@ -402,7 +402,7 @@ function CategoryEditor({
               className={btn}
             >
               ▼
-            </button>
+            </TextBtn>
             <div className="w-48">
               <TextInput
                 value={nameOf(id)}
@@ -418,7 +418,7 @@ function CategoryEditor({
             ) : n > 0 ? (
               <span className="text-xs text-faint">ลบไม่ได้จนกว่าจะย้ายเมนูออกจากหมวดนี้</span>
             ) : (
-              <button
+              <TextBtn tone="inherit"
                 type="button"
                 disabled={busy || dirty}
                 onClick={async () => {
@@ -433,7 +433,7 @@ function CategoryEditor({
                 className="text-xs text-crit underline disabled:opacity-50"
               >
                 ลบ
-              </button>
+              </TextBtn>
             )}
           </div>
         );
@@ -445,9 +445,9 @@ function CategoryEditor({
         </Button>
         {dirty && (
           <>
-            <button type="button" onClick={reset} className="text-xs text-muted underline">
+            <TextBtn tone="inherit" type="button" onClick={reset} className="text-xs text-muted underline">
               เลิกแก้
-            </button>
+            </TextBtn>
             <span className="text-xs text-warn">{problem || "ยังไม่ได้บันทึก"}</span>
           </>
         )}

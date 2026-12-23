@@ -6,13 +6,12 @@ import type { CartLine } from "@/lib/bar/types";
 import { barTotals } from "@/lib/bar/totals";
 import { buildReceipt } from "@/lib/bar/receipt";
 import { customerLabel } from "@/lib/bar/customerName";
-import { Card, TextInput, Field, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { TextBtn, Card, TextInput, Field, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction, voidTaxInvoiceAction, vatFiledMonthsAction, voidCreditNoteAction } from "../actions";
 import {
   issueBlockReason,
   sellerMissingFields,
-  liveInvoiceLockText,
   taxInvoiceFromRow,
   type TaxInvoiceRecord,
 } from "@/lib/bar/taxInvoice";
@@ -23,6 +22,8 @@ import {
   cnBadgeText,
   cnIssueBlockReason,
   cnVoidBlockReason,
+  laterLiveCnNos,
+  saleLockText,
   defaultRefundAccount,
   liveCnNos,
   replaceBlockReason,
@@ -321,6 +322,7 @@ export function HistoryTab({
         <ReplaceTaxInvoiceDialog
           entityId={entityId}
           inv={replacing.inv}
+          hasBarCustomer={Boolean(replacing.sale.customer_id)}
           filedMonths={filedMonths}
           onClose={() => setReplacing(null)}
           onReplaced={async () => {
@@ -491,9 +493,9 @@ export function HistoryTab({
                         )}
                       </td>
                       <td className="text-right text-xs">
-                        <button type="button" onClick={() => setOpen(open === s.sale_no ? null : s.sale_no)} className="text-muted underline">
+                        <TextBtn tone="inherit" type="button" onClick={() => setOpen(open === s.sale_no ? null : s.sale_no)} className="text-muted underline">
                           รายการ
-                        </button>
+                        </TextBtn>
                       </td>
                     </tr>
                     {open === s.sale_no && (
@@ -510,7 +512,7 @@ export function HistoryTab({
                                 </span>
                                 <span className="text-ink">{l.is_comp ? "—" : fmt(Number(l.amount))}</span>
                                 {!l.voided_at && boot.canWrite && (
-                                  <button
+                                  <TextBtn tone="inherit"
                                     type="button"
                                     disabled={busy || !canEditLines}
                                     title={
@@ -537,7 +539,7 @@ export function HistoryTab({
                                     className="text-xs text-crit underline disabled:opacity-40"
                                   >
                                     ยกเลิกรายการ
-                                  </button>
+                                  </TextBtn>
                                 )}
                               </div>
                             ))}
@@ -589,7 +591,11 @@ export function HistoryTab({
                                 )}
                                 {saleCns.filter((c) => c.taxNo === inv.taxNo).map((cn) => {
                                   const cnVoidWhy = cn.status === "ปกติ"
-                                    ? cnVoidBlockReason({ canConfig: boot.canConfig, cnDate: cn.cnDate, filedMonths: filedMonths ?? null, fmtMonth: df.month })
+                                    ? cnVoidBlockReason({
+                                        canConfig: boot.canConfig, cnDate: cn.cnDate, filedMonths: filedMonths ?? null, fmtMonth: df.month,
+                                        // D231 — ยกเลิกได้เฉพาะใบล่าสุดของใบกำกับ (ฝาแฝด fn_bar_void_credit_note 0136)
+                                        laterLiveCnNos: laterLiveCnNos(creditNotes, cn),
+                                      })
                                     : null;
                                   return (
                                     <div key={cn.cnNo} className="flex w-full flex-wrap items-center gap-2 border-t border-line pt-2">
@@ -614,7 +620,15 @@ export function HistoryTab({
                                 })}
                               </div>
                             ))}
-                            {liveInv && s.status === "ปกติ" && <p className="mt-2 text-xs text-warn">{liveInvoiceLockText(liveInv.taxNo)}</p>}
+                            {liveInv && s.status === "ปกติ" && (
+                              <p className="mt-2 text-xs text-warn">
+                                {/* D231 — ตัดสินตามสาเหตุจริง (ใบลดหนี้ / เดือนยื่นแล้ว / ลงบัญชีแล้ว / มีใบเต็มรูป) */}
+                                {saleLockText({
+                                  taxNo: liveInv.taxNo, liveCnNos: liveCns, dayPosted, businessDate: s.business_date,
+                                  filedMonths: filedMonths ?? null, fmtDate: df.date, fmtMonth: df.month,
+                                })}
+                              </p>
+                            )}
 
                             <div className="mt-3 flex flex-wrap gap-2">
                               <Button tone="secondary"

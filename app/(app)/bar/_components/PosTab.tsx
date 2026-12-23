@@ -27,7 +27,7 @@ import { customerLabel } from "@/lib/bar/customerName";
 import { recipeLines, refsOf } from "@/lib/bar/houseSlot";
 import { buildReceipt } from "@/lib/bar/receipt";
 import {
-  Card, TextInput, NumBox, Select, Combobox, MissingHint, Badge, Empty, Modal, ModalCancel, fmt, useSaver, useConfirm,
+  TextBtn, Card, TextInput, NumBox, Select, Combobox, MissingHint, Badge, Empty, Modal, ModalCancel, fmt, useSaver, useConfirm,
 } from "@/lib/shared/ui";
 import {
   IconPrint, IconTrash, IconClose, IconMoney, IconCheck, IconPlus, IconAlert,
@@ -462,7 +462,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                     />
                   </div>
                   {/* ★ เพิ่มลูกค้าได้จากตรงนี้เลย ไม่ต้องสลับไปแท็บลูกค้ากลางงาน */}
-                  <button
+                  <TextBtn tone="inherit"
                     type="button"
                     disabled={!canWrite || busy}
                     title="เพิ่มลูกค้าใหม่"
@@ -470,7 +470,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                     className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-card text-ink disabled:opacity-50"
                   >
                     <IconPlus size={15} />
-                  </button>
+                  </TextBtn>
                 </div>
               </>
             )}
@@ -506,7 +506,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                         saleNo === s.saleNo ? "bg-brand text-on-brand" : "bg-raised text-muted"
                       }`}
                     >
-                      <button
+                      <TextBtn tone="inherit"
                         type="button"
                         onClick={() => setSaleNo(s.saleNo)}
                         className="px-2 py-2 text-left text-sm hover:text-ink"
@@ -524,9 +524,9 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                         {custOf(s.customerId) && (
                           <span className="block text-xs opacity-80">{custOf(s.customerId)}</span>
                         )}
-                      </button>
+                      </TextBtn>
                       {canWrite && (
-                        <button
+                        <TextBtn tone="inherit"
                           type="button"
                           title="ปิดบิลนี้ทิ้ง"
                           disabled={busy}
@@ -550,7 +550,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                           className="grid h-7 w-7 place-items-center rounded hover:bg-crit-bg hover:text-crit disabled:opacity-40"
                         >
                           <IconClose size={14} />
-                        </button>
+                        </TextBtn>
                       )}
                     </div>
                   );
@@ -576,22 +576,22 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
 
           <Card title="เมนู">
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <button
+              <TextBtn tone="inherit"
                 type="button"
                 onClick={() => setCat("")}
                 className={`rounded-lg px-2.5 py-1 text-sm ${cat === "" ? "bg-brand text-on-brand" : "bg-raised text-muted"}`}
               >
                 ทั้งหมด
-              </button>
+              </TextBtn>
               {data.categories.map((c) => (
-                <button
+                <TextBtn tone="inherit"
                   key={c.categoryId}
                   type="button"
                   onClick={() => setCat(c.categoryId)}
                   className={`rounded-lg px-2.5 py-1 text-sm ${cat === c.categoryId ? "bg-brand text-on-brand" : "bg-raised text-muted"}`}
                 >
                   {c.name}
-                </button>
+                </TextBtn>
               ))}
             </div>
 
@@ -655,7 +655,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                         {pending}
                       </span>
                     )}
-                    <button
+                    <TextBtn tone="inherit"
                       type="button"
                       disabled={!key || !canWrite}
                       onClick={() => addToCart(m)}
@@ -663,16 +663,16 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                     >
                       <div className="font-medium text-ink">{m.name}</div>
                       <div className="text-sm text-muted">{fmt(m.price)}</div>
-                    </button>
+                    </TextBtn>
                     <div className="mt-1 flex items-center gap-1">
                       {warn && <Badge tone="warn">ยังไม่ตัดสต็อก</Badge>}
-                      <button
+                      <TextBtn tone="inherit"
                         type="button"
                         onClick={() => setCardMenu(cardMenu === m.menuId ? null : m.menuId)}
                         className="ml-auto text-xs text-muted underline"
                       >
                         สูตร
-                      </button>
+                      </TextBtn>
                     </div>
                     {cardMenu === m.menuId && <RecipeCard boot={data} menuId={m.menuId} />}
                   </div>
@@ -687,7 +687,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
         <div className="fixed inset-x-0 bottom-14 z-30 md:bottom-0 lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-4 lg:z-auto lg:self-start">
           {/* แถบยุบ — จอแคบเท่านั้น · เห็นยอดตลอดโดยไม่ต้องเลื่อนหา */}
           {!sheet && (
-            <button
+            <TextBtn tone="inherit"
               type="button"
               onClick={() => setSheet(true)}
               // 🐛 รอบแรกใช้ bg-brand-soft (สีโปร่ง) → การ์ดเมนูข้างหลังทะลุแถบ · พื้นต้องทึบเสมอ กะพริบด้วยกรอบแทน
@@ -711,20 +711,20 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                   : "ยังไม่ได้เลือกอะไร"}
               </span>
               <span className="shrink-0 text-lg font-bold text-ink">{fmt(totals.grandTotal)}</span>
-            </button>
+            </TextBtn>
           )}
 
           <div
             className={`${sheet ? "" : "hidden"} max-h-[78vh] overflow-y-auto border-t border-line bg-card shadow-lg lg:block lg:max-h-none lg:overflow-visible lg:border-0 lg:bg-transparent lg:shadow-none`}
           >
             <div className="p-3 lg:p-0">
-              <button
+              <TextBtn tone="inherit"
                 type="button"
                 onClick={() => setSheet(false)}
                 className="mb-2 flex w-full items-center gap-2 text-sm text-muted lg:hidden"
               >
                 <IconClose size={15} /> ย่อลง
-              </button>
+              </TextBtn>
 
               <Card title={booth ? "ขายเร็ว (บูธ)" : sale ? `บิล ${sale.tabName || sale.saleNo}` : "ยังไม่ได้เลือกบิล"}>
 
@@ -732,14 +732,14 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
 
                 {/* D112 — แก้ลูกค้า/ชื่อบิล ของบิลที่ยังเปิด (เดิมเปลี่ยนไม่ได้เลย) */}
                 {sale && !booth && canWrite && !editBill && (
-                  <button
+                  <TextBtn tone="inherit"
                     type="button"
                     onClick={() => setEditBill(true)}
                     className="mb-2 text-xs text-muted underline"
                   >
                     แก้ชื่อบิล / ลูกค้า
                     {sale.customerId ? ` (ตอนนี้: ${customerLabel(data.customers.find((c) => c.customerId === sale.customerId))})` : " (ยังไม่ระบุลูกค้า)"}
-                  </button>
+                  </TextBtn>
                 )}
                 {sale && !booth && editBill && (
                   <EditBillCustomer
@@ -903,14 +903,14 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                     ))}
 
                     {!booth && (
-                      <button
+                      <TextBtn tone="inherit"
                         type="button"
                         disabled={busy || !canWrite || !saleNo}
                         onClick={sendTray}
                         className="mt-2 w-full rounded-lg bg-brand px-3 py-2 text-sm font-medium text-on-brand disabled:opacity-50"
                       >
                         ส่งเข้าบิล — ตัดสต็อก {trayQty} รายการ
-                      </button>
+                      </TextBtn>
                     )}
 
                     {/* 🚨 ของไม่พอ = เตือน ไม่บล็อก — บาร์จริงเปิดขวดใหม่แล้วคีย์ทีหลังตลอด */}
@@ -942,14 +942,14 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
 
                     {/* 🚨 ปุ่มหลักมีได้อันเดียวต่อกลุ่ม (DESIGN_SYSTEM) — เรื่องจ่ายเงินย้ายไปจอของมันเอง
                         เดิมมี เช็คบิล / แสดง QR / ปิดบิล กองเป็นสี่เหลี่ยมเทาเหมือนกันหมด 3 อัน */}
-                    <button
+                    <TextBtn tone="inherit"
                       type="button"
                       disabled={busy || !canWrite || (booth ? tray.length === 0 : !sale)}
                       onClick={() => setPaying(true)}
                       className="mt-3 flex w-full items-center justify-center gap-2 rounded-lg bg-brand px-3 py-2.5 text-sm font-medium text-on-brand disabled:opacity-50"
                     >
                       <IconMoney size={17} /> เก็บเงิน {fmt(totals.grandTotal)}
-                    </button>
+                    </TextBtn>
                     <MissingHint
                       checks={
                         booth
@@ -1140,23 +1140,23 @@ function TrayRow({
     <div className="border-b border-line/50 py-1 last:border-0">
       <div className="flex items-center gap-2 text-sm">
         <div className="flex items-center rounded-lg bg-card">
-          <button
+          <TextBtn tone="inherit"
             type="button"
             onClick={() => onBump(-1)}
             aria-label="ลดจำนวน"
             className="grid h-8 w-8 place-items-center rounded-l-lg text-muted hover:bg-raised hover:text-ink"
           >
             −
-          </button>
+          </TextBtn>
           <span className="w-7 text-center tabular-nums text-ink">{line.qty}</span>
-          <button
+          <TextBtn tone="inherit"
             type="button"
             onClick={() => onBump(1)}
             aria-label="เพิ่มจำนวน"
             className="grid h-8 w-8 place-items-center rounded-r-lg text-muted hover:bg-raised hover:text-ink"
           >
             ＋
-          </button>
+          </TextBtn>
         </div>
         <span className="flex-1 text-ink">
           {line.menuName}
@@ -1169,14 +1169,14 @@ function TrayRow({
           )}
         </span>
         <span className="w-16 text-right text-ink">{fmt(lineAmount(line))}</span>
-        <button
+        <TextBtn tone="inherit"
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-label="ปรับส่วนลด / ของแถม"
           className="grid h-8 w-7 place-items-center rounded text-muted hover:bg-raised hover:text-ink"
         >
           ⋯
-        </button>
+        </TextBtn>
       </div>
 
       {open && (
@@ -1201,7 +1201,7 @@ function TrayRow({
           </div>
           <div className="flex overflow-hidden rounded border border-line">
             {(["baht", "pct"] as const).map((m) => (
-              <button
+              <TextBtn tone="inherit"
                 key={m}
                 type="button"
                 onClick={() =>
@@ -1212,7 +1212,7 @@ function TrayRow({
                 className={`px-2 py-1 ${mode === m ? "bg-brand text-on-brand" : "text-muted"}`}
               >
                 {m === "baht" ? "บาท" : "%"}
-              </button>
+              </TextBtn>
             ))}
           </div>
           <label className="flex items-center gap-1 text-muted">
@@ -1307,14 +1307,14 @@ function PayScreen({
       footer={
         <>
           <ModalCancel onClick={onClose}>ปิด</ModalCancel>
-          <button
+          <TextBtn tone="inherit"
             type="button"
             disabled={busy || stuck || Boolean(dayChoice && !pickDay)}
             onClick={() => onConfirm(method, dayChoice ? pickDay : null)}
             className="flex items-center justify-center gap-2 rounded-lg bg-brand px-3 py-2.5 text-sm font-medium text-on-brand disabled:opacity-50"
           >
             <IconCheck size={17} /> ยืนยันรับเงินแล้ว → {booth ? "ขายเลย" : "ปิดบิล"}
-          </button>
+          </TextBtn>
         </>
       }
     >
@@ -1344,14 +1344,14 @@ function PayScreen({
           </div>
           <div className="flex overflow-hidden rounded border border-line">
             {(["baht", "pct"] as const).map((m) => (
-              <button
+              <TextBtn tone="inherit"
                 key={m}
                 type="button"
                 onClick={() => onDiscount({ mode: m, value: disc.value })}
                 className={`px-2.5 py-1.5 ${disc.mode === m ? "bg-brand text-on-brand" : "text-muted"}`}
               >
                 {m === "baht" ? "บาท" : "%"}
-              </button>
+              </TextBtn>
             ))}
           </div>
           {/* ★ กรอกเป็น % ต้องเห็นว่าคิดเป็นเงินเท่าไร — ไม่งั้นตัดสินใจให้ส่วนลดไม่ได้
@@ -1367,7 +1367,7 @@ function PayScreen({
           <div className="mb-1 text-sm text-muted">รับเงินด้วย</div>
           <div className="grid grid-cols-2 gap-2">
             {METHODS.map((m) => (
-              <button
+              <TextBtn tone="inherit"
                 key={m}
                 type="button"
                 onClick={() => setMethod(m)}
@@ -1376,7 +1376,7 @@ function PayScreen({
                 }`}
               >
                 {m}
-              </button>
+              </TextBtn>
             ))}
           </div>
         </div>
@@ -1415,7 +1415,7 @@ function PayScreen({
                 { d: dayChoice.openDate, hint: "วันที่เปิดบิล" },
                 { d: dayChoice.nowDate, hint: "วันนี้" },
               ].map((o) => (
-                <button
+                <TextBtn tone="inherit"
                   key={o.d}
                   type="button"
                   onClick={() => setPickDay(o.d)}
@@ -1425,7 +1425,7 @@ function PayScreen({
                 >
                   {df.date(o.d)}
                   <span className="block text-xs opacity-80">{o.hint}</span>
-                </button>
+                </TextBtn>
               ))}
             </div>
           </div>
@@ -1513,9 +1513,9 @@ function ClosedPanel({
             ออกใบกำกับภาษีเต็มรูป
           </Button>
         )}
-        <button type="button" onClick={onClose} className="ml-auto text-sm text-muted underline">
+        <TextBtn tone="inherit" type="button" onClick={onClose} className="ml-auto text-sm text-muted underline">
           ปิด
-        </button>
+        </TextBtn>
       </div>
       {info.taxInv && (
         <p className="mt-2 text-xs text-muted">
@@ -1601,7 +1601,7 @@ function NewTabButton({
           ]}
         />
       </div>
-      <button
+      <TextBtn tone="inherit"
         type="button"
         disabled={disabled}
         title="เพิ่มลูกค้าใหม่"
@@ -1609,7 +1609,7 @@ function NewTabButton({
         className="grid h-9 w-9 place-items-center rounded-lg border border-line bg-card text-ink disabled:opacity-50"
       >
         <IconPlus size={15} />
-      </button>
+      </TextBtn>
       <Button
         type="button"
         onClick={() => {

@@ -39,7 +39,7 @@ import {
   pinnedItems,
   type GarnishDraft,
 } from "@/lib/bar/quickPick";
-import { IconBtn, Combobox, TextInput, MissingHint, useSaver } from "@/lib/shared/ui";
+import { TextBtn, IconBtn, Combobox, TextInput, MissingHint, useSaver } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
 import { IconTrash } from "@/lib/shared/icons";
 import { saveGarnishesAction, saveHouseSlotsAction, savePinsAction } from "../actions";
@@ -151,12 +151,12 @@ function HouseSlotCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Re
         return (
           <div key={r.slotId ?? `new-${i}`} className="border-b border-line-soft py-2 last:border-0">
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" aria-label="เลื่อนขึ้น" disabled={busy || i === 0} onClick={() => setRows((p) => moveAt(p, i, -1))} className={ARROW}>
+              <TextBtn tone="inherit" type="button" aria-label="เลื่อนขึ้น" disabled={busy || i === 0} onClick={() => setRows((p) => moveAt(p, i, -1))} className={ARROW}>
                 ▲
-              </button>
-              <button type="button" aria-label="เลื่อนลง" disabled={busy || i === rows.length - 1} onClick={() => setRows((p) => moveAt(p, i, 1))} className={ARROW}>
+              </TextBtn>
+              <TextBtn tone="inherit" type="button" aria-label="เลื่อนลง" disabled={busy || i === rows.length - 1} onClick={() => setRows((p) => moveAt(p, i, 1))} className={ARROW}>
                 ▼
-              </button>
+              </TextBtn>
               <div className="w-36">
                 <TextInput value={r.name} onChange={(e) => set(i, { name: e.target.value })} placeholder="House Gin" />
               </div>
@@ -268,12 +268,12 @@ function GarnishCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Relo
         return (
           <div key={r.garnishId ?? `new-${i}`} className="border-b border-line-soft py-2 last:border-0">
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" aria-label="เลื่อนขึ้น" disabled={busy || i === 0} onClick={() => setRows((p) => moveAt(p, i, -1))} className={ARROW}>
+              <TextBtn tone="inherit" type="button" aria-label="เลื่อนขึ้น" disabled={busy || i === 0} onClick={() => setRows((p) => moveAt(p, i, -1))} className={ARROW}>
                 ▲
-              </button>
-              <button type="button" aria-label="เลื่อนลง" disabled={busy || i === rows.length - 1} onClick={() => setRows((p) => moveAt(p, i, 1))} className={ARROW}>
+              </TextBtn>
+              <TextBtn tone="inherit" type="button" aria-label="เลื่อนลง" disabled={busy || i === rows.length - 1} onClick={() => setRows((p) => moveAt(p, i, 1))} className={ARROW}>
                 ▼
-              </button>
+              </TextBtn>
               <div className="w-40">
                 <TextInput value={r.name} onChange={(e) => setRow(i, (x) => ({ ...x, name: e.target.value }))} placeholder="Lime Wheel" />
               </div>
@@ -380,21 +380,21 @@ function PinCard({ boot, onReload, notify }: { boot: BarBoot; onReload: Reload; 
         const it = byId.get(id);
         return (
           <div key={id} className="flex flex-wrap items-center gap-2 py-0.5 text-sm">
-            <button type="button" aria-label="เลื่อนขึ้น" disabled={busy || i === 0} onClick={() => setOrder((p) => moveAt(p, i, -1))} className={ARROW}>
+            <TextBtn tone="inherit" type="button" aria-label="เลื่อนขึ้น" disabled={busy || i === 0} onClick={() => setOrder((p) => moveAt(p, i, -1))} className={ARROW}>
               ▲
-            </button>
-            <button type="button" aria-label="เลื่อนลง" disabled={busy || i === order.length - 1} onClick={() => setOrder((p) => moveAt(p, i, 1))} className={ARROW}>
+            </TextBtn>
+            <TextBtn tone="inherit" type="button" aria-label="เลื่อนลง" disabled={busy || i === order.length - 1} onClick={() => setOrder((p) => moveAt(p, i, 1))} className={ARROW}>
               ▼
-            </button>
+            </TextBtn>
             <span className="text-ink">{it ? optLabel(it) : id}</span>
-            <button
+            <TextBtn tone="inherit"
               type="button"
               disabled={busy}
               onClick={() => setOrder((p) => p.filter((x) => x !== id))}
               className="text-xs text-crit underline disabled:opacity-50"
             >
               ถอดหมุด
-            </button>
+            </TextBtn>
           </div>
         );
       })}
@@ -448,9 +448,9 @@ function SaveRow({
     <>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {onAdd && (
-          <button type="button" disabled={busy} onClick={onAdd} className="text-xs text-muted underline disabled:opacity-50">
+          <TextBtn tone="inherit" type="button" disabled={busy} onClick={onAdd} className="text-xs text-muted underline disabled:opacity-50">
             {addText}
-          </button>
+          </TextBtn>
         )}
         <Button
           type="button"
@@ -462,9 +462,9 @@ function SaveRow({
         </Button>
         {dirty && (
           <>
-            <button type="button" onClick={onReset} className="text-xs text-muted underline">
+            <TextBtn tone="inherit" type="button" onClick={onReset} className="text-xs text-muted underline">
               เลิกแก้
-            </button>
+            </TextBtn>
             <span className="text-xs text-warn">{problem || "ยังไม่ได้บันทึก"}</span>
           </>
         )}

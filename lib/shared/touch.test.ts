@@ -204,9 +204,6 @@ describe("D229 — ไม่มีปุ่ม 44 แบบ 'ตามควา�
    * ★ ห้ามเติมไฟล์ใหม่เข้าลิสต์ — ปุ่มใหม่ใช้ Button/RowBtn/TextBtn/ToggleChip ที่ได้ 44 บนจอสัมผัสเอง
    */
   const PENDING = new Set([
-    "app/(app)/bar/_components/LabTab.tsx",
-    "app/(app)/bar/_components/RecipeEditor.tsx",
-    "app/(app)/bar/_components/StockTab.tsx",
     "app/(platform)/_components/platform-tabs.tsx",
   ]);
   const walk = (dir: string): string[] =>
@@ -245,8 +242,24 @@ describe("D229 — ปุ่มเขียนเองนอกบาร์ย�
     "app/(app)/payroll/_components/ConfigTab.tsx",
     "app/(app)/payroll/_components/PeriodTab.tsx",
     "app/(app)/settings/_components/AppDisplayCard.tsx",
+    // D231 — บาร์ 11 ไฟล์ (ปุ่มเขียนเองทั้งหมด → TextBtn tone="inherit" คงคลาสเดิม ⇒ จอคอมไม่เปลี่ยน · จอสัมผัสได้ 44)
+    "app/(app)/bar/_components/PosTab.tsx",
+    "app/(app)/bar/_components/StockTab.tsx",
+    "app/(app)/bar/_components/MenuTab.tsx",
+    "app/(app)/bar/_components/HistoryTab.tsx",
+    "app/(app)/bar/_components/CustomerTab.tsx",
+    "app/(app)/bar/_components/DashboardTab.tsx",
+    "app/(app)/bar/_components/LabTab.tsx",
+    "app/(app)/bar/_components/BilledLines.tsx",
+    "app/(app)/bar/_components/MenuOrderEditor.tsx",
+    "app/(app)/bar/_components/QuickPickSettings.tsx",
+    "app/(app)/bar/_components/RecipeEditor.tsx",
   ];
   const buttonTags = (src: string) => tagsOf(src, "<button");
+
+  it.each(MIGRATED.filter((f) => f.includes("/bar/")))("D231 %s — ไม่มี <button> เขียนเองเหลือเลย (ทุกปุ่มผ่าน TextBtn/ตัวกลาง)", (f) => {
+    expect(buttonTags(code(f))).toEqual([]);
+  });
 
   it.each(MIGRATED)("%s — ไม่มี <button> ที่เป็นปุ่มตัวหนังสือ/ปุ่มสลับเขียนเอง", (f) => {
     const bad = buttonTags(code(f)).filter((t) =>
