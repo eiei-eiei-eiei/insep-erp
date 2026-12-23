@@ -228,3 +228,176 @@ export function replaceBlockReason(s: {
   if (!s.dayPosted) return `ยอดวันที่ ${(s.fmtDate ?? dmy)(s.issueDate)} ยังไม่ลงบัญชี — ใช้ปุ่ม ยกเลิกใบกำกับภาษี แล้วออกใบใหม่ได้เลย`;
   return null;
 }
+
+// ── ค่าแช่ของใบลดหนี้ (แถว `bar_credit_note`) ───────────────────────────────────────
+/** คอลัมน์ที่จอ/ใบพิมพ์ใช้ (server action อ่านด้วยรายการนี้) */
+export const BAR_CN_COLS =
+  "cn_no, tax_no, sale_no, cn_date, kind, reason, detail, reason_text, buyer_name, buyer_address, buyer_tax_id, buyer_branch, " +
+  "ref_date, ref_base, ref_vat, original_value, correct_value, diff_value, vat_amount, total_amount, items, restocked, " +
+  "refund_account, status, void_reason, created_at";
+
+export type BarCnRecord = {
+  cnNo: string;
+  taxNo: string;
+  saleNo: string;
+  cnDate: string;
+  kind: BarCnKind;
+  reasonText: string;
+  buyer: { name: string; address: string; taxId: string; branch: string };
+  refDate: string;
+  refBase: number;
+  refVat: number;
+  /** มูลค่าที่ยังลดได้ก่อนใบนี้ (ก่อน VAT) — refBase − original = ลดหนี้ครั้งก่อน */
+  original: number;
+  correct: number;
+  diff: number;
+  vat: number;
+  total: number;
+  /** kind='return' — ราคาต่อหน่วยรวม VAT หลังส่วนลดบรรทัด (ก่อนส่วนลดท้ายบิล) */
+  items: { id: number; name: string; qty: number; price: number }[];
+  restocked: boolean;
+  refundAccount: string;
+  status: "ปกติ" | "ยกเลิก";
+  voidReason: string | null;
+};
+
+/** แถว DB (snake_case · numeric เป็น string) → ค่าแช่ */
+export function barCnFromRow(r: Record<string, unknown>): BarCnRecord {
+  const num = (k: string) => Number(r[k] ?? 0);
+  const items = Array.isArray(r.items) ? (r.items as Record<string, unknown>[]) : [];
+  const kind = String(r.kind ?? "");
+  return {
+    cnNo: String(r.cn_no ?? ""),
+    taxNo: String(r.tax_no ?? ""),
+    saleNo: String(r.sale_no ?? ""),
+    cnDate: String(r.cn_date ?? ""),
+    kind: (kind === "full" || kind === "return" ? kind : "discount") as BarCnKind,
+    reasonText: String(r.reason_text ?? ""),
+    buyer: {
+      name: String(r.buyer_name ?? ""),
+      address: String(r.buyer_address ?? ""),
+      taxId: String(r.buyer_tax_id ?? ""),
+      branch: String(r.buyer_branch ?? ""),
+    },
+    refDate: String(r.ref_date ?? ""),
+    refBase: num("ref_base"),
+    refVat: num("ref_vat"),
+    original: num("original_value"),
+    correct: num("correct_value"),
+    diff: num("diff_value"),
+    vat: num("vat_amount"),
+    total: num("total_amount"),
+    items: items.map((i) => ({ id: Number(i.id), name: String(i.name ?? ""), qty: Number(i.qty), price: Number(i.price) })),
+    restocked: Boolean(r.restocked),
+    refundAccount: String(r.refund_account ?? ""),
+    status: r.status === "ยกเลิก" ? "ยกเลิก" : "ปกติ",
+    voidReason: r.void_reason == null ? null : String(r.void_reason),
+  };
+}
+
+/** ใบลดหนี้ปกติ → ข้อมูลที่สูตรกลางใช้หักยอดที่เหลือ (ใบที่ยกเลิกไม่นับ) */
+export function priorOf(cns: readonly BarCnRecord[], taxNo: string): BarPriorCn[] {
+  return cns
+    .filter((c) => c.taxNo === taxNo && c.status === "ปกติ")
+    .map((c) => ({ diff: c.diff, vat: c.vat, total: c.total, items: c.items.map((i) => ({ id: i.id, qty: i.qty })) }));
+}
+
+/** เลขใบลดหนี้ปกติของใบกำกับ — ตัวล็อกบิลบนจอ (ฝาแฝด CN_LIVE_LOCK ของ SQL) */
+export function liveCnNos(cns: readonly BarCnRecord[], taxNo: string): string[] {
+  return cns.filter((c) => c.taxNo === taxNo && c.status === "ปกติ").map((c) => c.cnNo);
+}
+
+/** ตราบนใบลดหนี้ที่ยกเลิกแล้วพิมพ์ซ้ำ */
+export const CN_VOID_STAMP = "ใบลดหนี้นี้ถูกยกเลิก";
+/** 🚨 หัวเอกสารต้องเป็นคำว่า "ใบลดหนี้" (ม.86/10(1) · ข้อหารือ 0811/พ.10090 — "ใบหักหนี้" = ผิด) */
+export const CN_TITLE = "ใบลดหนี้";
+export function cnDocTitle(cnNo: string): string {
+  return `${CN_TITLE} ${cnNo}`.trim();
+}
+
+// ── ประโยคบนจอ (D84 — ตัดสินที่นี่ ไม่แต่งในคอมโพเนนต์) ──────────────────────────────
+/** วันนี้ตามปฏิทินไทย — ตรงกับด่าน SQL `(now() at time zone 'Asia/Bangkok')::date` (ไม่ใช่วันขายตามรอบขาย) */
+export function bangkokDate(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(d);
+}
+
+/**
+ * ปุ่ม "ยกเลิกใบ" ของใบเต็มรูปเทาไหม — แทน `voidBlockReason` เดิมบนจอประวัติ (D228)
+ * · มีใบลดหนี้ปกติ → ต้องยกเลิกใบลดหนี้ก่อน (ฝาแฝดด่าน SQL)
+ * · วันลงบัญชีแล้ว → ชี้ทางตาม `barCnMode`: เดือนผ่าน/ยื่นแล้ว = ใบลดหนี้/เปลี่ยนใบเท่านั้น · เดือนนี้ = ถอนได้หรือใช้ใบลดหนี้
+ */
+export function barVoidInvoiceReason(s: {
+  canConfig: boolean; dayPosted: boolean; businessDate: string | null; today: string;
+  filedMonths: readonly string[] | null; liveCnNos: readonly string[]; fmtDate?: DateText;
+}): string | null {
+  if (!s.canConfig) return "ยกเลิกใบกำกับภาษีได้เฉพาะหัวหน้าบาร์หรือเจ้าของ";
+  if (s.liveCnNos.length) return cnLiveLockText(s.liveCnNos);
+  if (!s.dayPosted) return null;
+  const d = s.businessDate ? (s.fmtDate ?? dmy)(s.businessDate) : "ของบิลนี้";
+  const mode = barCnMode({ dayPosted: true, issueDate: s.businessDate ?? s.today, today: s.today, filedMonths: s.filedMonths });
+  const way = "ยอดลด/คืนของ ให้กด ออกใบลดหนี้ · ข้อมูลผู้ซื้อผิด ให้กด เปลี่ยนใบกำกับภาษี";
+  if (mode === "credit_note") {
+    const filed = s.filedMonths?.includes(monthOf(s.businessDate ?? "")) ?? false;
+    return `ยอดวันที่ ${d} ลงบัญชีแล้ว และเดือนนั้น${filed ? "ยื่น ภพ.30 แล้ว" : "ผ่านไปแล้ว"} — ยกเลิกใบไม่ได้ · ${way}`;
+  }
+  return `ยอดวันที่ ${d} ลงบัญชีไปแล้ว — ${way} (หรือถอนการลงบัญชีวันนั้นก่อน แล้วยกเลิกใบ แล้วลงบัญชีใหม่)`;
+}
+
+/** เตือนเหลืองในป๊อปอัพใบลดหนี้: วันที่ที่เลือกอยู่ในเดือนที่ยื่น ภพ.30 แล้ว (ไม่บล็อก — DB ไม่บล็อกการออก) */
+export function cnDateFiledWarn(date: string, filedMonths: readonly string[] | null, fmtMonth: (p: string) => string = mmYyyy): string | null {
+  if (!filedMonths || !date || !filedMonths.includes(monthOf(date))) return null;
+  return (
+    `ภพ.30 เดือน ${fmtMonth(monthOf(date))} ยื่นแล้ว — ใบลดหนี้ลงวันที่นี้จะเข้าเดือนที่ยื่นไปแล้ว (ต้องยื่นแบบเพิ่มเติม) · ` +
+    "ปกติให้ลงวันที่วันนี้"
+  );
+}
+
+/** Q2 — เตือนเหลืองในป๊อปอัพเปลี่ยนใบ: เดือนของใบยื่นแล้ว ยอดเท่าเดิมแต่แถวผู้ซื้อในรายงานภาษีขายเปลี่ยน */
+export function replaceFiledWarn(issueDate: string, filedMonths: readonly string[] | null, fmtMonth: (p: string) => string = mmYyyy): string | null {
+  if (!filedMonths || !filedMonths.includes(monthOf(issueDate))) return null;
+  return (
+    `ภพ.30 เดือน ${fmtMonth(monthOf(issueDate))} ยื่นแล้ว — ยอดภาษีไม่เปลี่ยน แต่ชื่อผู้ซื้อในรายงานภาษีขายของเดือนนั้นจะเปลี่ยน · ` +
+    "แจ้งผู้ทำบัญชีว่าต้องยื่นแบบเพิ่มเติมหรือไม่"
+  );
+}
+
+/** ป้ายบนบิลในประวัติ: "ลดหนี้ 2 ใบ −1,070.00" (ใบปกติเท่านั้น) · null = ไม่มี */
+export function cnBadgeText(cns: readonly BarCnRecord[], saleNo: string, money: (n: number) => string): string | null {
+  const live = cns.filter((c) => c.saleNo === saleNo && c.status === "ปกติ");
+  if (!live.length) return null;
+  const sum = Math.round(live.reduce((t, c) => t + c.total, 0) * 100) / 100;
+  return `ลดหนี้ ${live.length} ใบ −${money(sum)}`;
+}
+
+// ── แดชบอร์ด — ใบลดหนี้ไม่ซ่อนในยอดขาย (ยอดขายของวันขายคงเดิม · ลดหนี้แยกบรรทัดตามวันที่ออก) ──────
+export type CnDashRow = { cn_date: string; total_amount: number | string; status: string };
+/** ใบลดหนี้ปกติต่อวันที่ออก */
+export function cnByDay(rows: readonly CnDashRow[]): Map<string, { n: number; total: number }> {
+  const m = new Map<string, { n: number; total: number }>();
+  for (const r of rows) {
+    if (r.status !== "ปกติ") continue;
+    const x = m.get(r.cn_date) ?? { n: 0, total: 0 };
+    x.n += 1;
+    x.total = Math.round((x.total + Number(r.total_amount)) * 100) / 100;
+    m.set(r.cn_date, x);
+  }
+  return m;
+}
+/** บรรทัดในตารางรายวัน · null = วันนั้นไม่มีใบลดหนี้ */
+export function cnDayText(x: { n: number; total: number } | undefined, money: (n: number) => string): string | null {
+  return x && x.n > 0 ? `ใบลดหนี้ ${x.n} ใบ −${money(x.total)}` : null;
+}
+/** บรรทัดใต้การ์ดสรุปของช่วง · null = ไม่มี */
+export function cnPeriodText(rows: readonly CnDashRow[], money: (n: number) => string): string | null {
+  let n = 0;
+  let t = 0;
+  for (const x of cnByDay(rows).values()) {
+    n += x.n;
+    t += x.total;
+  }
+  if (!n) return null;
+  return (
+    `หัก ใบลดหนี้ ${n} ใบ −${money(Math.round(t * 100) / 100)} (ลงบัญชีตามวันที่ออกใบลดหนี้ · ` +
+    "ยอดขายข้างบนยังเป็นยอดตามวันขาย ไม่ได้หักให้)"
+  );
+}

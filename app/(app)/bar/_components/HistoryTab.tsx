@@ -8,18 +8,30 @@ import { buildReceipt } from "@/lib/bar/receipt";
 import { customerLabel } from "@/lib/bar/customerName";
 import { Card, TextInput, Field, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
-import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction, voidTaxInvoiceAction } from "../actions";
+import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction, voidTaxInvoiceAction, vatFiledMonthsAction, voidCreditNoteAction } from "../actions";
 import {
   issueBlockReason,
   sellerMissingFields,
   liveInvoiceLockText,
   taxInvoiceFromRow,
-  voidBlockReason,
   type TaxInvoiceRecord,
 } from "@/lib/bar/taxInvoice";
+import {
+  bangkokDate,
+  barCnFromRow,
+  barVoidInvoiceReason,
+  cnBadgeText,
+  cnIssueBlockReason,
+  cnVoidBlockReason,
+  defaultRefundAccount,
+  liveCnNos,
+  replaceBlockReason,
+  type BarCnRecord,
+} from "@/lib/bar/creditNote";
+import { CreditNoteDialog, ReplaceTaxInvoiceDialog, VoidCreditNoteModal } from "./CreditNoteDialog";
 import { showToast } from "@/lib/shared/toast";
 import { TaxInvoiceDialog, VoidTaxInvoiceModal } from "./TaxInvoiceDialog";
-import { printTaxInvoice80, printTaxInvoiceA4 } from "./taxInvoicePrint";
+import { printCreditNoteA4, printTaxInvoice80, printTaxInvoiceA4 } from "./taxInvoicePrint";
 import { businessDate } from "@/lib/bar/businessDate";
 import { EditSaleModal } from "./EditSaleModal";
 import { useReloadWhenShown } from "./useReloadWhenShown";
@@ -99,6 +111,24 @@ export function HistoryTab({
   const [taxInvoices, setTaxInvoices] = useState<TaxInvoiceRecord[]>([]);
   const [issuing, setIssuing] = useState<SaleRow | null>(null);
   const [voidingTax, setVoidingTax] = useState<string | null>(null);
+  // D228 — ใบลดหนี้ของบิลที่แสดง · ป๊อปอัพออก/ยกเลิกใบลดหนี้ · เปลี่ยนใบกำกับ
+  const [creditNotes, setCreditNotes] = useState<BarCnRecord[]>([]);
+  const [crediting, setCrediting] = useState<{ sale: SaleRow; inv: TaxInvoiceRecord } | null>(null);
+  const [voidingCn, setVoidingCn] = useState<BarCnRecord | null>(null);
+  const [replacing, setReplacing] = useState<{ sale: SaleRow; inv: TaxInvoiceRecord } | null>(null);
+  /** งวด ภพ.30 ที่ยื่นแล้ว · undefined = กำลังดู · null = ดูไม่ได้ (ไม่มีสิทธิ์อ่าน — DB ยังตัดสินจริง) */
+  const [filedMonths, setFiledMonths] = useState<string[] | null | undefined>(undefined);
+  useEffect(() => {
+    let alive = true;
+    void vatFiledMonthsAction(entityId).then((r) => {
+      if (!alive) return;
+      // อ่านพลาด = ไม่รู้ (ไม่เดาว่ายังไม่ยื่น · D89) — ปุ่มยังกดได้ DB ตัดสิน
+      setFiledMonths(r.ok ? (r.data as { filedMonths: string[] | null }).filedMonths : null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [entityId]);
 
   // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 300 บิล · ค้นใหม่ (เปลี่ยนช่วง/กดค้น) = กลับไปเริ่ม 300 · โหลดซ้ำหลังแก้บิล = คงจำนวนเดิม
   const [limit, setLimit] = useState(SALE_STEP);
@@ -113,12 +143,16 @@ export function HistoryTab({
         setMsg({ ok: false, text: r.error ?? "ค้นไม่สำเร็จ" });
         return;
       }
-      const d = r.data as { sales: SaleRow[]; lines: LineRow[]; postedDates?: string[]; total?: number; taxInvoices?: Record<string, unknown>[] };
+      const d = r.data as {
+        sales: SaleRow[]; lines: LineRow[]; postedDates?: string[]; total?: number;
+        taxInvoices?: Record<string, unknown>[]; creditNotes?: Record<string, unknown>[];
+      };
       setSales(d.sales);
       setTotal(d.total ?? d.sales.length);
       setLines(d.lines);
       setPosted(new Set(d.postedDates ?? []));
       setTaxInvoices((d.taxInvoices ?? []).map(taxInvoiceFromRow));
+      setCreditNotes((d.creditNotes ?? []).map(barCnFromRow));
       setLoaded(true);
     } finally {
       setBusy(false);
@@ -178,6 +212,17 @@ export function HistoryTab({
       seller: boot.seller, ...billOf(s), dateFormat: df.docFmt,
       layout: boot.layout, footer: boot.settings.footer, channel: s.channel,
     });
+    if (err) showToast({ ok: false, text: err });
+  }
+
+  /** D228 — บรรทัดของบิลในรูปที่ใบลดหนี้ใช้ (ป๊อปอัพคิดยอด · ใบพิมพ์ตอนลดทั้งใบ) */
+  function cnLinesOf(s: SaleRow) {
+    return lines
+      .filter((l) => l.sale_no === s.sale_no)
+      .map((l) => ({ lineNo: l.line_no, name: l.menu_name, qty: Number(l.qty), amount: Number(l.amount), voided: l.voided_at != null }));
+  }
+  function printCnA4(s: SaleRow, cn: BarCnRecord) {
+    const err = printCreditNoteA4(cn, { seller: boot.seller, billLines: cnLinesOf(s), dateFormat: df.docFmt });
     if (err) showToast({ ok: false, text: err });
   }
 
@@ -253,6 +298,46 @@ export function HistoryTab({
           }}
           onPrintA4={(rec) => printTaxA4(issuing, rec)}
           onPrint80={(rec) => void printTax80(issuing, rec)}
+        />
+      )}
+      {crediting && (
+        <CreditNoteDialog
+          entityId={entityId}
+          inv={crediting.inv}
+          sale={{ label: crediting.sale.tab_name || crediting.sale.sale_no, grandTotal: Number(crediting.sale.grand_total) }}
+          lines={cnLinesOf(crediting.sale)}
+          creditNotes={creditNotes}
+          bankAccounts={boot.bankAccounts}
+          defaultAccount={defaultRefundAccount(crediting.sale.method, boot.settings.revenueAccount, boot.settings.cashAccount || null)}
+          filedMonths={filedMonths}
+          onClose={() => setCrediting(null)}
+          onIssued={async () => {
+            await Promise.all([search(limit), onReload()]);
+          }}
+          onPrintA4={(cn) => printCnA4(crediting.sale, cn)}
+        />
+      )}
+      {replacing && (
+        <ReplaceTaxInvoiceDialog
+          entityId={entityId}
+          inv={replacing.inv}
+          filedMonths={filedMonths}
+          onClose={() => setReplacing(null)}
+          onReplaced={async () => {
+            await Promise.all([search(limit), onReload()]);
+          }}
+          onPrintA4={(rec) => printTaxA4(replacing.sale, rec)}
+        />
+      )}
+      {voidingCn && (
+        <VoidCreditNoteModal
+          cn={voidingCn}
+          busy={busy}
+          onClose={() => setVoidingCn(null)}
+          onConfirm={async (reason) => {
+            const r = await run(() => voidCreditNoteAction(entityId, { cnNo: voidingCn.cnNo, reason }), `ยกเลิกใบลดหนี้ ${voidingCn.cnNo} แล้ว`);
+            if (r) setVoidingCn(null);
+          }}
         />
       )}
       {voidingTax && (
@@ -348,7 +433,27 @@ export function HistoryTab({
                   businessDate: s.business_date,
                   grandTotal: Number(s.grand_total),
                 });
-                const voidWhy = voidBlockReason({ canConfig: boot.canConfig, dayPosted, businessDate: s.business_date, fmtDate: df.date });
+                // D228 — ใบลดหนี้ปกติของใบนี้ล็อกการยกเลิก/เปลี่ยนใบ · วันลงแล้วชี้ทางไปใบลดหนี้/เปลี่ยนใบ (ไม่ใช่ถอนเสมอไป)
+                const today = bangkokDate();
+                const liveCns = liveInv ? liveCnNos(creditNotes, liveInv.taxNo) : [];
+                const voidWhy = barVoidInvoiceReason({
+                  canConfig: boot.canConfig, dayPosted, businessDate: s.business_date, today,
+                  filedMonths: filedMonths ?? null, liveCnNos: liveCns, fmtDate: df.date,
+                });
+                const cnLeft = liveInv
+                  ? Math.round((liveInv.gross - creditNotes.filter((c) => c.taxNo === liveInv.taxNo && c.status === "ปกติ").reduce((t, c) => t + c.total, 0)) * 100) / 100
+                  : 0;
+                const cnWhy = liveInv
+                  ? cnIssueBlockReason({
+                      canConfig: boot.canConfig, dayPosted, issueDate: liveInv.issueDate, remainingGross: cnLeft,
+                      isVat: Boolean(boot.seller?.isVat), fmtDate: df.date,
+                    })
+                  : null;
+                const replaceWhy = liveInv
+                  ? replaceBlockReason({ canConfig: boot.canConfig, dayPosted, liveCnNos: liveCns, issueDate: liveInv.issueDate, fmtDate: df.date })
+                  : null;
+                const saleCns = creditNotes.filter((c) => c.saleNo === s.sale_no);
+                const badge = cnBadgeText(creditNotes, s.sale_no, fmt);
                 return (
                   // 🐛 D96 — เดิม map คืน <> ซึ่ง **ใส่ key ไม่ได้** → React ฟ้อง
                   //    "unique key prop" ทุกครั้งที่เปิดแท็บนี้ · key ที่ใส่ไว้อยู่ที่ลูก ไม่ใช่ตัวนอกสุด
@@ -377,6 +482,11 @@ export function HistoryTab({
                         {liveInv && (
                           <div className="mt-0.5">
                             <Badge tone="ok">เต็มรูป {liveInv.taxNo}</Badge>
+                          </div>
+                        )}
+                        {badge && (
+                          <div className="mt-0.5">
+                            <Badge tone="warn">{badge}</Badge>
                           </div>
                         )}
                       </td>
@@ -461,6 +571,46 @@ export function HistoryTab({
                                 </span>
                                 {inv.status === "ปกติ" && voidWhy && <p className="w-full text-xs text-muted">ยกเลิกใบไม่ได้: {voidWhy}</p>}
                                 {inv.status === "ยกเลิก" && inv.voidReason && <p className="w-full text-xs text-faint">เหตุผล: {inv.voidReason}</p>}
+                                {/* ── D228 ใบลดหนี้ · เปลี่ยนใบ (เฉพาะใบปกติของบิลที่ไม่ยกเลิก) ── */}
+                                {inv.status === "ปกติ" && s.status === "ปกติ" && (
+                                  <div className="flex w-full flex-wrap gap-2">
+                                    <Button tone="secondary" size="sm" type="button" disabled={busy || Boolean(cnWhy)} onClick={() => setCrediting({ sale: s, inv })}>
+                                      ออกใบลดหนี้
+                                    </Button>
+                                    <Button tone="secondary" size="sm" type="button" disabled={busy || Boolean(replaceWhy)} onClick={() => setReplacing({ sale: s, inv })}>
+                                      เปลี่ยนใบกำกับ (ผู้ซื้อผิด)
+                                    </Button>
+                                  </div>
+                                )}
+                                {inv.status === "ปกติ" && s.status === "ปกติ" && cnWhy && <p className="w-full text-xs text-muted">ออกใบลดหนี้ไม่ได้: {cnWhy}</p>}
+                                {inv.status === "ปกติ" && s.status === "ปกติ" && replaceWhy && replaceWhy !== cnWhy && (
+                                  <p className="w-full text-xs text-muted">เปลี่ยนใบไม่ได้: {replaceWhy}</p>
+                                )}
+                                {saleCns.filter((c) => c.taxNo === inv.taxNo).map((cn) => {
+                                  const cnVoidWhy = cn.status === "ปกติ"
+                                    ? cnVoidBlockReason({ canConfig: boot.canConfig, cnDate: cn.cnDate, filedMonths: filedMonths ?? null, fmtMonth: df.month })
+                                    : null;
+                                  return (
+                                    <div key={cn.cnNo} className="flex w-full flex-wrap items-center gap-2 border-t border-line pt-2">
+                                      <span className={cn.status === "ยกเลิก" ? "text-faint line-through" : "text-ink"}>
+                                        ใบลดหนี้ <b>{cn.cnNo}</b> · {df.date(cn.cnDate)} · −{fmt(cn.total)}
+                                      </span>
+                                      {cn.status === "ยกเลิก" && <Badge tone="crit">ยกเลิก</Badge>}
+                                      <span className="ml-auto flex flex-wrap gap-2">
+                                        <Button tone="secondary" size="sm" type="button" disabled={busy} onClick={() => printCnA4(s, cn)}>
+                                          ใบลดหนี้ (A4)
+                                        </Button>
+                                        {cn.status === "ปกติ" && (
+                                          <Button tone="danger" size="sm" type="button" disabled={busy || Boolean(cnVoidWhy)} onClick={() => setVoidingCn(cn)}>
+                                            ยกเลิกใบลดหนี้
+                                          </Button>
+                                        )}
+                                      </span>
+                                      {cnVoidWhy && <p className="w-full text-xs text-muted">ยกเลิกใบลดหนี้ไม่ได้: {cnVoidWhy}</p>}
+                                      {cn.status === "ยกเลิก" && cn.voidReason && <p className="w-full text-xs text-faint">เหตุผล: {cn.voidReason}</p>}
+                                    </div>
+                                  );
+                                })}
                               </div>
                             ))}
                             {liveInv && s.status === "ปกติ" && <p className="mt-2 text-xs text-warn">{liveInvoiceLockText(liveInv.taxNo)}</p>}

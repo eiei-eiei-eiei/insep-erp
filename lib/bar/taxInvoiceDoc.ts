@@ -115,12 +115,12 @@ export function buildTaxInvoiceA4(input: TaxInvoiceA4Input): TaxInvoiceA4 {
   };
 }
 
-const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-function esc(s: string): string {
+export const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export function esc(s: string): string {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 }
 
-const A4_CSS = `
+export const A4_CSS = `
   * { box-sizing: border-box; }
   body { font-family: "Sarabun","TH Sarabun New",sans-serif; margin: 0; padding: 0; color: #000; background: #fff; font-size: 14px; }
   .ti-page { width: 190mm; margin: 0 auto; padding: 8mm; position: relative; }

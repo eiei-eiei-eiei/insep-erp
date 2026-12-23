@@ -75,7 +75,6 @@ export function TaxInvoiceDialog({
   const amt = taxInvoiceAmounts(sale.grandTotal);
   const missing = buyerMissingText(f);
   const warn = Array.isArray(filed) ? filedMonthWarn(sale.businessDate, filed, df.month) : null;
-  const set = (p: Partial<TaxBuyerForm>) => setF((x) => ({ ...x, ...p }));
 
   async function submit() {
     if (missing || busy) return;
@@ -161,31 +160,7 @@ export function TaxInvoiceDialog({
       </p>
 
       <div className="grid grid-cols-1 gap-3">
-        <Field label="ชื่อผู้ซื้อ (ตามทะเบียน)">
-          <TextInput value={f.name} onChange={(e) => set({ name: e.target.value })} autoFocus />
-        </Field>
-        <Field label="ที่อยู่">
-          <TextArea rows={2} value={f.address} onChange={(e) => set({ address: e.target.value })} />
-        </Field>
-        <Field label="เลขประจำตัวผู้เสียภาษี (13 หลัก)">
-          <TextInput
-            value={f.taxId}
-            inputMode="numeric"
-            onChange={(e) => {
-              const next = e.target.value;
-              setF((x) => ({ ...x, taxId: next, branchMode: branchModeOnTaxIdChange(normalizeTaxId(x.taxId), normalizeTaxId(next), x.branchMode) }));
-            }}
-          />
-        </Field>
-        <Field label="สาขาของผู้ซื้อ">
-          <BranchRadios
-            mode={f.branchMode}
-            onMode={(m) => set({ branchMode: m })}
-            branchNumber={f.branchNumber}
-            onBranchNumber={(v) => set({ branchNumber: v })}
-            taxId={normalizeTaxId(f.taxId)}
-          />
-        </Field>
+        <BuyerFields f={f} setF={setF} />
         <label className="flex items-start gap-2 text-sm text-ink">
           <input type="checkbox" className="mt-1" checked={saveCustomer} onChange={(e) => setSaveCustomer(e.target.checked)} />
           <span>
@@ -203,6 +178,40 @@ export function TaxInvoiceDialog({
       )}
       {missing && <p className="mt-3 text-sm text-warn">{missing}</p>}
     </Modal>
+  );
+}
+
+/** ช่องผู้ซื้อ 4 อย่าง (ใช้ร่วม ออกใบ · เปลี่ยนใบ D228) — สาขา 3 ทางด้วย `BranchRadios` ตัวกลาง (D223) */
+export function BuyerFields({ f, setF }: { f: TaxBuyerForm; setF: (fn: (x: TaxBuyerForm) => TaxBuyerForm) => void }) {
+  const set = (p: Partial<TaxBuyerForm>) => setF((x) => ({ ...x, ...p }));
+  return (
+    <>
+      <Field label="ชื่อผู้ซื้อ (ตามทะเบียน)">
+        <TextInput value={f.name} onChange={(e) => set({ name: e.target.value })} autoFocus />
+      </Field>
+      <Field label="ที่อยู่">
+        <TextArea rows={2} value={f.address} onChange={(e) => set({ address: e.target.value })} />
+      </Field>
+      <Field label="เลขประจำตัวผู้เสียภาษี (13 หลัก)">
+        <TextInput
+          value={f.taxId}
+          inputMode="numeric"
+          onChange={(e) => {
+            const next = e.target.value;
+            setF((x) => ({ ...x, taxId: next, branchMode: branchModeOnTaxIdChange(normalizeTaxId(x.taxId), normalizeTaxId(next), x.branchMode) }));
+          }}
+        />
+      </Field>
+      <Field label="สาขาของผู้ซื้อ">
+        <BranchRadios
+          mode={f.branchMode}
+          onMode={(m) => set({ branchMode: m })}
+          branchNumber={f.branchNumber}
+          onBranchNumber={(v) => set({ branchNumber: v })}
+          taxId={normalizeTaxId(f.taxId)}
+        />
+      </Field>
+    </>
   );
 }
 

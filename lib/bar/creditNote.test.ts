@@ -9,6 +9,7 @@ import {
   unpostBlockReason, unpostWarnText, unpostConfirmDetail, UNPOST_FILED_TAIL, UNPOST_FILED_UNKNOWN_TEXT, UNPOST_CONFIRM_BASE,
   cnIssueBlockReason, cnVoidBlockReason, replaceBlockReason, cnLiveLockText, cnNeedsPostedText, cnVoidFiledText,
   CN_NEEDS_POSTED_TAIL, CN_LIVE_LOCK_TAIL, CN_VOID_FILED_TAIL, REPLACE_BUYER_KEYS, CN_UNPOST_LOCK_TAIL, cnUnpostLockText,
+  barVoidInvoiceReason, cnDateFiledWarn, replaceFiledWarn, cnBadgeText, bangkokDate, cnByDay, cnDayText, cnPeriodText,
   type BarCnInvoice, type BarCnLine, type BarPriorCn,
 } from "./creditNote";
 import * as shared from "../shared/creditNote";
@@ -230,5 +231,59 @@ describe("B32 SQL ⇄ TS (0134)", () => {
     const upd = b.match(/update transactions\s+set ([\s\S]*?)\s+where/);
     expect(upd?.[1].replace(/\s+/g, " ")).toBe("contact_id = v_contact, contact_name = v_new.buyer_name, tax_invoice_no = v_new.tax_no");
     expect(b).toMatch(/is distinct from/); // ตรวจซ้ำหลัง update ว่ายอด/VAT/วันที่ไม่ขยับ
+  });
+});
+
+describe("ประโยคบนจอ C4 — ปุ่มยกเลิกใบ · เตือนเหลือง · ป้าย", () => {
+  const base = { canConfig: true, dayPosted: true, businessDate: "2026-11-16", today: "2026-12-23", liveCnNos: [] as string[] };
+  it("ปุ่มยกเลิกใบ: ไม่มีสิทธิ์ → มีใบลดหนี้ → วันยังไม่ลง (กดได้) — ลำดับ", () => {
+    expect(barVoidInvoiceReason({ ...base, canConfig: false, filedMonths: [] })).toMatch(/เฉพาะหัวหน้าบาร์/);
+    expect(barVoidInvoiceReason({ ...base, liveCnNos: ["BCN1"], filedMonths: [] })).toBe(cnLiveLockText(["BCN1"]));
+    expect(barVoidInvoiceReason({ ...base, dayPosted: false, filedMonths: ["2026-11"] })).toBeNull();
+  });
+  it("วันลงแล้ว: เดือนยื่นแล้ว/ผ่านไปแล้ว = ใบลดหนี้/เปลี่ยนใบ ไม่บอกให้ถอน · เดือนนี้ = บอกทั้งสองทาง", () => {
+    const filed = barVoidInvoiceReason({ ...base, filedMonths: ["2026-11"] })!;
+    expect(filed).toContain("เดือนนั้นยื่น ภพ.30 แล้ว — ยกเลิกใบไม่ได้");
+    expect(filed).not.toContain("ถอนการลงบัญชี");
+    expect(barVoidInvoiceReason({ ...base, filedMonths: [] })).toContain("เดือนนั้นผ่านไปแล้ว");
+    const cur = barVoidInvoiceReason({ ...base, businessDate: "2026-12-01", filedMonths: [] })!;
+    expect(cur).toContain("ออกใบลดหนี้");
+    expect(cur).toContain("ถอนการลงบัญชีวันนั้นก่อน");
+  });
+  it("cnDateFiledWarn / replaceFiledWarn: เตือนเฉพาะเดือนที่ยื่นแล้ว · อ่านไม่ได้ (null) ไม่เดา", () => {
+    expect(cnDateFiledWarn("2026-11-30", ["2026-11"])).toMatch(/^ภพ\.30 เดือน 11\/2026 ยื่นแล้ว — ใบลดหนี้ลงวันที่นี้/);
+    expect(cnDateFiledWarn("2026-12-01", ["2026-11"])).toBeNull();
+    expect(cnDateFiledWarn("2026-11-30", null)).toBeNull();
+    expect(replaceFiledWarn("2026-10-15", ["2026-10"])).toContain("ต้องยื่นแบบเพิ่มเติมหรือไม่");
+    expect(replaceFiledWarn("2026-10-15", null)).toBeNull();
+  });
+  it("cnBadgeText: นับเฉพาะใบปกติของบิลนั้น", () => {
+    const mk = (cnNo: string, saleNo: string, total: number, status: "ปกติ" | "ยกเลิก") =>
+      ({ cnNo, saleNo, total, status }) as unknown as Parameters<typeof cnBadgeText>[0][number];
+    const list = [mk("1", "S1", 300, "ปกติ"), mk("2", "S1", 100, "ปกติ"), mk("3", "S1", 50, "ยกเลิก"), mk("4", "S2", 9, "ปกติ")];
+    expect(cnBadgeText(list, "S1", (n) => n.toFixed(2))).toBe("ลดหนี้ 2 ใบ −400.00");
+    expect(cnBadgeText(list, "S9", (n) => n.toFixed(2))).toBeNull();
+  });
+  it("bangkokDate: ตีหนึ่งไทย = วันใหม่แล้ว (UTC ยังเป็นเมื่อวาน)", () => {
+    expect(bangkokDate(new Date("2026-12-22T18:30:00Z"))).toBe("2026-12-23");
+  });
+});
+
+describe("แดชบอร์ด — ใบลดหนี้แยกบรรทัด", () => {
+  const rows = [
+    { cn_date: "2026-12-01", total_amount: "300.00", status: "ปกติ" },
+    { cn_date: "2026-12-01", total_amount: "100.10", status: "ปกติ" },
+    { cn_date: "2026-12-01", total_amount: "999", status: "ยกเลิก" },
+    { cn_date: "2026-12-02", total_amount: 50, status: "ปกติ" },
+  ];
+  const m2 = (n: number) => n.toFixed(2);
+  it("รวมต่อวันเฉพาะใบปกติ", () => {
+    expect(cnByDay(rows).get("2026-12-01")).toEqual({ n: 2, total: 400.1 });
+    expect(cnDayText(cnByDay(rows).get("2026-12-01"), m2)).toBe("ใบลดหนี้ 2 ใบ −400.10");
+    expect(cnDayText(undefined, m2)).toBeNull();
+  });
+  it("สรุปช่วง: บอกว่ายอดขายข้างบนไม่ได้หัก · ไม่มีใบ = null", () => {
+    expect(cnPeriodText(rows, m2)).toMatch(/^หัก ใบลดหนี้ 3 ใบ −450\.10 .*ไม่ได้หักให้/);
+    expect(cnPeriodText([], m2)).toBeNull();
   });
 });

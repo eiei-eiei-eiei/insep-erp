@@ -17,6 +17,7 @@ import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { dashboardAction, postDayAction, unpostDayAction, vatFiledMonthsAction } from "../actions";
 import { unpostBlockReason, unpostConfirmDetail } from "@/lib/bar/creditNote";
 import { taxFullCountByDay, taxFullDayText } from "@/lib/bar/taxInvoice";
+import { cnByDay, cnDayText, cnPeriodText, type CnDashRow } from "@/lib/bar/creditNote";
 import { labSummary, labDashboardText, labCategories, type LabUse } from "@/lib/bar/lab";
 import { unpostedText, unpostedTotal } from "@/lib/bar/posting";
 import { CASH_METHOD, accountForMethod } from "@/lib/bar/payMethods";
@@ -77,6 +78,7 @@ export function DashboardTab({
   const [posts, setPosts] = useState<PostRow[]>([]);
   // D224 — จำนวนใบกำกับภาษีเต็มรูปต่อวันขาย
   const [taxFull, setTaxFull] = useState<Map<string, number>>(new Map());
+  const [cnRows, setCnRows] = useState<CnDashRow[]>([]);
   const [customers, setCustomers] = useState<CustRow[]>([]);
   const [openBills, setOpenBills] = useState(0);
   /**
@@ -123,6 +125,7 @@ export function DashboardTab({
         lines: Record<string, unknown>[];
         posts: PostRow[];
         taxFull?: { issue_date: string; status: string }[];
+        creditNotes?: CnDashRow[];
         customers: CustRow[];
         openBills: number;
         labUses: Record<string, unknown>[];
@@ -143,6 +146,7 @@ export function DashboardTab({
       );
       setPosts(d.posts);
       setTaxFull(taxFullCountByDay(d.taxFull ?? []));
+      setCnRows(d.creditNotes ?? []);
       setCustomers(d.customers);
       setOpenBills(d.openBills ?? 0);
       setLabText(
@@ -318,6 +322,8 @@ export function DashboardTab({
           </p>
           {/* D129 — ทุนห้องทดลอง แยกบรรทัด (ไม่ได้หักจากกำไรขั้นต้นข้างบน · ประโยคตัดสินใน lib) */}
           {labText && <p className="-mt-2 text-xs text-muted">{labText}</p>}
+          {/* D228 — ใบลดหนี้แยกบรรทัด ไม่ซ่อนในยอดขาย (ประโยคตัดสินใน lib) */}
+          {cnPeriodText(cnRows, fmt) && <p className="-mt-2 text-xs text-warn">{cnPeriodText(cnRows, fmt)}</p>}
 
           <Card title="ยอดรายวัน และการลงบัญชี">
             <p className="mb-2 text-sm text-muted">
@@ -379,6 +385,9 @@ export function DashboardTab({
                             ))}
                             {taxFullDayText(taxFull.get(d.date) ?? 0, d.state === "posted") && (
                               <div className="whitespace-nowrap text-brand">{taxFullDayText(taxFull.get(d.date) ?? 0, d.state === "posted")}</div>
+                            )}
+                            {cnDayText(cnByDay(cnRows).get(d.date), fmt) && (
+                              <div className="whitespace-nowrap text-warn">{cnDayText(cnByDay(cnRows).get(d.date), fmt)}</div>
                             )}
                           </td>
                           <td className={`text-right ${d.profit >= 0 ? "" : "text-crit"}`}>
