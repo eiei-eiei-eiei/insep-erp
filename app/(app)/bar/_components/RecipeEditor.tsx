@@ -36,7 +36,7 @@ import {
 import { garnishContent, resolveRecipe, slotOption } from "@/lib/bar/houseSlot";
 import { garnishOption } from "@/lib/bar/menuPricing";
 import { applyPick, quickChips, type QuickChip, type QuickPick } from "@/lib/bar/quickPick";
-import { Help, NumBox, TextInput, fmt } from "@/lib/shared/ui";
+import { TextBtn, Help, NumBox, TextInput, fmt } from "@/lib/shared/ui";
 import { Button } from "@/lib/shared/page";
 
 const TARGET_KEY = "bar:targetCostPct";
@@ -169,24 +169,24 @@ export function RecipeEditor({
               ) : (
                 <div className="flex gap-1">
                   {[15, 30, 45, 60].map((v) => (
-                    <button
+                    <TextBtn tone="inherit"
                       key={v}
                       type="button"
                       onClick={() => setRow(i, { qty: v })}
                       className="rounded bg-raised px-2 py-1 text-xs text-muted"
                     >
                       {v}
-                    </button>
+                    </TextBtn>
                   ))}
                 </div>
               )}
-              <button
+              <TextBtn tone="inherit"
                 type="button"
                 onClick={() => setRows((p) => p.filter((_, j) => j !== i))}
                 className="text-xs text-crit underline"
               >
                 ลบ
-              </button>
+              </TextBtn>
             </div>
             {shown.trim() && !picked ? (
               <div className="mt-0.5 text-xs text-warn">
@@ -229,13 +229,13 @@ export function RecipeEditor({
           </div>
         );
       })}
-      <button
+      <TextBtn tone="inherit"
         type="button"
         onClick={() => setRows((p) => [...p, blankRecipeRow()])}
         className="mt-2 text-xs text-muted underline"
       >
         ＋ เพิ่มบรรทัด
-      </button>
+      </TextBtn>
 
       {recipe.length === 0 && mode === "menu" && (
         <p className="mt-2 text-xs text-warn">
@@ -305,17 +305,17 @@ function QuickBar({ chips, onPick }: { chips: ReturnType<typeof quickChips>; onP
             <div key={label} className="flex flex-wrap items-center gap-1.5">
               <span className="w-14 shrink-0 text-xs text-faint">{label}</span>
               {list.map((c) => (
-                <button
+                <TextBtn tone="inherit"
                   key={c.key}
                   type="button"
                   title={c.hint}
                   // title อย่างเดียว = โปรแกรมอ่านหน้าจออ่านคำอธิบายแทนชื่อปุ่ม (เจอตอนเทสเบราว์เซอร์)
                   aria-label={`${c.label} — ${c.hint}`}
                   onClick={() => onPick(c.pick)}
-                  className="min-h-[44px] rounded-full border border-line bg-card px-3 py-1 text-xs text-ink hover:bg-raised sm:min-h-0"
+                  className="rounded-full border border-line bg-card px-3 py-1 text-xs text-ink hover:bg-raised"
                 >
                   {c.label}
-                </button>
+                </TextBtn>
               ))}
             </div>
           ),

@@ -21,7 +21,7 @@ import {
   salesHint,
   type OrderView,
 } from "@/lib/bar/menuOrder";
-import { Help, Select } from "@/lib/shared/ui";
+import { TextBtn, Help, Select } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { getMenuSalesAction, reorderMenusAction } from "../actions";
 import { Button } from "@/lib/shared/page";
@@ -115,7 +115,7 @@ export function MenuOrderEditor({
                 <li key={id} className="flex items-start gap-1.5 border-b border-line py-1.5 text-sm last:border-b-0">
                   <span className="w-6 shrink-0 pt-1 text-right text-faint">{i + 1}</span>
                   <div className="flex shrink-0 items-center">
-                  <button
+                  <TextBtn tone="inherit"
                     type="button"
                     aria-label="ขึ้นบนสุด"
                     title="ขึ้นบนสุด"
@@ -124,8 +124,8 @@ export function MenuOrderEditor({
                     className={btn}
                   >
                     ⤒
-                  </button>
-                  <button
+                  </TextBtn>
+                  <TextBtn tone="inherit"
                     type="button"
                     aria-label="เลื่อนขึ้น"
                     disabled={busy || i === 0}
@@ -133,8 +133,8 @@ export function MenuOrderEditor({
                     className={btn}
                   >
                     ▲
-                  </button>
-                  <button
+                  </TextBtn>
+                  <TextBtn tone="inherit"
                     type="button"
                     aria-label="เลื่อนลง"
                     disabled={busy || i === ids.length - 1}
@@ -142,7 +142,7 @@ export function MenuOrderEditor({
                     className={btn}
                   >
                     ▼
-                  </button>
+                  </TextBtn>
                   </div>
                   <div className="min-w-0 flex-1 pt-0.5">
                     <div className="break-words text-ink">{m.name}</div>
@@ -177,9 +177,9 @@ export function MenuOrderEditor({
             </Button>
             {dirty && (
               <>
-                <button type="button" onClick={() => setDraft(null)} className="text-xs text-muted underline">
+                <TextBtn tone="inherit" type="button" onClick={() => setDraft(null)} className="text-xs text-muted underline">
                   เลิกแก้
-                </button>
+                </TextBtn>
                 <span className="text-xs text-warn">ยังไม่ได้บันทึก — บันทึกหรือเลิกแก้ก่อนเปลี่ยนหน้า</span>
               </>
             )}

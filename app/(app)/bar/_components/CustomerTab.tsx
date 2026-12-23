@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { BarBoot, BarCustomerRow } from "../data";
-import { Card, TextInput, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { TextBtn, Card, TextInput, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import {
   saveCustomerAction, deleteCustomerAction, toggleFavAction,
   customerCardAction, exportConsentedAction,
@@ -160,22 +160,22 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
               <div className="flex flex-wrap items-center gap-2">
                 {/* ★ ลำดับเดียวกับทุกหน้าจอ: ชื่อเล่นเป็นตัวเด่น ชื่อจริงอยู่ในวงเล็บ
                     (เดิมที่นี่กลับด้านกับดร็อปดาวน์ในแท็บขาย — ลูกค้าคนเดียวมีชื่อ 2 แบบ) */}
-                <button type="button" onClick={() => openCard(c.customerId)} className="text-left">
+                <TextBtn tone="inherit" type="button" onClick={() => openCard(c.customerId)} className="text-left">
                   <span className="font-medium text-ink">{customerNameParts(c).head}</span>
                   {customerNameParts(c).paren && (
                     <span className="ml-1 text-sm text-muted">({customerNameParts(c).paren})</span>
                   )}
-                </button>
+                </TextBtn>
                 {c.note && <span className="text-xs text-warn">⚠ {c.note}</span>}
                 {c.taxId && <Badge tone="neutral">มีเลขภาษี</Badge>}
                 <span className="ml-auto flex gap-2 text-xs">
-                  <button type="button" onClick={() => openCard(c.customerId)} className="text-muted underline">
+                  <TextBtn tone="inherit" type="button" onClick={() => openCard(c.customerId)} className="text-muted underline">
                     {openId === c.customerId ? "ปิดการ์ด" : "เปิดการ์ด"}
-                  </button>
+                  </TextBtn>
                   {canWrite && (
-                    <button type="button" onClick={() => setEdit(c.customerId)} className="text-muted underline">
+                    <TextBtn tone="inherit" type="button" onClick={() => setEdit(c.customerId)} className="text-muted underline">
                       แก้
-                    </button>
+                    </TextBtn>
                   )}
                 </span>
               </div>
@@ -280,7 +280,7 @@ function CustomerCard({
                 {v.qty} แก้ว{v.last ? ` · ล่าสุด ${v.last}` : ""}
               </span>
               {menuId && (
-                <button
+                <TextBtn tone="inherit"
                   type="button"
                   disabled={busy || !boot.canWrite}
                   onClick={async () => {
@@ -293,7 +293,7 @@ function CustomerCard({
                   className="text-xs text-muted underline disabled:opacity-50"
                 >
                   {favs.has(menuId) ? "★ เลิกปักหมุด" : "☆ ปักหมุด"}
-                </button>
+                </TextBtn>
               )}
               {/* 🎯 สูตรของแก้วที่เคยสั่ง — เปิดดูได้ทันที ไม่ต้องจำ */}
               {menu && (

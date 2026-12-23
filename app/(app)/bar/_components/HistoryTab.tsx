@@ -6,7 +6,7 @@ import type { CartLine } from "@/lib/bar/types";
 import { barTotals } from "@/lib/bar/totals";
 import { buildReceipt } from "@/lib/bar/receipt";
 import { customerLabel } from "@/lib/bar/customerName";
-import { Card, TextInput, Field, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { TextBtn, Card, TextInput, Field, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction, voidTaxInvoiceAction, vatFiledMonthsAction, voidCreditNoteAction } from "../actions";
 import {
@@ -493,9 +493,9 @@ export function HistoryTab({
                         )}
                       </td>
                       <td className="text-right text-xs">
-                        <button type="button" onClick={() => setOpen(open === s.sale_no ? null : s.sale_no)} className="text-muted underline">
+                        <TextBtn tone="inherit" type="button" onClick={() => setOpen(open === s.sale_no ? null : s.sale_no)} className="text-muted underline">
                           รายการ
-                        </button>
+                        </TextBtn>
                       </td>
                     </tr>
                     {open === s.sale_no && (
@@ -512,7 +512,7 @@ export function HistoryTab({
                                 </span>
                                 <span className="text-ink">{l.is_comp ? "—" : fmt(Number(l.amount))}</span>
                                 {!l.voided_at && boot.canWrite && (
-                                  <button
+                                  <TextBtn tone="inherit"
                                     type="button"
                                     disabled={busy || !canEditLines}
                                     title={
@@ -539,7 +539,7 @@ export function HistoryTab({
                                     className="text-xs text-crit underline disabled:opacity-40"
                                   >
                                     ยกเลิกรายการ
-                                  </button>
+                                  </TextBtn>
                                 )}
                               </div>
                             ))}

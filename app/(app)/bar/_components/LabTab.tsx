@@ -27,7 +27,7 @@ import {
   type LabCategory, type LabRecipe, type LabUse, type LabStatus, type RecipeFilter, type UseDraft,
 } from "@/lib/bar/lab";
 import {
-  Card, TextInput, NumBox, Select, Field, Badge, Empty, Modal, ModalCancel, Combobox, SuggestInput, LoadError,
+  TextBtn, Card, TextInput, NumBox, Select, Field, Badge, Empty, Modal, ModalCancel, Combobox, SuggestInput, LoadError,
   fmt, useSaver, useRead, useConfirm,
 } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
@@ -118,18 +118,18 @@ export function LabTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
         role="tablist"
       >
         {views.map((v) => (
-          <button
+          <TextBtn tone="inherit"
             key={v}
             type="button"
             role="tab"
             aria-selected={view === v}
             onClick={() => setView(v)}
-            className={`min-h-[44px] px-2 py-2 text-sm sm:min-h-0 ${
+            className={`px-2 py-2 text-sm ${
               view === v ? "bg-brand-soft font-semibold text-brand" : "text-muted hover:bg-raised"
             }`}
           >
             {VIEW_LABEL[v]}
-          </button>
+          </TextBtn>
         ))}
       </div>
 
@@ -190,16 +190,16 @@ function RecipesView({
         </div>
         <div className="flex flex-wrap gap-1">
           {RECIPE_FILTERS.map((f) => (
-            <button
+            <TextBtn tone="inherit"
               key={f}
               type="button"
               onClick={() => setFilter(f)}
-              className={`min-h-[44px] rounded-full border px-3 py-1 text-xs sm:min-h-0 ${
+              className={`rounded-full border px-3 py-1 text-xs ${
                 filter === f ? "border-brand-line bg-brand-soft text-brand" : "border-line bg-card text-muted hover:bg-raised"
               }`}
             >
               {RECIPE_FILTER_LABEL[f]}
-            </button>
+            </TextBtn>
           ))}
         </div>
       </div>
@@ -333,17 +333,17 @@ function RecipeCard({
             >
               บันทึกชื่อ
             </Button>
-            <button type="button" onClick={() => setRenaming(null)} className="text-xs text-muted underline">
+            <TextBtn tone="inherit" type="button" onClick={() => setRenaming(null)} className="text-xs text-muted underline">
               เลิกแก้
-            </button>
+            </TextBtn>
           </>
         ) : (
           <>
             <h2 className="text-base font-semibold text-ink">{recipe.name}</h2>
             {boot.canWrite && (
-              <button type="button" onClick={() => setRenaming(recipe.name)} className="text-xs text-muted underline">
+              <TextBtn tone="inherit" type="button" onClick={() => setRenaming(recipe.name)} className="text-xs text-muted underline">
                 เปลี่ยนชื่อ
-              </button>
+              </TextBtn>
             )}
           </>
         )}
@@ -399,14 +399,14 @@ function RecipeCard({
             </Button>
           )}
           {recipe.status === "เลิกลอง" ? (
-            <button type="button" disabled={busy} onClick={() => setStatus("กำลังลอง")} className="text-sm text-muted underline">
+            <TextBtn tone="inherit" type="button" disabled={busy} onClick={() => setStatus("กำลังลอง")} className="text-sm text-muted underline">
               กลับมาลองต่อ
-            </button>
+            </TextBtn>
           ) : (
             recipe.status === "กำลังลอง" && (
-              <button type="button" disabled={busy} onClick={() => setStatus("เลิกลอง")} className="text-sm text-muted underline">
+              <TextBtn tone="inherit" type="button" disabled={busy} onClick={() => setStatus("เลิกลอง")} className="text-sm text-muted underline">
                 เลิกลองสูตรนี้
-              </button>
+              </TextBtn>
             )
           )}
           {block && <span className="text-xs text-faint">{block}</span>}
@@ -446,14 +446,14 @@ function RoundRow({
         </span>
         <span className="ml-auto flex gap-3">
           {boot.canWrite && (
-            <button type="button" disabled={busy} onClick={onPromote} className="text-xs text-brand underline disabled:opacity-50">
+            <TextBtn tone="inherit" type="button" disabled={busy} onClick={onPromote} className="text-xs text-brand underline disabled:opacity-50">
               ใช้สูตรรอบนี้ขึ้นเมนู
-            </button>
+            </TextBtn>
           )}
           {delBlock === null ? (
-            <button type="button" disabled={busy} onClick={onDelete} className="text-xs text-crit underline disabled:opacity-50">
+            <TextBtn tone="inherit" type="button" disabled={busy} onClick={onDelete} className="text-xs text-crit underline disabled:opacity-50">
               ลบรอบ
-            </button>
+            </TextBtn>
           ) : (
             <span className="text-xs text-faint" title={delBlock}>
               ลบไม่ได้ — {delBlock}
@@ -668,9 +668,9 @@ function UseView({
                 >
                   เพิ่ม
                 </Button>
-                <button type="button" onClick={() => setNewCat(null)} className="shrink-0 text-xs text-muted underline">
+                <TextBtn tone="inherit" type="button" onClick={() => setNewCat(null)} className="shrink-0 text-xs text-muted underline">
                   ยกเลิก
-                </button>
+                </TextBtn>
               </div>
             )}
           </Field>
@@ -714,23 +714,23 @@ function UseView({
                   <NumBox value={r.qty} onChange={(v) => set(i, { qty: v })} blankZero placeholder="จำนวน" />
                 </div>
                 <span className="w-10 pt-2 text-xs text-faint">{r.id ? unit : ""}</span>
-                <button
+                <TextBtn tone="inherit"
                   type="button"
                   aria-label="ลบแถว"
                   onClick={() => setRows((p) => (p.length > 1 ? p.filter((_, j) => j !== i) : [newRow()]))}
                   className="grid h-8 w-8 place-items-center rounded text-muted hover:text-crit"
                 >
                   ✕
-                </button>
+                </TextBtn>
               </div>
             );
           })}
         </div>
         <div className="mt-2 flex flex-wrap gap-3 text-sm">
           {(Object.keys(KIND_LABEL) as UseDraft["kind"][]).map((k) => (
-            <button key={k} type="button" onClick={() => setRows((p) => [...p, newRow(k)])} className="text-muted underline">
+            <TextBtn tone="inherit" key={k} type="button" onClick={() => setRows((p) => [...p, newRow(k)])} className="text-muted underline">
               ＋ {KIND_LABEL[k]}
-            </button>
+            </TextBtn>
           ))}
         </div>
 
@@ -803,9 +803,9 @@ function UseRow({
       <span className="min-w-40 flex-1 text-ink">{what}</span>
       {data.canSeeCost && <span className="tnum text-ink">{fmt(use.costTotal)}</span>}
       {block === null ? (
-        <button type="button" disabled={busy} onClick={onDelete} className="text-xs text-crit underline disabled:opacity-50">
+        <TextBtn tone="inherit" type="button" disabled={busy} onClick={onDelete} className="text-xs text-crit underline disabled:opacity-50">
           ลบ
-        </button>
+        </TextBtn>
       ) : (
         <span className="text-xs text-faint" title={block}>
           ลบไม่ได้ — {block}
@@ -936,12 +936,12 @@ export function LabCategoriesCard({ boot }: { boot: BarBoot }) {
         const n = used(c.categoryId);
         return (
           <div key={c.categoryId} className="flex flex-wrap items-center gap-2 py-0.5 text-sm">
-            <button type="button" aria-label="เลื่อนขึ้น" disabled={busy || i === 0} onClick={() => setRows(moveAt(cur, i, -1))} className={ARROW}>
+            <TextBtn tone="inherit" type="button" aria-label="เลื่อนขึ้น" disabled={busy || i === 0} onClick={() => setRows(moveAt(cur, i, -1))} className={ARROW}>
               ▲
-            </button>
-            <button type="button" aria-label="เลื่อนลง" disabled={busy || i === cur.length - 1} onClick={() => setRows(moveAt(cur, i, 1))} className={ARROW}>
+            </TextBtn>
+            <TextBtn tone="inherit" type="button" aria-label="เลื่อนลง" disabled={busy || i === cur.length - 1} onClick={() => setRows(moveAt(cur, i, 1))} className={ARROW}>
               ▼
-            </button>
+            </TextBtn>
             <div className="w-48">
               <TextInput value={c.name} onChange={(e) => set(i, e.target.value)} aria-label={`ชื่อหมวด ${i + 1}`} />
             </div>
@@ -951,9 +951,9 @@ export function LabCategoriesCard({ boot }: { boot: BarBoot }) {
             ) : n > 0 ? (
               <span className="text-xs text-faint">ลบไม่ได้ — มีรายการอยู่</span>
             ) : (
-              <button type="button" disabled={busy} onClick={() => setRows(cur.filter((_, j) => j !== i))} className="text-xs text-crit underline">
+              <TextBtn tone="inherit" type="button" disabled={busy} onClick={() => setRows(cur.filter((_, j) => j !== i))} className="text-xs text-crit underline">
                 ลบ
-              </button>
+              </TextBtn>
             )}
           </div>
         );
@@ -981,9 +981,9 @@ export function LabCategoriesCard({ boot }: { boot: BarBoot }) {
         </Button>
         {dirty && (
           <>
-            <button type="button" onClick={() => setRows(null)} className="text-xs text-muted underline">
+            <TextBtn tone="inherit" type="button" onClick={() => setRows(null)} className="text-xs text-muted underline">
               เลิกแก้
-            </button>
+            </TextBtn>
             <span className="text-xs text-warn">{blank ? "ชื่อหมวดว่างไม่ได้" : "ยังไม่ได้บันทึก"}</span>
           </>
         )}

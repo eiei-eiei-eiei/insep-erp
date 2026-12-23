@@ -14,7 +14,7 @@ import type { BarCustomerRow, BarSaleLine } from "../data";
 import { resolveLine } from "@/lib/bar/discount";
 import { lineAmount } from "@/lib/bar/totals";
 import { customerLabel } from "@/lib/bar/customerName";
-import { Combobox, Help, NumBox, TextInput, fmt } from "@/lib/shared/ui";
+import { TextBtn, Combobox, Help, NumBox, TextInput, fmt } from "@/lib/shared/ui";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { Button } from "@/lib/shared/page";
 
@@ -73,7 +73,7 @@ export function BilledLineRow({
         <span className="text-ink">{line.isComp ? "—" : fmt(line.amount)}</span>
         {canWrite && (
           <>
-            <button
+            <TextBtn tone="inherit"
               type="button"
               aria-label="แก้ส่วนลด / แถม"
               title="แก้ส่วนลด / แถม"
@@ -82,8 +82,8 @@ export function BilledLineRow({
               className="grid h-7 w-7 place-items-center rounded text-muted hover:bg-raised hover:text-ink disabled:opacity-40"
             >
               <IconEdit size={14} />
-            </button>
-            <button
+            </TextBtn>
+            <TextBtn tone="inherit"
               type="button"
               title="ยกเลิกรายการนี้ (คืนสต็อก)"
               aria-label="ยกเลิกรายการนี้ (คืนสต็อก)"
@@ -92,7 +92,7 @@ export function BilledLineRow({
               className="grid h-7 w-7 place-items-center rounded text-crit hover:bg-crit-bg disabled:opacity-40"
             >
               <IconTrash size={14} />
-            </button>
+            </TextBtn>
           </>
         )}
       </div>
@@ -113,7 +113,7 @@ export function BilledLineRow({
           </div>
           <div className="flex overflow-hidden rounded border border-line">
             {(["baht", "pct"] as const).map((m) => (
-              <button
+              <TextBtn tone="inherit"
                 key={m}
                 type="button"
                 onClick={() =>
@@ -126,7 +126,7 @@ export function BilledLineRow({
                 className={`px-2 py-1 ${mode === m ? "bg-brand text-on-brand" : "text-muted"}`}
               >
                 {m === "baht" ? "บาท" : "%"}
-              </button>
+              </TextBtn>
             ))}
           </div>
           <label className="flex items-center gap-1 text-muted">
@@ -151,9 +151,9 @@ export function BilledLineRow({
             >
               บันทึก
             </Button>
-            <button type="button" onClick={reset} className="text-muted underline">
+            <TextBtn tone="inherit" type="button" onClick={reset} className="text-muted underline">
               เลิกแก้
-            </button>
+            </TextBtn>
           </div>
         </div>
       )}
@@ -212,9 +212,9 @@ export function EditBillCustomer({
         >
           บันทึก
         </Button>
-        <button type="button" onClick={onCancel} className="text-muted underline">
+        <TextBtn tone="inherit" type="button" onClick={onCancel} className="text-muted underline">
           เลิกแก้
-        </button>
+        </TextBtn>
       </div>
     </div>
   );

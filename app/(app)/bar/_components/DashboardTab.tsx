@@ -12,7 +12,7 @@ import {
   TOP_SORT_LABEL, type TopSort, type DayRow,
 } from "@/lib/bar/dashDays";
 import { businessDate } from "@/lib/bar/businessDate";
-import { Card, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { TextBtn, Card, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { dashboardAction, postDayAction, unpostDayAction, vatFiledMonthsAction } from "../actions";
 import { unpostBlockReason, unpostConfirmDetail, postDayConfirmDetail, postAllFiledWarn } from "@/lib/bar/creditNote";
@@ -413,7 +413,7 @@ export function DashboardTab({
                               <div>
                                 <div className="flex items-center gap-2">
                                   <Badge tone="ok">ลงแล้ว</Badge>
-                                  <button
+                                  <TextBtn tone="inherit"
                                     type="button"
                                     disabled={busy || Boolean(unpostBlock)}
                                     onClick={() => void unpostDay(d.date)}
@@ -421,7 +421,7 @@ export function DashboardTab({
                                     className="text-xs text-crit hover:underline disabled:opacity-50 disabled:no-underline"
                                   >
                                     ถอน
-                                  </button>
+                                  </TextBtn>
                                 </div>
                                 {unpostBlock && (
                                   <div className="mt-1 max-w-[18rem] whitespace-normal text-xs text-muted">{unpostBlock}</div>
@@ -430,7 +430,7 @@ export function DashboardTab({
                             ) : (
                               <div className="flex items-center gap-2">
                                 {d.state === "selling" && <Badge tone="brand">วันขายปัจจุบัน</Badge>}
-                                <button
+                                <TextBtn tone="inherit"
                                   type="button"
                                   disabled={busy || !canPost}
                                   title={canPost ? undefined : "ยังไม่ได้ตั้งบัญชีที่รายได้บาร์เข้า"}
@@ -442,7 +442,7 @@ export function DashboardTab({
                                   }`}
                                 >
                                   ลงบัญชี
-                                </button>
+                                </TextBtn>
                               </div>
                             )}
                           </td>
@@ -493,7 +493,7 @@ export function DashboardTab({
               <span className="text-faint">เรียงตาม</span>
               <div className="inline-flex overflow-hidden rounded-md border border-line">
                 {(Object.keys(TOP_SORT_LABEL) as TopSort[]).map((k) => (
-                  <button
+                  <TextBtn tone="inherit"
                     key={k}
                     type="button"
                     onClick={() => setTopSort(k)}
@@ -501,7 +501,7 @@ export function DashboardTab({
                     className={`px-3 py-1 text-xs ${topSort === k ? "bg-brand font-medium text-on-brand" : "bg-raised text-muted hover:text-ink"}`}
                   >
                     {TOP_SORT_LABEL[k]}
-                  </button>
+                  </TextBtn>
                 ))}
               </div>
             </div>
