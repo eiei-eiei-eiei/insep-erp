@@ -176,7 +176,8 @@ describe("D229 — ตัวกลางได้ 44px เฉพาะจอส�
   it("ช่องติ๊กในตาราง = CellCheck (label ไม่มีคลาสจอคอม + กว้าง 44 บนจอสัมผัส) · ไม่มี <td><input checkbox> เปล่า", () => {
     const cell = ui.slice(ui.indexOf("export function CellCheck"), ui.indexOf("export function TextBtn"));
     expect(cell).toContain('<label className="pointer-coarse:min-w-[44px] pointer-coarse:justify-center">');
-    expect(cell).toContain('<input type="checkbox" {...props} />');
+    expect(cell).toContain('type = "checkbox",'); // ค่าตั้งต้น = ช่องติ๊ก · radio ต้องส่งเอง
+    expect(cell).toContain('<input type={type} {...props} />');
     for (const f of ["app/(app)/accounting/_components/HistoryTab.tsx", "app/(app)/accounting/_components/AdvanceCard.tsx"]) {
       const src = code(f);
       expect(src, f).not.toMatch(/<t[dh][^>]*>\s*<input type="checkbox"/);
@@ -270,5 +271,52 @@ describe("D229 — ปุ่มเขียนเองนอกบาร์ย�
       /hover:underline|text-crit hover:text-crit|text-muted hover:text-ink|aria-pressed|bg-brand-soft text-brand|bg-warn-bg text-warn/.test(t),
     );
     expect(bad).toEqual([]);
+  });
+});
+
+describe("D229 รอบตาม — ปุ่มเล็กเขียนเอง (h-6/7/8 · py-0.5 · hover:text-crit) ต้องมี pointer-coarse: ทั้ง repo", () => {
+  /**
+   * ลิสต์ห้ามของ MIGRATED ดูแค่คลาสสี/ขีดเส้นใต้ — ปุ่มแถวตัวแก้งวดขาย ("รวม" · ✕ · "ปรับงวดสุดท้ายให้ครบ") หลุดไปเพราะเป็น
+   * `text-faint hover:text-ink` + `px-1.5 py-0.5` · ตัวนี้จับจาก "ขนาดเล็ก" แทน: ปุ่มที่ตั้งสูงเล็กเอง ต้องบอกขนาดจอสัมผัสเอง
+   * (`pointer-coarse:`) หรือย้ายไป TextBtn/IconBtn/ToggleChip
+   * 🍸 WAIT = ไฟล์บาร์ที่ยังรอ D231 (จำนวนปุ่มตอนนี้) — ย้ายแล้วลด/ลบออก · ห้ามเติมไฟล์ใหม่ · จำนวนห้ามเพิ่ม
+   */
+  const WAIT: Record<string, number> = {
+    "app/(app)/bar/_components/BilledLines.tsx": 2,
+    "app/(app)/bar/_components/LabTab.tsx": 1,
+    "app/(app)/bar/_components/PosTab.tsx": 4,
+    "app/(app)/bar/_components/ReceiptLayoutCard.tsx": 3,
+    "app/(app)/bar/_components/StockTab.tsx": 1,
+  };
+  const SMALL = /\bh-[678]\b|\bpy-0\.5\b|hover:text-crit/;
+  const walk = (dir: string): string[] =>
+    fs.readdirSync(path.join(process.cwd(), dir), { withFileTypes: true }).flatMap((e) => {
+      const p = `${dir}/${e.name}`;
+      if (e.isDirectory()) return e.name === "node_modules" ? [] : walk(p);
+      return /\.tsx$/.test(e.name) && !/\.test\.tsx$/.test(e.name) ? [p] : [];
+    });
+  const smallOf = (src: string) => tagsOf(src, "<button").filter((t) => SMALL.test(t) && !/pointer-coarse:/.test(t));
+
+  it("นอกลิสต์รอ = 0 ปุ่ม · ในลิสต์รอ ไม่เกินจำนวนเดิม", () => {
+    const over: string[] = [];
+    for (const f of [...walk("app"), ...walk("lib")]) {
+      const n = smallOf(code(f)).length;
+      if (n > (WAIT[f] ?? 0)) over.push(`${f}: ${n}`);
+    }
+    expect(over).toEqual([]);
+  });
+
+  it("ตัวจับทำงานจริง — ปุ่มแถวตัวแก้งวดแบบเดิม (ก่อนรอบตาม) ถูกจับ · แบบที่มี pointer-coarse: ไม่ถูกจับ", () => {
+    const oldRow = '<button type="button" onClick={() => remove(i)} className="rounded border border-line px-1.5 py-0.5 text-faint hover:text-crit">✕</button>';
+    const iconBtn = '<button className="grid h-8 w-8 place-items-center rounded pointer-coarse:h-11 pointer-coarse:w-11">x</button>';
+    expect(smallOf(oldRow)).toHaveLength(1);
+    expect(smallOf(iconBtn)).toHaveLength(0);
+  });
+
+  it("ตัวแก้งวดขาย: ปุ่มแถวเป็น TextBtn · วงกลมส่งของเป็น CellCheck type=radio (ไม่มี <button>/<input radio> เขียนเอง)", () => {
+    const src = code("app/(app)/sales/_components/InstallmentEditor.tsx");
+    expect(src).not.toContain("<button");
+    expect(src).toMatch(/<CellCheck\s+type="radio"/);
+    expect(tagsOf(src, "<input").filter((t) => /type="radio"/.test(t))).toEqual([]);
   });
 });
