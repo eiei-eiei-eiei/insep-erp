@@ -4,7 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { Route } from "next";
 
-/** แท็บของแอปจัดการหลังบ้าน — ต้องเป็น client component เพราะต้องรู้ว่ายืนอยู่หน้าไหน */
+/**
+ * แท็บของแอปจัดการหลังบ้าน — ต้องเป็น client component เพราะต้องรู้ว่ายืนอยู่หน้าไหน
+ * ★ D229 — จอสัมผัสสูง 44 ด้วย `pointer-coarse:` (เดิม 44 ตามความกว้างจอ `< sm` · จอคอมไม่เปลี่ยน)
+ */
 const TABS: { href: Route; label: string }[] = [
   { href: "/platform" as Route, label: "ลูกค้า" },
   { href: "/platform/billing" as Route, label: "ค่างวด" },
@@ -23,7 +26,7 @@ export function PlatformTabs() {
           <Link
             key={t.href}
             href={t.href}
-            className={`min-h-[44px] rounded px-3 text-sm font-medium leading-[44px] transition sm:min-h-0 sm:py-1.5 sm:leading-normal ${
+            className={`rounded px-3 py-1.5 text-sm font-medium leading-normal transition pointer-coarse:flex pointer-coarse:min-h-[44px] pointer-coarse:items-center ${
               active ? "bg-brand-soft text-brand" : "text-muted hover:bg-raised hover:text-ink"
             }`}
           >

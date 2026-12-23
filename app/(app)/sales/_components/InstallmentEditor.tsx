@@ -8,6 +8,7 @@ import {
 } from "@/lib/sales/installments";
 
 import { Button } from "@/lib/shared/page";
+import { CellCheck, TextBtn, ToggleChip } from "@/lib/shared/ui";
 /**
  * ตัวแก้แผนงวด (D146) — ใช้ทั้งในใบเสนอราคา (เฟส 3b) และป๊อปอัพปรับงวดของออเดอร์ (เฟส 3c)
  *
@@ -91,16 +92,13 @@ export function InstallmentEditor({
     }
   };
 
-  const tab = (on: boolean) =>
-    `rounded px-2 py-0.5 ${on ? "bg-brand text-on-brand" : "border border-line text-muted hover:bg-raised hover:text-ink"}`;
-
   return (
     <div className="space-y-2 text-xs">
       {ctx.isVat && (
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="text-faint">กรอกจำนวนเงินเป็น</span>
-          <button type="button" onClick={() => setBasis("incl")} className={tab(basis === "incl")} aria-pressed={basis === "incl"}>รวม VAT</button>
-          <button type="button" onClick={() => setBasis("ex")} className={tab(basis === "ex")} aria-pressed={basis === "ex"}>ก่อน VAT</button>
+          <ToggleChip look="mini" on={basis === "incl"} onClick={() => setBasis("incl")}>รวม VAT</ToggleChip>
+          <ToggleChip look="mini" on={basis === "ex"} onClick={() => setBasis("ex")}>ก่อน VAT</ToggleChip>
         </div>
       )}
       <div className="overflow-x-auto">
@@ -154,7 +152,7 @@ export function InstallmentEditor({
                   )}
                   {!sent && (
                     <td className="py-1 text-center">
-                      <input
+                      <CellCheck
                         type="radio"
                         name={`ship-${startSeq}`}
                         checked={r.shipPoint}
@@ -165,10 +163,10 @@ export function InstallmentEditor({
                   )}
                   <td className="py-1 text-right whitespace-nowrap">
                     {i < rows.length - 1 && (
-                      <button type="button" onClick={() => mergeNext(i)} title="รวมกับงวดถัดไป" className="mr-1 rounded border border-line px-1.5 py-0.5 text-faint hover:text-ink">รวม</button>
+                      <TextBtn tone="inherit" onClick={() => mergeNext(i)} title="รวมกับงวดถัดไป" className="mr-1 rounded border border-line px-1.5 py-0.5 text-faint hover:text-ink">รวม</TextBtn>
                     )}
                     {rows.length > 1 && (
-                      <button type="button" onClick={() => remove(i)} aria-label={`ลบงวดที่ ${startSeq + i}`} className="rounded border border-line px-1.5 py-0.5 text-faint hover:text-crit">✕</button>
+                      <TextBtn tone="inherit" onClick={() => remove(i)} aria-label={`ลบงวดที่ ${startSeq + i}`} className="rounded border border-line px-1.5 py-0.5 text-faint hover:text-crit">✕</TextBtn>
                     )}
                   </td>
                 </tr>
@@ -191,9 +189,9 @@ export function InstallmentEditor({
         <p className="flex flex-wrap items-center gap-2 text-warn">
           <span>{err}</span>
           {filled && (
-            <button type="button" onClick={() => onChange(filled)} className="rounded border border-warn-line px-2 py-0.5 font-semibold hover:bg-raised">
+            <TextBtn tone="inherit" onClick={() => onChange(filled)} className="rounded border border-warn-line px-2 py-0.5 font-semibold hover:bg-raised">
               ปรับงวดสุดท้ายให้ครบ
-            </button>
+            </TextBtn>
           )}
         </p>
       )}

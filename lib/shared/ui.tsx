@@ -703,11 +703,15 @@ export const TOUCH_44 = "pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]
  * · ครอบด้วย `<label>` ไม่มีคลาสเลย ⇒ จอคอมเหมือนเดิมทุกพิกเซล (label เป็น inline เฉย ๆ)
  * · จอสัมผัส: กฎกลางใน `globals.css` ทำให้ label ที่ครอบช่องติ๊กสูง ≥ 44 + ที่นี่เติมกว้าง 44 ⇒ แตะโดนทั้งก้อน
  * · 🪤 เดิม `<td><input type="checkbox"></td>` เปล่า ๆ = แตะได้แค่กล่อง 20×20 (ประวัติราคา D181 · สำรองจ่าย)
+ * · `type="radio"` สำหรับวงกลมเลือก 1 แถว (งวดส่งของในตัวแก้งวดขาย) — กฎกลางครอบ radio เหมือนช่องติ๊ก
  */
-export function CellCheck(props: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type">) {
+export function CellCheck({
+  type = "checkbox",
+  ...props
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> & { type?: "checkbox" | "radio" }) {
   return (
     <label className="pointer-coarse:min-w-[44px] pointer-coarse:justify-center">
-      <input type="checkbox" {...props} />
+      <input type={type} {...props} />
     </label>
   );
 }
@@ -742,7 +746,7 @@ export const TEXT_BTN_TONE: Record<TextBtnTone, string> = {
  * ★ รวมหน้าตาให้เหลือน้อยแบบ = งานออกแบบแยก (ต้องให้ผู้ใช้เลือก) — ตอนนี้แค่รวม "ที่อยู่" + พื้นที่แตะจอสัมผัส
  * · Record ตาม key (D84) — เพิ่มแบบใหม่แล้วลืมเติมช่อง = TS ฟ้อง
  */
-export type ToggleLook = "chip" | "segment" | "tab" | "tabWarn" | "solid" | "pill" | "swatch";
+export type ToggleLook = "chip" | "segment" | "tab" | "tabWarn" | "solid" | "pill" | "mini" | "swatch";
 export const TOGGLE_LOOK: Record<ToggleLook, { group: string; btn: string; on: string; off: string }> = {
   /** ชิปมน — ตัวเลือกช่วงเวลา (PeriodPicker) · ขอบเขตกิจการฝั่งบัญชี */
   chip: {
@@ -785,6 +789,13 @@ export const TOGGLE_LOOK: Record<ToggleLook, { group: string; btn: string; on: s
     btn: "rounded-full px-3 py-1 text-xs",
     on: "bg-brand text-on-brand",
     off: "bg-raised text-muted",
+  },
+  /** ปุ่มเล็กในบรรทัดตัวหนังสือเล็ก — ตัวแก้งวด กรอกเงินเป็น รวม VAT / ก่อน VAT (ขนาดตัวอักษรมาจากกล่องที่ครอบ) */
+  mini: {
+    group: "flex flex-wrap items-center gap-1.5",
+    btn: "rounded px-2 py-0.5",
+    on: "bg-brand text-on-brand",
+    off: "border border-line text-muted hover:bg-raised hover:text-ink",
   },
   /** ชิปมีจุดสี — โทนสีของแอป */
   swatch: {

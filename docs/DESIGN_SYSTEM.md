@@ -154,7 +154,7 @@ component พร้อมใช้: `SaveButton` `RowBtn` `IconBtn` `Badge` ใ�
 | ปุ่ม 3 ระดับ | `<Button size="md|sm">` · `RowBtn` (= `BTN_SIZE.sm`) — 44 บนจอสัมผัสในตัว |
 | ปุ่มไอคอน | `<IconBtn>` (32 คอม · 44 สัมผัส) |
 | ปุ่มตัวหนังสือ (แก้ไข · ลบ · เปลี่ยน · ✕ แถว · + เพิ่มรายการ) | `<TextBtn tone="brand|muted|crit|faint|ink|inherit" className="ขนาด/ขีดเส้นใต้เดิม">` — ห้ามเขียน `<button className="text-crit hover:underline">` เอง |
-| ปุ่มสลับ (รวม VAT/ไม่รวม · ยังไม่ปิด/ปิด · ชิป) | `<SegmentedToggle options value onChange look label>` (กลุ่ม) · `<ToggleChip look on>` (ตัวเดี่ยว) · `toggleCls(look, on)` (ปุ่มที่ต้องเขียนเอง) — look: chip · segment · tab · tabWarn · solid · pill · swatch |
+| ปุ่มสลับ (รวม VAT/ไม่รวม · ยังไม่ปิด/ปิด · ชิป) | `<SegmentedToggle options value onChange look label>` (กลุ่ม) · `<ToggleChip look on>` (ตัวเดี่ยว) · `toggleCls(look, on)` (ปุ่มที่ต้องเขียนเอง) — look: chip · segment · tab · tabWarn · solid · pill · mini · swatch |
 | ช่องติ๊กในเซลล์ตาราง | `<CellCheck checked onChange aria-label>` — ห้าม `<td><input type="checkbox"></td>` เปล่า (แตะได้แค่ 20×20) |
 | ช่องติ๊ก/radio มีข้อความ | ครอบด้วย `<label>` ที่มี `<input>` เป็นลูกตรง — กฎกลางทำให้ช่อง 20px + label สูง ≥ 44 |
 | ช่องพิมพ์ / select | `inputCls` / `TextInput` / `Select` (สูง 44 บนจอสัมผัส) · เขียนคลาสช่องเอง = ต้องเติม `pointer-coarse:min-h-[44px]` |

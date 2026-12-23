@@ -3,7 +3,7 @@
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Card, Field, NumBox, SaveButton, Select, TextInput, useSaver, Empty, Modal, ModalCancel } from "@/lib/shared/ui";
+import { Card, Field, NumBox, SaveButton, Select, TextInput, TextBtn, useSaver, Empty, Modal, ModalCancel } from "@/lib/shared/ui";
 import { WAGE_LABEL, wageSwitchWarning, wageUnit } from "@/lib/payroll/workDays";
 import { saveEmployeeAction } from "../actions";
 import type { EmployeeRow } from "../data";
@@ -91,7 +91,7 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
                   <td>{WHT_LABEL[e.whtMode]}</td>
                   <td>{e.active ? "ทำงานอยู่" : "พ้นสภาพ"}</td>
                   <td>
-                    <button onClick={() => setEdit(e)} className="text-muted hover:underline">แก้</button>
+                    <TextBtn tone="inherit" onClick={() => setEdit(e)} className="text-muted hover:underline">แก้</TextBtn>
                   </td>
                 </tr>
               ))}
