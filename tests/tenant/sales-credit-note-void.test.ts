@@ -81,13 +81,18 @@ const txRow = async (id: string) => must("บิล", await admin().from("transa
 const whQty = async () => Number((must("คลัง", await admin().from("warehouse_stock").select("qty").eq("tenant_id", A.tenantId).eq("item_code", WH).single()) as Row).qty);
 const lpRows = async (ref: string) => must("log_product", await admin().from("log_product").select("trans_type, amount, excise_hidden, doc_date")
   .eq("tenant_id", A.tenantId).eq("ref_no", ref).order("id")) as Row[];
-async function file() {
-  must("ติ๊กยื่น ภพ.30", await admin().from("tax_filings").insert({ tenant_id: A.tenantId, entity_id: A.entityId, kind: "vat", period: MONTH }));
+async function file(period = MONTH) {
+  must("ติ๊กยื่น ภพ.30", await admin().from("tax_filings").insert({ tenant_id: A.tenantId, entity_id: A.entityId, kind: "vat", period }));
 }
-async function reopen() {
+async function reopen(period = MONTH) {
   must("ถอนยื่น", await admin().from("tax_filings").update({ reopened_at: new Date().toISOString() })
-    .eq("tenant_id", A.tenantId).eq("entity_id", A.entityId).eq("kind", "vat").eq("period", MONTH).is("reopened_at", null));
+    .eq("tenant_id", A.tenantId).eq("entity_id", A.entityId).eq("kind", "vat").eq("period", period).is("reopened_at", null));
 }
+/** วันที่ 15 ของเดือนก่อน (เวลาไทย) */
+const PREV_DAY = (() => {
+  const [y, m] = MONTH.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 2, 15)).toISOString().slice(0, 10);
+})();
 /** ใบล่าสุดตามที่จอตัดสิน (latestLiveCn) — ต้องตรงกับ SQL */
 async function screenLatest() {
   const r = must("ใบทั้งหมด", await admin().from("sales_credit_notes").select("cn_no, kind, cn_date, created_at, status")
@@ -244,10 +249,26 @@ describe("D232 ใบยกเลิกทั้งออเดอร์ — อ
     expect((await voidCn(cn3)).error?.message).toBe(CN_CANCEL_KIND_TEXT);
   });
 
-  it("❌ ออกใบใหม่ลงวันที่เดือนที่ยื่นแล้ว · เหตุผลสั้น — ใบเดิมไม่ถูกแตะ", async () => {
+  it("❌ ใบเดิมอยู่เดือนที่ยื่นแล้ว → ด่านใบเดิมก่อน (0138) · ❌ ใบใหม่ลงวันที่เดือนที่ยื่นแล้ว (Q4) · เหตุผลสั้น — ใบเดิมไม่ถูกแตะ", async () => {
+    // ① ใบเดิม (ลงวันนี้) อยู่เดือนที่ยื่นแล้ว: ตัวกลางปฏิเสธก่อนด่านใบใหม่ (ลำดับตามแผน D232 · 0138)
     await file();
-    expect((await replaceCn(cn3)).error?.message).toBe(cnDateFiledText(today));
-    await reopen();
+    try {
+      expect((await replaceCn(cn3)).error?.message).toBe(cnVoidFiledText(today));
+    } finally {
+      await reopen();
+    }
+    // ② ใบเดิมอยู่เดือนที่ยังไม่ยื่น แต่ใบใหม่ลงวันที่เดือนก่อนที่ยื่นแล้ว → Q4 ของใบใหม่
+    //    (ใบกำกับอ้างอิงลงวันที่เดือนนี้ → เลื่อนวันที่ใน refs ของใบเดิมไปเดือนก่อนชั่วคราว ให้ใบใหม่ลงเดือนก่อนได้ · คืนค่าใน finally)
+    const refs = (await cnRow(cn3)).refs as { date: string }[];
+    must("เลื่อน refs", await admin().from("sales_credit_notes").update({ refs: refs.map((r) => ({ ...r, date: PREV_DAY })) })
+      .eq("tenant_id", A.tenantId).eq("cn_no", cn3));
+    await file(PREV_DAY.slice(0, 7));
+    try {
+      expect((await replaceCn(cn3, { date: PREV_DAY })).error?.message).toBe(cnDateFiledText(PREV_DAY));
+    } finally {
+      await reopen(PREV_DAY.slice(0, 7));
+      must("คืน refs", await admin().from("sales_credit_notes").update({ refs }).eq("tenant_id", A.tenantId).eq("cn_no", cn3));
+    }
     expect((await replaceCn(cn3, {}, "ab")).error?.message).toBe(voidReasonError("ab"));
     expect((await cnRow(cn3)).status).toBe("ปกติ");
   });
