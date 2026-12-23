@@ -7,6 +7,8 @@ import {
   stockCheckLine,
   stockDriftMessage,
   summarizeByEntity,
+  parseRecomputeResult,
+  recomputeResultMessage,
   type CheckRow,
   type DriftRow,
 } from "./stockCheck";
@@ -148,5 +150,37 @@ describe("stockCheckLine — อ่านไม่ได้ ≠ ไม่เค�
   });
   it("อ่านได้ ไม่มีแถว → ยังไม่เคยตรวจ", () => {
     expect(stockCheckLine({ ok: true, row: null }, "EID01", new Date(), fmt).text).toContain("ยังไม่เคยตรวจ");
+  });
+});
+
+describe("D227 recomputeResultMessage — ป้ายผลของปุ่มคำนวณสต็อกใหม่", () => {
+  it("ไม่เจอเพี้ยน → เขียว ตรงทุกรายการ ไม่ได้แก้อะไร", () => {
+    const m = recomputeResultMessage({ before: 0, fixed: 0, after: 0, by_entity: {} });
+    expect(m).toEqual({ ok: true, text: "ตรวจแล้ว สต็อกตรงทุกรายการ — ไม่ได้แก้อะไร" });
+  });
+
+  it("เจอแล้วแก้หมด → เขียว บอกรายกิจการเรียงตามรหัส (ปุ่มซ่อมทุกกิจการ)", () => {
+    const m = recomputeResultMessage({ before: 3, fixed: 3, after: 0, by_entity: { EID02: 1, EID01: 2 } });
+    expect(m.warn).toBeUndefined();
+    expect(m.text).toBe("เจอสต็อกไม่ตรง 3 รายการ (EID01 2 · EID02 1) — คำนวณใหม่ให้แล้ว");
+  });
+
+  it("แก้แล้วยังเหลือ → เหลือง (สำเร็จบางส่วน · D79) ห้ามเขียว", () => {
+    const m = recomputeResultMessage({ before: 2, fixed: 2, after: 1, by_entity: { EID01: 2 } });
+    expect(m.warn).toBe(true);
+    expect(m.text).toContain("ยังไม่ตรง 1 รายการ");
+  });
+
+  it("ค่าผิดรูป / null → เหลือง อ่านผลไม่ได้ (ห้ามเดาว่าตรงทุกรายการ)", () => {
+    for (const bad of [null, undefined, "x", {}, { before: "1", fixed: 0, after: 0 }, { before: 1, fixed: 1 }]) {
+      const m = recomputeResultMessage(bad);
+      expect(m.warn, JSON.stringify(bad)).toBe(true);
+      expect(m.text).toContain("อ่านผลตรวจไม่ได้");
+    }
+  });
+
+  it("parseRecomputeResult ทิ้งกิจการที่ยอด 0 / ค่าไม่ใช่ตัวเลข", () => {
+    expect(parseRecomputeResult({ before: 1, fixed: 1, after: 0, by_entity: { EID01: 1, EID02: 0, EID03: "2" } }))
+      .toEqual({ before: 1, fixed: 1, after: 0, by_entity: { EID01: 1 } });
   });
 });

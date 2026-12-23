@@ -22,7 +22,8 @@ export type PendingBatch = {
 export type StockRow = {
   product_id: string;
   balance: number;
-  last_updated: string;
+  /** null = ไม่มีแถวสต็อก (สินค้ายังไม่เคยบรรจุ · D227) */
+  last_updated: string | null;
   products: { name: string; degree: number | null; bottle_size_l: number | null } | null;
 };
 

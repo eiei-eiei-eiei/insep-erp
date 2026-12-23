@@ -91,7 +91,7 @@
 - `app/(app)/production/master-actions.ts` · `app/(app)/production/actions.ts` (recomputeStockAction) · `_components/StockTab.tsx` (ป้ายผล)
 - `lib/production/stockCheck.ts` (+test) · `lib/production/entityWorkspaceSql.test.ts`
 - `tests/tenant/stock-d227.test.ts` · seed/cleanup
-- docs: DECISIONS D227 · TESTING 169 · NEXT_STEPS 0.-41 · PROGRESS_LOG · CLAUDE.md
+- docs: DECISIONS D227 · TESTING 170 · NEXT_STEPS 0.-41 · PROGRESS_LOG · CLAUDE.md
 
 ## ขอบเขต / สิ่งที่จะไม่ทำ
 

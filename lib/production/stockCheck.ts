@@ -146,3 +146,55 @@ export function stockCheckStatus(
   }
   return { tone: "warn", text: `ตรวจอัตโนมัติ ${when} เจอสต็อกไม่ตรง ${mine.drift} รายการ — ระบบคำนวณใหม่ให้แล้ว` };
 }
+
+// ── D227 ปุ่ม "คำนวณสต็อกใหม่" — บอกก่อน/หลังว่าเจอไม่ตรงกี่รายการ ─────────────────────
+
+/** ค่าที่ `recompute_stock_product` คืน (0133) · null = ซ่อมทั้งฐาน (ไม่มี JWT · ไม่เกิดจากปุ่ม) */
+export type RecomputeResult = { before: number; fixed: number; after: number; by_entity: Record<string, number> };
+
+/** ข้อความป้ายผลของปุ่ม — รูปเดียวกับ `UiMsg` (เขียว · เหลือง = สำเร็จบางส่วน D79) */
+export type RecomputeMsg = { ok: true; text: string; warn?: boolean };
+
+/** แปลงค่าจาก RPC แบบไม่เชื่อรูปร่าง — ผิดรูป = null (ห้ามเดาว่า "ตรงทุกรายการ") */
+export function parseRecomputeResult(raw: unknown): RecomputeResult | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const before = num(r.before);
+  const fixed = num(r.fixed);
+  const after = num(r.after);
+  if (before === null || fixed === null || after === null) return null;
+  const by: Record<string, number> = {};
+  if (r.by_entity && typeof r.by_entity === "object") {
+    for (const [k, v] of Object.entries(r.by_entity as Record<string, unknown>)) {
+      const n = num(v);
+      if (n !== null && n > 0) by[k] = n;
+    }
+  }
+  return { before, fixed, after, by_entity: by };
+}
+
+/**
+ * ประโยคผลของปุ่ม (D84/D91 — ประโยคมีเงื่อนไขตัดสินใน lib)
+ * ★ ปุ่มซ่อมทั้งลูกค้าทุกกิจการ (0074) ไม่ใช่แค่กิจการบนจอ ⇒ บอกรายกิจการเสมอเมื่อเจอ
+ */
+export function recomputeResultMessage(raw: unknown): RecomputeMsg {
+  const r = parseRecomputeResult(raw);
+  if (!r) {
+    return { ok: true, warn: true, text: "คำนวณสต็อกใหม่แล้ว แต่อ่านผลตรวจไม่ได้ — ดูยอดในตารางอีกครั้ง" };
+  }
+  const per = Object.keys(r.by_entity)
+    .sort()
+    .map((e) => `${e} ${r.by_entity[e].toLocaleString()}`)
+    .join(" · ");
+  const where = per ? ` (${per})` : "";
+  if (r.after > 0) {
+    return {
+      ok: true,
+      warn: true,
+      text: `เจอไม่ตรง ${r.before.toLocaleString()} รายการ${where} — คำนวณใหม่แล้วยังไม่ตรง ${r.after.toLocaleString()} รายการ · แจ้งผู้ดูแลระบบ`,
+    };
+  }
+  if (r.before === 0) return { ok: true, text: "ตรวจแล้ว สต็อกตรงทุกรายการ — ไม่ได้แก้อะไร" };
+  return { ok: true, text: `เจอสต็อกไม่ตรง ${r.before.toLocaleString()} รายการ${where} — คำนวณใหม่ให้แล้ว` };
+}

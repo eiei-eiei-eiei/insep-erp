@@ -7,7 +7,7 @@ import type { StockRow } from "./types";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { Button } from "@/lib/shared/page";
-import { stockCheckLine, type StatusTone, type StockCheckRead } from "@/lib/production/stockCheck";
+import { recomputeResultMessage, stockCheckLine, type StatusTone, type StockCheckRead } from "@/lib/production/stockCheck";
 
 // D225 — สีของบรรทัดตรวจอัตโนมัติ (token สถานะเท่านั้น · DESIGN_SYSTEM)
 const TONE_CLASS: Record<StatusTone, string> = {
@@ -22,7 +22,7 @@ export function StockTab({ stock, stockCheck, role }: { stock: StockRow[]; stock
   const { entityId } = useScreenEntity();
   // D225 (Q3) — ตัวแทนเมลเตือนเมื่อ cron แดง ที่ Vercel Hobby ไม่มี: ไม่ได้ทำงาน/ล้ม/เจอเพี้ยน เห็นบนจอนี้
   const auto = stockCheckLine(stockCheck, entityId, new Date(), (iso) => d.dateTime(iso));
-  const { pending, run } = useSaver();
+  const { pending, run, setMsg } = useSaver();
   // ด่านจริงอยู่ใน recompute_stock_product (0074 · D99) — ตรงนี้แค่ไม่ปล่อยให้กดแล้วค่อยเจอ error
   const mayRepair = can(role, "prod.write");
 
@@ -34,7 +34,8 @@ export function StockTab({ stock, stockCheck, role }: { stock: StockRow[]; stock
           type="button"
           disabled={pending || !mayRepair}
           onClick={() =>
-            run(() => recomputeStockAction(), "คำนวณสต็อกใหม่จาก log ทั้งหมดเรียบร้อย")
+            // D227 — บอกก่อน/หลังว่าเจอไม่ตรงกี่รายการ (ประโยคตัดสินใน lib · เหลืองเมื่อยังเหลือ)
+            run(() => recomputeStockAction(), "", (data) => setMsg(recomputeResultMessage(data)))
           }>
           {pending ? "กำลังคำนวณ…" : "คำนวณสต็อกใหม่ (recompute)"}
         </Button>
