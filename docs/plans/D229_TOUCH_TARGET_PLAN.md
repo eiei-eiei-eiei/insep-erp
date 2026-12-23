@@ -99,3 +99,72 @@
 1. กฎกลาง: (ก) ตัวกลาง 44 + ตาข่าย 32 *(แนะนำ)* หรือ (ข) ยกทั้งแอปเป็น 44
 2. ยอมให้หลังเฟส 1 หยุดรายงานผลวัดก่อนแก้ (แนะนำ — เพราะจะรู้ว่าต้องแตะไฟล์บาร์ไหม) หรือทำต่อรวดเดียวถ้าไม่เจอไฟล์บาร์
 3. ปุ่ม `md` บนคอมหน้าต่างแคบจะเตี้ยลง (จาก 44 → ขนาดคอม) เพราะเปลี่ยนเป็นตามนิ้ว — รับได้ไหม
+
+---
+
+## 7. ผลวัดเฟส 1 (2026-12-23 · siamdist EID01 · ดูอย่างเดียว ไม่บันทึก)
+
+> ผู้คุมอนุมัติ (ก) · หยุดรายงานก่อนแก้ · คอมหน้าต่างแคบได้ขนาดคอม
+> วัด 90 จอ: บัญชี 9 · ขาย 6 · ผลิต 12 · เงินเดือน 5 · บาร์ 8 แท็บ × 360 และ 390 + `/` + `/settings/*` 8 หน้า (390)
+> จำลองมือถือ `pointer: coarse` = **true ทุกจอ** · ไม่ได้เปิดป๊อปอัพ/แผงที่พับไว้ (ปุ่มในนั้นยังไม่ได้วัด — วัดเพิ่มรอบหลังแก้)
+> 🪤 ข้อมูลโหลดช้าเปลี่ยนผล: บรรจุ/จ่าย ที่ 360 ยังไม่โหลดรายการ (18 จุด) · 390 โหลดแล้ว (78 จุด = IconBtn 60) ⇒ ใช้ผลรวมสองความกว้าง
+
+### 7.1 `/bar` กว้างเกินจอ — ✔️ **ไม่ล้นแล้ว**
+- ทุกแท็บบาร์ 8 แท็บ ที่ 360 และ 390: `scrollWidth − innerWidth = 0` · ทุกจอที่วัด (90 จอ) = 0
+- ⇒ 412 ที่ F2 จดคือแถบบนก่อน B1 (D226) · ปิด follow-up ใน NEXT_STEPS 0.-42 ได้ ไม่ต้องแก้ไฟล์บาร์
+
+### 7.2 ตัวกลาง (แก้ที่ `lib/shared` / แถบบน — ไม่แตะไฟล์บาร์)
+| กลุ่ม | ขนาดต่ำสุด | ที่เจอ | ไฟล์ | วิธีแก้ (pointer-coarse เท่านั้น) |
+|---|---|---|---|---|
+| แท็บโมดูล `ModuleTabs` | 54×**38** | ทุกโมดูล | `lib/shared/page.tsx` | `pointer-coarse:min-h-[44px]` (สูง +6) |
+| ปุ่มแถบบน: โหมดมืด · ออกจากระบบ | **36×36** | ทุกจอ | `ModeToggle.tsx` · `nav.tsx:118` (`h-9 w-9`) | `pointer-coarse:h-11 w-11` — ⚠️ กว้างขึ้น 16px รวม ⇒ ต้องวัดล้นจอ 320/360 ซ้ำ (B1) ถ้าล้นลด gap/โลโก้ |
+| ลิงก์ชื่อ/โลโก้แถบบน | 96×**24** | ทุกจอ | `nav.tsx` | `pointer-coarse:min-h-[44px]` (ไม่กว้างขึ้น) |
+| `select` (ตัวเลือกกิจการ + `Select`) | 120×**36** | ทุกจอ | `EntitySwitcher.tsx` · `ui.tsx` `inputCls` | `pointer-coarse:min-h-[44px]` — ทำที่ `inputCls` ⇒ ช่องพิมพ์ (`TextInput`) สูงตามด้วย (ช่องกรอกไม่ได้วัดในรอบนี้ — 38px) |
+| ตัวเลือกช่วงเวลา `PeriodPicker` (เดือนนี้/ปีนี้/ทั้งหมด/เลือกเอง) + ‹ › | 42×**32** · 32×32 | บัญชี 7 แท็บ · บาร์ ประวัติบิล/แดชบอร์ด | `lib/shared/periodPicker.tsx` | ชิป + ลูกศร `pointer-coarse:min-h-[44px] min-w-[44px]` |
+| ชิป "เฉพาะกิจการนี้ / ทุกกิจการ" | 79×**32** | บัญชีทุกแท็บ | `AccountingApp.tsx` (ชิปเขียนเอง คลาสเดียวกับ PeriodPicker) | ย้ายไปใช้ชิปตัวกลางของ PeriodPicker (export) |
+| `Button size="sm"` | 47×**32** | บัญชี · ขาย · ตั้งค่า | `page.tsx` `BTN_SIZE.sm` | `pointer-coarse:min-h-[44px] min-w-[44px]` |
+| `IconBtn` (แก้/ลบ ไอคอน) | **32×32** | ขาย · ผลิต (บรรจุ/จ่าย 60 ตัว) · เงินเดือน | `ui.tsx` | `pointer-coarse:h-11 w-11` — ⚠️ แถวตารางบรรจุ/จ่าย สูงขึ้น → ดูล้นในกรอบตาราง |
+| ปุ่ม ⓘ `Help` | 20×20 (พื้นที่แตะจริง 36 จาก `before:-inset-2`) | 26 จอ | `lib/shared/help.tsx` | `pointer-coarse:before:-inset-3` (= 44) · ตัวปุ่มขนาดเดิม |
+| checkbox / radio | **13×13** | 11 จอ (32 ไฟล์ใช้ `<input type="checkbox">` ตรง) | ไม่มีตัวกลาง | ⚖️ ให้ผู้คุมเลือก: (1) กฎ CSS กลาง coarse: ช่องติ๊ก 20px + `label:has(> input[type=checkbox|radio])` สูง ≥ 44 (label ที่มีข้อความคือพื้นที่แตะจริง) · (2) ไม่ทำรอบนี้ |
+| ปุ่ม ✕ ป๊อปอัพ / ลบในการ์ดตั้งค่า | 32×32 | (ไม่ได้เปิดป๊อปอัพ — จากซอร์ส) | `modal.tsx:215` · `settings.tsx:251` | ใช้ `IconBtn` หรือ `pointer-coarse:h-11 w-11` |
+| `RowBtn` · `Button md` | — | **ไม่เจอเลย** (44 จอแคบอยู่แล้ว) | | เปลี่ยนจาก `< sm` เป็น `pointer-coarse:` ตามแผน 2.2 |
+| แถบเมนูล่างมือถือ | — | ไม่เจอ (≥ 44 แล้ว) | | ไม่แตะ |
+| ลิงก์ในประโยค | 31×21 | 1 จุด (บัญชี "ตั้งค่า") | | ยกเว้นตาม WCAG 2.5.8 |
+
+### 7.3 ปุ่มเขียนเอง นอกบาร์ (ได้ 32 จากตาข่ายกลาง)
+2 แบบที่ซ้ำหลายไฟล์ ⇒ เสนอสร้าง **ตัวกลางใหม่ 2 ตัวใน `lib/shared/ui.tsx`** แล้วย้ายผู้เรียกไปใช้ (ไม่ใช่ใส่คลาสทีละปุ่ม):
+- **`TextBtn`** — ปุ่มตัวหนังสือ/ลิงก์ (แก้ไข · ลบ · แก้ยอดเอง · เปลี่ยน · + เพิ่มรายการ · ล้างฟอร์ม · ✕ แถว) tone muted/brand/crit · พื้นที่แตะ coarse 44 ด้วย `min-h`/`min-w` + padding · หน้าตาบนคอมเท่าเดิม
+- **`SegmentedToggle`** — ปุ่มสลับแบบกลุ่ม (รวม VAT/ไม่รวม VAT · ยังไม่ปิด/ปิด-ยกเลิก · ออเดอร์รอจัดส่ง/สต็อกรวม · ชิปธีม · ชิป batch) — สีปุ่มที่เลือก/ไม่เลือกยกจากของเดิม (ไม่แตะ `BTN_TONE`)
+
+| ไฟล์ | ปุ่ม | ตัวกลางที่ย้ายไป |
+|---|---|---|
+| `accounting/_components/EntryTab.tsx` | ＋ (32×37) · ล้างฟอร์ม · ✕ แถว · + เพิ่มรายการ · แก้ยอดเอง | TextBtn (＋ → IconBtn) |
+| `accounting/_components/VatModeCard.tsx` | รวม VAT / ไม่รวม VAT | SegmentedToggle |
+| `accounting/_components/BillsTab.tsx` · `WhtBaseField.tsx` | ลิงก์ text-brand · ลบ | TextBtn (จากซอร์ส — ยังไม่เห็นบนจอ) |
+| `sales/_components/PosTab.tsx` | เปลี่ยน (33×32) | TextBtn |
+| `sales/_components/OrdersTab.tsx` | ยังไม่ปิด / ปิด-ยกเลิก · แก้ไข | SegmentedToggle · TextBtn |
+| `sales/_components/WarehouseTab.tsx` | ออเดอร์รอจัดส่ง / สต็อกรวม | SegmentedToggle |
+| `sales/_components/QuotationTab.tsx` | ลบ (จากซอร์ส) | TextBtn |
+| `production/_components/MaterialTab.tsx` · `DiluteTab.tsx` · `DrawTab.tsx` · `MonitorTab.tsx` · `FermentTab.tsx` · `DistillTab.tsx` | แก้ไข · ลบ · ลบ batch | TextBtn |
+| `production/_components/HistoryTab.tsx` | ชิป batch (123×32) | SegmentedToggle |
+| `payroll/_components/ConfigTab.tsx` · `PeriodTab.tsx` | ลิงก์ text-brand (จากซอร์ส) | TextBtn |
+| `settings/_components/AppDisplayCard.tsx` | ชิปโทนสี (69×37) | SegmentedToggle |
+| `accounting/_components/AccountingApp.tsx` | ชิปขอบเขตกิจการ | ชิป PeriodPicker (7.2) |
+
+### 7.4 🍸 ไฟล์บาร์ที่ต้องแตะ (ให้ผู้คุมจัดลำดับกับ F2 D228) — **รอบนี้ไม่แตะ**
+ปุ่มบาร์ที่ใช้ตัวกลาง (ModuleTabs · PeriodPicker · Button · RowBtn · IconBtn) ได้ผลตามเองโดยไม่แก้ไฟล์บาร์ · ที่เหลือเป็นปุ่มเขียนเอง 32px:
+| ไฟล์ | ปุ่ม (ขนาดที่วัด) | ย้ายไป |
+|---|---|---|
+| `bar/_components/PosTab.tsx` | ชิปหมวด ทั้งหมด/ค็อกเทล… (61–135×32) · "สูตร" (32×32) | SegmentedToggle · TextBtn |
+| `bar/_components/StockTab.tsx` | "ประวัติ" (32×32) · ชิป rounded-full (จากซอร์ส) | TextBtn · ชิปตัวกลาง |
+| `bar/_components/MenuTab.tsx` | แก้ · ปิดใช้ · ลบ (32×32 ขีดเส้นใต้) | TextBtn |
+| `bar/_components/HistoryTab.tsx` | "รายการ" (36×32) | TextBtn |
+| `bar/_components/CustomerTab.tsx` | "เปิดการ์ด" (43×32) · แถวรายชื่อลูกค้า `text-left` (32 สูง) | TextBtn · แถวสูง coarse 44 |
+| `bar/_components/DashboardTab.tsx` | จำนวน / ยอดขาย / กำไร (45–56×32) | SegmentedToggle |
+| `bar/_components/LabTab.tsx` · `BilledLines.tsx` · `MenuOrderEditor.tsx` · `QuickPickSettings.tsx` · `RecipeEditor.tsx` | ปุ่มขีดเส้นใต้/ชิป (จากซอร์ส — ไม่ได้เปิดบิล/ตัวแก้) | TextBtn · SegmentedToggle |
+- ⇒ ทำได้หลัง F2 เสร็จ (งานย้ายผู้เรียกล้วน · ตัวกลางพร้อมแล้วจากรอบนี้) · ระหว่างนี้บาร์ยังได้ 32 จากตาข่ายกลาง
+
+### 7.5 คำถามถึงผู้คุมก่อนเฟส 2
+1. สร้างตัวกลางใหม่ `TextBtn` + `SegmentedToggle` แล้วย้ายผู้เรียกนอกบาร์ (~17 ไฟล์ ตาราง 7.3) — ใช่ไหม หรือรอบนี้ทำแค่ตัวกลางเดิม (7.2) ก่อน
+2. checkbox/radio: (1) กฎ CSS กลาง coarse (ช่อง 20px + label ≥ 44) หรือ (2) ไม่ทำรอบนี้
+3. ช่องพิมพ์ทุกช่องจะสูง 44 บนมือถือตาม `inputCls` (ไม่ได้อยู่ในโจทย์ แต่ select ใช้คลาสเดียวกัน) — รับไหม หรือแยกให้เฉพาะ `select`
