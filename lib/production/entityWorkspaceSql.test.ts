@@ -82,6 +82,8 @@ const EXEMPT: Record<string, string> = {
   fn_confirm_fulfillment: "ฝั่งขาย — ด่านอยู่ใน 0118 (lib/sales/entityWorkspaceSql.test.ts)",
   fn_cancel_order: "ฝั่งขาย — ด่านอยู่ใน 0118 (lib/sales/entityWorkspaceSql.test.ts)",
   fn_sales_credit_note: "ฝั่งขาย — ด่านอยู่ใน 0118 (lib/sales/entityWorkspaceSql.test.ts)",
+  fn_sales_cn_void_row:
+    "ฝั่งขาย (D232 · 0137) — ตัวกลางเรียกตรงไม่ได้ · ผู้เรียก fn_sales_void_credit_note ผ่าน sales.config + entity_guard (lib/sales/entityWorkspaceSql.test.ts)",
 };
 
 describe("D189 · ฟังก์ชันผลิตเรียก entity_guard (นิยามล่าสุด)", () => {

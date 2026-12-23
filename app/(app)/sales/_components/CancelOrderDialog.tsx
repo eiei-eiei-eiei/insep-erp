@@ -55,7 +55,7 @@ export function CancelOrderDialog({
   useEffect(load, [order.quNo]);
 
   const credit = plan?.mode === "credit_note" || (plan?.mode === "choice" && useCredit);
-  const inputErr = plan && credit ? cnInputError({ reason, detail, date, bills: plan.bills, today: plan.today }) : null;
+  const inputErr = plan && credit ? cnInputError({ reason, detail, date, bills: plan.bills, today: plan.today, filedVatMonths: plan.filedVatMonths, fmtMonth: d.month }) : null;
 
   async function submit() {
     if (!plan) return;

@@ -30,10 +30,13 @@ describe("systemTxLock", () => {
     expect(systemTxLock({ source: "tax", type: "รายจ่าย" })).toContain("บัญชี → เอกสารสรรพากร");
   });
 
-  it("D230 Q2 — ใบลดหนี้ขาย: ไม่ชี้ไปหน้าที่ยกเลิกไม่ได้ · บอกทางชำระ", () => {
+  it("D232 — ใบลดหนี้ขาย: ชี้ไปปุ่มใบลดหนี้ที่จัดการออเดอร์ (ยกเลิก/ออกใบใหม่แทน) · บอกทางชำระ · ไม่บอกให้แจ้งผู้ดูแล", () => {
+    // D230 Q2 เคยห้ามชี้ไปจัดการออเดอร์ (ตอนนั้นยังไม่มีปุ่มยกเลิกใบลดหนี้) — D232 ทำปุ่มแล้ว
     const t = systemTxLock({ source: "sales", type: "ลดหนี้ขาย" });
     expect(t).toContain(SALES_CN_FIX);
-    expect(t).not.toContain("ขาย → จัดการออเดอร์");
+    expect(t).toContain("ขาย → จัดการออเดอร์ → ใบลดหนี้");
+    expect(t).toContain("กดชำระที่ บัญชี → ลูกหนี้-เจ้าหนี้");
+    expect(t).not.toContain("แจ้งผู้ดูแลระบบ");
   });
 
   it("D228 → D230 (NEXT_STEPS 0.-45) — ใบลดหนี้บาร์: ชี้ไปยกเลิกใบลดหนี้ที่ประวัติบาร์ ไม่ใช่ถอนวัน", () => {
@@ -85,6 +88,15 @@ const MIG_DIR = "supabase/migrations";
 const sysGuardFile = readdirSync(join(process.cwd(), MIG_DIR))
   .filter((f) => f.endsWith(".sql")).sort().reverse()
   .find((f) => /create\s+trigger\s+trg_system_tx_guard\b/i.test(stripSql(read(`${MIG_DIR}/${f}`))));
+/** นิยามล่าสุดของ fn_system_tx_lock_text (ไฟล์ท้ายสุดที่สร้าง) — ตัดคอมเมนต์แล้ว */
+function latestLockText(): string {
+  let last = "";
+  for (const f of readdirSync(join(process.cwd(), MIG_DIR)).filter((x) => x.endsWith(".sql")).sort()) {
+    const m = stripSql(read(`${MIG_DIR}/${f}`)).match(/function\s+(?:public\.)?fn_system_tx_lock_text\s*\([^)]*\)[\s\S]*?\$fn\$;/i);
+    if (m) last = m[0];
+  }
+  return last;
+}
 describe("🚨 ฝาแฝด SQL 0135", () => {
   const sql = sysGuardFile ? stripSql(read(`${MIG_DIR}/${sysGuardFile}`)) : "";
   const fnOf = (name: string) =>
@@ -121,7 +133,8 @@ describe("🚨 ฝาแฝด SQL 0135", () => {
     expect(sql).toMatch(/create trigger trg_system_tx_items_guard before insert or update or delete on transaction_items/);
   });
   it("ประโยคใน SQL (fn_system_tx_lock_text) = lockFixOf ของจอ ทุกตัวอักษร", () => {
-    const fn = fnOf("fn_system_tx_lock_text");
+    // D232 (0137) ยก fn_system_tx_lock_text มาเปลี่ยนประโยคใบลดหนี้ขาย → อ่านนิยามล่าสุด ไม่ใช่ไฟล์ที่สร้าง trigger
+    const fn = latestLockText();
     expect(fn).toContain("'แก้ยอด/ยกเลิกจากหน้านี้ไม่ได้ — '");
     for (const s of DB_LOCKED_SOURCES) expect(fn, s).toContain(`'${LOCK_FIX[s]}'`);
     expect(fn).toContain(`'${SALES_CN_FIX}'`);

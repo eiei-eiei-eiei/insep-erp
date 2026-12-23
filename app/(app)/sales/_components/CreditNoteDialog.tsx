@@ -62,7 +62,7 @@ export function CreditNoteDialog({
   const totals = result && typeof result !== "string" ? result : null;
   const inputErr = !plan ? null
     : typeof result === "string" ? result
-    : cnInputError({ reason, detail, date, bills: plan.bills, today: plan.today });
+    : cnInputError({ reason, detail, date, bills: plan.bills, today: plan.today, filedVatMonths: plan.filedVatMonths, fmtMonth: d.month });
 
   async function submit() {
     if (!plan || !totals) return;
