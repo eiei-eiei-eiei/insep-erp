@@ -1,6 +1,6 @@
 # D230 — ล็อกบิลที่ระบบขาย / เงินเดือน / ภาษี สร้าง ไม่ให้แก้ยอด/ยกเลิกจากฝั่งบัญชี
 
-> สถานะ: **แผน — รอผู้คุมอนุมัติ ยังไม่ลงมือโค้ด**
+> สถานะ: **อนุมัติแล้ว (2026-12-23) — คำตอบ Q1–Q5 ข้อ 11.1** · กำลังทำ P1
 > ต้นแบบ: D224 (`trg_bar_tx_guard` ใน 0132 · `lib/accounting/txLock.ts` · `docs/plans/BAR_F2_PLAN.md` ข้อ 0.2)
 > migration ที่จองไว้: **0135** (0133 = สต็อก D227 · 0134 = ใบลดหนี้บาร์ D228)
 > กิ่ง: `claude/distracted-robinson-e0ead7` (เริ่มจาก `main` 039163c)
@@ -310,6 +310,28 @@ create trigger trg_system_tx_items_guard before insert or update or delete on tr
 - **Q3 — ช่องบัญชีเงินในปุ่ม "แก้หมวด" ใช้กับแถวบาร์ด้วยไหม** (DB บาร์ปล่อย `account_name` อยู่แล้ว · บาร์มีบัญชีเงินสด/โอนแยก D116) — เสนอ **ใช่** (ป๊อปอัพเดียวทุก source) · ทำหลัง D228 merge
 - **Q4 — trigger `transaction_items` รวมแถวบาร์ไหม** (ปิดบั๊กข้างทาง: แก้รายการสินค้าของแถวบาร์ได้ผ่าน `fn_edit_transaction` ส่งยอดเดิม / เขียน items ตรง) — เสนอ **ใช่** · ไม่แตะ `trg_bar_tx_guard` · บอก D228 ว่าฟังก์ชันใหม่ที่เขียน items แถวบาร์ต้องเป็น definer
 - **Q5 — `payment_date` อยู่ใน whitelist ตลอด** (ไม่ใช่แค่ตอนเคลีย) เพื่อไม่ให้ `fn_issue_wht` ล้ม — เสนอ **ใช่** (รายงานไม่อ่านช่องนี้)
+
+### 11.1 คำตอบผู้คุม (2026-12-23 · เจ้าของยืนยัน) — แผนอนุมัติ
+
+- **Q1 = ก** `fn_sales_void_payment` ลงพร้อมการล็อกใน 0135
+- **Q2 = แยกงาน** จดใน `NEXT_STEPS` เป็นงานลำดับต้น: "หลังล็อก ใบลดหนี้ขายที่ออกผิดไม่มีทางยกเลิก"
+- **Q3 = ใช่** ช่องบัญชีเงินใน "แก้หมวด" ใช้กับแถวบาร์ด้วย
+- **Q4 = ใช่** trigger บน `transaction_items` ครอบแถวบาร์ · 🪤 D228 (0134) เพิ่ม RPC บาร์ที่เขียนแถว `ลดหนี้ขาย` source='bar' + `fn_bar_replace_tax_invoice` — ทุกตัวเป็น definer ⇒ ต้องผ่าน — เทสใน test:tenant
+- **Q5 = ใช่แบบมีเงื่อนไข** — ไล่ก่อนว่ารายงาน/คิวไหนอ่าน `payment_date` ของแถว sales/payroll/tax · ถ้ามีรายงานภาษีใช้ ให้ล็อกแทน · ผลไล่ข้อ 11.2
+- ลำดับ migration: 0133/0134 ลง DB + merge วันนี้ → 0135 ของงานนี้ · **rebase บน main ล่าสุดก่อนสร้างไฟล์ migration** (รอผู้คุมแจ้ง) · 0134 ยก `fn_mig_truncate` / `fn_doc_types` / `fn_doc_default` / `fn_doc_nos` — ถ้าต้องยกตัวไหน ยกจากนิยามล่าสุด
+
+### 11.2 ผลไล่ Q5 — ใครอ่าน `transactions.payment_date` (2026-12-23)
+
+| ผู้อ่าน | ที่อยู่ | ถึงแถว sales/payroll/tax ได้ไหม |
+|---|---|---|
+| ฟังก์ชัน SQL ทุกตัว (นิยามทุกรุ่นใน migrations) | — | **ไม่มีตัวไหนอ่าน** — มีแต่เขียน (`fn_settle_apar` · `fn_issue_wht` · ตอน insert ของ payroll/tax/advance) |
+| ภพ.30 · ภงด.3/53 · แดชบอร์ด · statement · ยอดเงิน | `lib/accounting/calc.ts` | **ไม่อ่าน** — ใช้ `settled_on` / `transaction_date` (คอมเมนต์ 🚨 `calc.ts:505` · 0088) |
+| คิว "รอออก 50ทวิ" (D175) | `calc.ts:864` | **ไม่อ่าน** — ค่าตั้งต้น "วันที่จ่าย" ใช้ `settled_on ‖ transaction_date` · และคิวรับเฉพาะ `รายจ่าย` ที่ `wht_amount > 0` |
+| พิมพ์ซ้ำ 50ทวิ (ช่อง "วันที่จ่าย" บนฟอร์ม) | `accounting/actions.ts:390` `getWhtPaymentDate` → `TaxDocsTab.tsx:220` | **ไม่ถึง** — ใบ 50ทวิ ฝั่งบัญชีออกได้เฉพาะแถวในคิวข้างบน: payroll/tax ลง `wht_amount = 0` ตายตัว (0125 / 0087 "vat/wht = 0 เสมอ") · sales เป็น `รายรับ`/`ลดหนี้ขาย` · 50ทวิ พนักงานส่ง `p_tx_ids: []` (`payroll/actions.ts:739`) |
+| แผนผ่อนชำระ (`paymentDate` ของงวด) | `accounting/data.ts:601` | **ไม่ถึง** — อ่านแถว `po_group_id` (บิลผ่อนจากหน้าบันทึก · source `ui`) |
+| `reportLoaders.ts:19` | select รวมคอลัมน์ | โหลดมาแต่ไม่มีโค้ดรายงานใช้ (grep `payment_date` ใน `lib/` = คอมเมนต์อย่างเดียว) |
+
+⇒ **ไม่มีรายงาน/คิว/เอกสารภาษีใดอ่าน `payment_date` ของแถวที่ล็อก** → เงื่อนไข "ล็อกแทน" ไม่เข้า · **คง `payment_date` ใน whitelist ตามคำตอบ Q5** · เทสอ่านซอร์สกันถอย: ถ้า `calc.ts`/`reportLoaders.ts`/`reportHtml.ts` เริ่มอ่าน `payment_date` (นอกคอมเมนต์) = เทสแดง ให้กลับมาตัดสินใหม่
 
 ---
 
