@@ -17,7 +17,7 @@ import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { dashboardAction, postDayAction, unpostDayAction, vatFiledMonthsAction } from "../actions";
 import { unpostBlockReason, unpostConfirmDetail } from "@/lib/bar/creditNote";
 import { taxFullCountByDay, taxFullDayText } from "@/lib/bar/taxInvoice";
-import { cnByDay, cnDayText, cnPeriodText, type CnDashRow } from "@/lib/bar/creditNote";
+import { cnByDay, cnDayText, cnPeriodText, cnNosByRefDay, cnUnpostLockText, type CnDashRow, type CnRefRow } from "@/lib/bar/creditNote";
 import { labSummary, labDashboardText, labCategories, type LabUse } from "@/lib/bar/lab";
 import { unpostedText, unpostedTotal } from "@/lib/bar/posting";
 import { CASH_METHOD, accountForMethod } from "@/lib/bar/payMethods";
@@ -79,6 +79,7 @@ export function DashboardTab({
   // D224 — จำนวนใบกำกับภาษีเต็มรูปต่อวันขาย
   const [taxFull, setTaxFull] = useState<Map<string, number>>(new Map());
   const [cnRows, setCnRows] = useState<CnDashRow[]>([]);
+  const [cnRefMap, setCnRefMap] = useState<Map<string, string[]>>(new Map());
   const [customers, setCustomers] = useState<CustRow[]>([]);
   const [openBills, setOpenBills] = useState(0);
   /**
@@ -126,6 +127,7 @@ export function DashboardTab({
         posts: PostRow[];
         taxFull?: { issue_date: string; status: string }[];
         creditNotes?: CnDashRow[];
+        cnByRef?: CnRefRow[];
         customers: CustRow[];
         openBills: number;
         labUses: Record<string, unknown>[];
@@ -147,6 +149,7 @@ export function DashboardTab({
       setPosts(d.posts);
       setTaxFull(taxFullCountByDay(d.taxFull ?? []));
       setCnRows(d.creditNotes ?? []);
+      setCnRefMap(cnNosByRefDay(d.cnByRef ?? []));
       setCustomers(d.customers);
       setOpenBills(d.openBills ?? 0);
       setLabText(
@@ -368,7 +371,9 @@ export function DashboardTab({
                     {days.map((d) => {
                       const post = postMap.get(d.date);
                       // D228 ส่วน ค — เดือนที่ยื่น ภพ.30 แล้ว ถอนไม่ได้ (เหตุผลบนจอ · D83)
-                      const unpostBlock = unpostBlockReason(d.date, filedMonths, df.month);
+                      // + ใบกำกับของวันนั้นมีใบลดหนี้ปกติ = ถอนไม่ได้ (ฝาแฝด fn_bar_unpost_day 0134)
+                      const refCns = cnRefMap.get(d.date);
+                      const unpostBlock = refCns ? cnUnpostLockText(d.date, refCns, df.date) : unpostBlockReason(d.date, filedMonths, df.month);
                       return (
                         <tr key={d.date}>
                           <td className="whitespace-nowrap text-ink">

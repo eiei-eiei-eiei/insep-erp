@@ -184,8 +184,8 @@ export function cnLiveLockText(cnNos: readonly string[]): string {
  */
 export const CN_UNPOST_LOCK_TAIL =
   "— ถอนการลงบัญชีไม่ได้ (ใบลดหนี้จะค้างในบัญชีโดยไม่มีใบกำกับภาษีเดิม) · ต้องยกเลิกใบลดหนี้ก่อน";
-export function cnUnpostLockText(date: string, cnNos: readonly string[]): string {
-  return `ยอดวันที่ ${dmy(date)} มีใบลดหนี้เลขที่ ${cnNos.join(", ")} ${CN_UNPOST_LOCK_TAIL}`;
+export function cnUnpostLockText(date: string, cnNos: readonly string[], fmtDate: (iso: string) => string = dmy): string {
+  return `ยอดวันที่ ${fmtDate(date)} มีใบลดหนี้เลขที่ ${cnNos.join(", ")} ${CN_UNPOST_LOCK_TAIL}`;
 }
 export const CN_VOID_FILED_TAIL = "ยื่นแล้ว — ยกเลิกใบลดหนี้ไม่ได้ (ภาษีของงวดที่ยื่นไปแล้วจะเปลี่ยน)";
 export function cnVoidFiledText(cnDate: string, fmtMonth: (period: string) => string = mmYyyy): string {
@@ -400,4 +400,21 @@ export function cnPeriodText(rows: readonly CnDashRow[], money: (n: number) => s
     `หัก ใบลดหนี้ ${n} ใบ −${money(Math.round(t * 100) / 100)} (ลงบัญชีตามวันที่ออกใบลดหนี้ · ` +
     "ยอดขายข้างบนยังเป็นยอดตามวันขาย ไม่ได้หักให้)"
   );
+}
+
+/**
+ * ด่านปุ่ม "ถอน" บนแดชบอร์ด — ใบลดหนี้ปกติของใบกำกับที่ลงวันที่ (ref_date) วันนั้น
+ * 🐛 เจอตอนเทสเบราว์เซอร์ D228: เดิมปุ่มกดได้แล้วค่อยแดงจาก server ⇒ บอกเหตุผลบนจอก่อน (D83)
+ *    ฝาแฝดด่าน `fn_bar_unpost_day` (0134) — ใบลดหนี้ที่ออกวันหลังก็ล็อกวันของใบเดิม (ไม่ใช่วันที่ออกใบลดหนี้)
+ */
+export type CnRefRow = { cn_no: string; ref_date: string; status: string };
+export function cnNosByRefDay(rows: readonly CnRefRow[]): Map<string, string[]> {
+  const m = new Map<string, string[]>();
+  for (const r of rows) {
+    if (r.status !== "ปกติ") continue;
+    const a = m.get(r.ref_date) ?? [];
+    a.push(r.cn_no);
+    m.set(r.ref_date, a.sort());
+  }
+  return m;
 }

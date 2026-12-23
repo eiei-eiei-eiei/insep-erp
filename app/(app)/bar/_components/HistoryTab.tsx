@@ -499,7 +499,8 @@ export function HistoryTab({
                     {open === s.sale_no && (
                       <tr>
                         <td colSpan={8}>
-                          <div className="rounded-lg bg-raised p-3">
+                          {/* D228 — จอแคบ: กล่องรายละเอียดอยู่ในกรอบเลื่อนแนวนอนของตาราง (กว้าง ~580px) ⇒ ประโยคเหตุผลโดนตัดขวา · ตรึงซ้าย + กว้างไม่เกินจอ */}
+                          <div className="sticky left-0 max-w-[calc(100vw-4.5rem)] rounded-lg bg-raised p-3">
                             {mine.map((l) => (
                               <div key={l.line_no} className="flex items-center gap-2 py-0.5 text-sm">
                                 <span className="w-8 text-muted">{l.qty}×</span>
@@ -606,7 +607,7 @@ export function HistoryTab({
                                           </Button>
                                         )}
                                       </span>
-                                      {cnVoidWhy && <p className="w-full text-xs text-muted">ยกเลิกใบลดหนี้ไม่ได้: {cnVoidWhy}</p>}
+                                      {cnVoidWhy && <p className="w-full text-xs text-muted">{cnVoidWhy}</p>}
                                       {cn.status === "ยกเลิก" && cn.voidReason && <p className="w-full text-xs text-faint">เหตุผล: {cn.voidReason}</p>}
                                     </div>
                                   );

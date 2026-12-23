@@ -183,16 +183,22 @@ export function CreditNoteDialog({
             {live.map((l) => {
               const left = Math.round((l.qty - (returned.get(l.lineNo) ?? 0)) * 1e6) / 1e6;
               return (
+                // 🐛 เจอตอนเทสจอ 360px: inputCls มี w-full ⇒ className="w-20" ไม่ชนะ · ช่องกินทั้งแถว ชื่อเมนูหดเหลือ 0
+                //    ⇒ ห่อช่องด้วยกล่องกว้างตายตัว + ชื่อ/จำนวนซ้อนกันในคอลัมน์ซ้าย (ชื่อยาวขึ้นบรรทัดได้)
                 <div key={l.lineNo} className="flex items-center gap-2 py-0.5 text-sm">
-                  <span className="min-w-0 flex-1 truncate text-ink">{l.name}</span>
-                  <span className="text-xs text-faint">ขาย {l.qty} · คืนได้ {left}</span>
-                  <NumInput
-                    className="w-20"
-                    inputMode="decimal"
-                    value={qtys[l.lineNo] ?? ""}
-                    disabled={left <= 0}
-                    onChange={(e) => setQtys((x) => ({ ...x, [l.lineNo]: e.target.value }))}
-                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="break-words text-ink">{l.name}</div>
+                    <div className="text-xs text-faint">ขาย {l.qty} · คืนได้ {left}</div>
+                  </div>
+                  <div className="w-20 shrink-0">
+                    <NumInput
+                      inputMode="decimal"
+                      aria-label={`จำนวนที่คืน ${l.name}`}
+                      value={qtys[l.lineNo] ?? ""}
+                      disabled={left <= 0}
+                      onChange={(e) => setQtys((x) => ({ ...x, [l.lineNo]: e.target.value }))}
+                    />
+                  </div>
                 </div>
               );
             })}

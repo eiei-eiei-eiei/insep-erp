@@ -9,7 +9,7 @@ import {
   unpostBlockReason, unpostWarnText, unpostConfirmDetail, UNPOST_FILED_TAIL, UNPOST_FILED_UNKNOWN_TEXT, UNPOST_CONFIRM_BASE,
   cnIssueBlockReason, cnVoidBlockReason, replaceBlockReason, cnLiveLockText, cnNeedsPostedText, cnVoidFiledText,
   CN_NEEDS_POSTED_TAIL, CN_LIVE_LOCK_TAIL, CN_VOID_FILED_TAIL, REPLACE_BUYER_KEYS, CN_UNPOST_LOCK_TAIL, cnUnpostLockText,
-  barVoidInvoiceReason, cnDateFiledWarn, replaceFiledWarn, cnBadgeText, bangkokDate, cnByDay, cnDayText, cnPeriodText,
+  barVoidInvoiceReason, cnDateFiledWarn, replaceFiledWarn, cnBadgeText, bangkokDate, cnByDay, cnDayText, cnPeriodText, cnNosByRefDay,
   type BarCnInvoice, type BarCnLine, type BarPriorCn,
 } from "./creditNote";
 import * as shared from "../shared/creditNote";
@@ -285,5 +285,18 @@ describe("แดชบอร์ด — ใบลดหนี้แยกบร�
   it("สรุปช่วง: บอกว่ายอดขายข้างบนไม่ได้หัก · ไม่มีใบ = null", () => {
     expect(cnPeriodText(rows, m2)).toMatch(/^หัก ใบลดหนี้ 3 ใบ −450\.10 .*ไม่ได้หักให้/);
     expect(cnPeriodText([], m2)).toBeNull();
+  });
+});
+
+describe("แดชบอร์ด — ปุ่มถอนเทาเมื่อใบกำกับของวันนั้นมีใบลดหนี้ (ฝาแฝด fn_bar_unpost_day)", () => {
+  it("จัดตามวันที่ใบเดิม ไม่ใช่วันที่ออกใบลดหนี้ · ใบยกเลิกไม่นับ", () => {
+    const m = cnNosByRefDay([
+      { cn_no: "BCN261223-002", ref_date: "2026-12-01", status: "ปกติ" },
+      { cn_no: "BCN261223-001", ref_date: "2026-12-01", status: "ปกติ" },
+      { cn_no: "BCN261223-003", ref_date: "2026-12-02", status: "ยกเลิก" },
+    ]);
+    expect(m.get("2026-12-01")).toEqual(["BCN261223-001", "BCN261223-002"]);
+    expect(m.has("2026-12-02")).toBe(false);
+    expect(cnUnpostLockText("2026-12-01", m.get("2026-12-01")!)).toMatch(/BCN261223-001, BCN261223-002 .*ต้องยกเลิกใบลดหนี้ก่อน/);
   });
 });

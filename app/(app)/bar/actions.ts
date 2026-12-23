@@ -1444,10 +1444,21 @@ export async function dashboardAction(
       const { data, error, count } = await q.order("cn_no", { ascending: true }).range(from, to);
       return { data: data ?? [], error: error ? { message: mapDbError(error) } : null, count };
     }, { label: "ใบลดหนี้" });
+    // D228 — ใบลดหนี้ปกติตามวันที่ใบกำกับเดิม (ปุ่ม "ถอน" ของวันนั้นเทา + เหตุผลบนจอ · ฝาแฝดด่าน fn_bar_unpost_day)
+    const cnByRef = await fetchAllRows<Record<string, unknown>>(async (from, to) => {
+      const q = ranged(
+        supabase.from("bar_credit_note").select("cn_no, ref_date, status", from === 0 ? { count: "exact" } : undefined).eq("entity_id", entity).eq("status", "ปกติ"),
+        "ref_date",
+        input,
+      );
+      const { data, error, count } = await q.order("cn_no", { ascending: true }).range(from, to);
+      return { data: data ?? [], error: error ? { message: mapDbError(error) } : null, count };
+    }, { label: "ใบลดหนี้ตามวันที่ใบเดิม" });
 
     return okOf({
       taxFull,
       creditNotes,
+      cnByRef,
       labUses,
       labCats: labCats.data ?? [],
       sales,
