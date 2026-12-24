@@ -26,6 +26,8 @@ import { DEPOSIT_HINT, receiveAmountError, type Installment } from "@/lib/sales/
 import { PlanPanel } from "./PlanPanel";
 import { EditPaymentDialog } from "./EditPaymentDialog";
 import { CancelOrderDialog } from "./CancelOrderDialog";
+import { ReviveOrderDialog } from "./ReviveOrderDialog";
+import { REVIVE_BUTTON } from "@/lib/sales/reviveOrder";
 import { CreditNoteDialog } from "./CreditNoteDialog";
 import { CreditNoteListDialog } from "./CreditNoteListDialog";
 import { Button, SkeletonCard, BTN_TONE } from "@/lib/shared/page";
@@ -64,6 +66,8 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
   const [crediting, setCrediting] = useState<OrderRow | null>(null);
   /** D232 — กล่องใบลดหนี้ของออเดอร์ (พิมพ์ · ยกเลิก · ออกใบใหม่แทน) */
   const [cnList, setCnList] = useState<OrderRow | null>(null);
+  // D234 — ฟื้นออเดอร์ที่ยกเลิกผิด
+  const [reviving, setReviving] = useState<OrderRow | null>(null);
   const { setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
   const [err, setErr] = useState(false);
@@ -289,6 +293,11 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
           ใบลดหนี้{cnNos[o.quNo].length > 1 ? ` (${cnNos[o.quNo].length})` : ""}
         </ActBtn>
       )}
+      {/* D234 — ฟื้นออเดอร์ที่ยกเลิกผิด · หัวหน้าฝ่ายขายขึ้นไป (เส้นเดียวกับปุ่มยกเลิก · RPC เช็ค sales.config ซ้ำ)
+           ฟื้นได้ไหมตัดสินในป๊อปอัพ (ข้อเท็จจริงจาก DB) — ไม่ได้ = ป๊อปอัพบอกเหตุผล (D83) */}
+      {canCancel && o.status === "ยกเลิก" && (
+        <ActBtn tone="secondary" icon={<IconRefresh size={14} />} onClick={() => { setMsg(null); setReviving(o); }}>{REVIVE_BUTTON}</ActBtn>
+      )}
       {/* D160 — คืนสินค้าบางรายการ / ลดราคา หลังปิดการขาย · หัวหน้าฝ่ายขายขึ้นไป (RPC เช็ค sales.config ซ้ำ)
            ผู้ไม่จด VAT ไม่มีใบกำกับให้ลดหนี้ → ไม่โชว์ปุ่ม (ถ้ามีบิลเก่าที่มี VAT กล่องจะบอกเอง) */}
       {canCancel && boot.isVat && o.status === "ปิดการขาย" && (
@@ -493,6 +502,14 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
           canConfig={canCancel}
           onClose={() => setCnList(null)}
           onChanged={refresh}
+          onRevive={cnList.status === "ยกเลิก" && canCancel ? () => { const o = cnList; setCnList(null); setReviving(o); } : undefined}
+        />
+      )}
+      {reviving && (
+        <ReviveOrderDialog
+          order={reviving}
+          onClose={() => setReviving(null)}
+          onDone={refresh}
         />
       )}
       {editPay && (

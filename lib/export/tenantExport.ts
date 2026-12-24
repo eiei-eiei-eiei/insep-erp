@@ -45,6 +45,8 @@ export const RESTORE_ORDER: readonly TenantTable[] = [
   "log_redistill", "log_redistill_round",
   "transactions", "transaction_items", "wht_certificates", "tax_summaries", "tax_payments", "tax_filings",
   "sales_orders", "sales_order_items", "sales_payments", "sales_installments", "sales_credit_notes", "warehouse_stock", "stock_moves",
+  // D234 — ประวัติการยกเลิก (หลังออเดอร์ · FK ไป sales_orders)
+  "sales_order_cancels",
   // ★ D96 — บาร์: แม่ก่อนลูก (category/item/customer → menu → recipe/fav · sale → sale_item)
   "bar_category", "bar_item", "bar_customer", "bar_menu", "bar_recipe", "bar_customer_fav",
   // D127 — เหล้าประจำบ้าน/ชุดตกแต่ง (แม่ก่อนลูก: item → house_slot → recipe_slot)

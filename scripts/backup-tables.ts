@@ -22,6 +22,7 @@ const TABLES = [
   "log_redistill", "log_redistill_round",
   "transactions", "transaction_items", "tax_summaries", "tax_payments", "tax_filings", "wht_certificates",
   "sale_menu", "sales_orders", "sales_order_items", "sales_payments", "sales_installments", "sales_credit_notes", "warehouse_stock", "stock_moves",
+  "sales_order_cancels", // D234
   "bar_category", "bar_item", "bar_customer", "bar_menu", "bar_recipe", "bar_customer_fav",
   // D127 — เหล้าประจำบ้าน/ชุดตกแต่ง (แม่ก่อนลูก: item → house_slot → recipe_slot)
   "bar_house_slot", "bar_recipe_slot", "bar_garnish", "bar_recipe_garnish",

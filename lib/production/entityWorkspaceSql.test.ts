@@ -84,6 +84,10 @@ const EXEMPT: Record<string, string> = {
   fn_sales_credit_note: "ฝั่งขาย — ด่านอยู่ใน 0118 (lib/sales/entityWorkspaceSql.test.ts)",
   fn_sales_cn_void_row:
     "ฝั่งขาย (D232 · 0137) — ตัวกลางเรียกตรงไม่ได้ · ผู้เรียก fn_sales_void_credit_note ผ่าน sales.config + entity_guard (lib/sales/entityWorkspaceSql.test.ts)",
+  // D234 (0139) — ฟื้นออเดอร์: อ่าน/ลบแถว log_product ของ ref ออเดอร์ (ด่านขายอยู่ lib/sales/entityWorkspaceSql.test.ts)
+  fn_sales_revive_order: "ฝั่งขาย (D234 · 0139) — sales.config + entity_guard · ลบเฉพาะแถว 'รับ' ที่การยกเลิกจดไว้ (id + ref + ข้อความ)",
+  fn_sales_revive_facts: "ฝั่งขาย (D234 · 0139) — ตัวกลางอ่านอย่างเดียวเรียกตรงไม่ได้ · ผู้เรียกผ่าน sales.config + entity_guard แล้ว",
+  fn_sales_cancel_backfill: "ฝั่งขาย (D234 · 0139) — service_role เท่านั้น (เติมย้อนหลังครั้งเดียว + test:tenant) · ไล่ทุก tenant โดยตั้งใจ",
 };
 
 describe("D189 · ฟังก์ชันผลิตเรียก entity_guard (นิยามล่าสุด)", () => {

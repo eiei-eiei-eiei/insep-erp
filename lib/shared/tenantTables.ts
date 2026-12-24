@@ -19,6 +19,8 @@ export const TENANT_TABLES = [
   "log_redistill", "log_redistill_round",
   "transactions", "transaction_items", "tax_summaries", "tax_payments", "tax_filings", "wht_certificates",
   "sale_menu", "sales_orders", "sales_order_items", "sales_payments", "sales_installments", "sales_credit_notes", "warehouse_stock", "stock_moves",
+  // D234 — ประวัติการยกเลิกออเดอร์ (ฟื้นออเดอร์ที่ยกเลิกผิดอ่านจากที่นี่)
+  "sales_order_cancels",
   // D96 — บาร์/POS (แยกขาดจากสต็อก/เอกสารฝั่งผลิตและขายโดยตั้งใจ)
   "bar_category", "bar_item", "bar_customer", "bar_menu", "bar_recipe", "bar_customer_fav",
   // D127 — เหล้าประจำบ้าน/ชุดตกแต่ง (แม่ก่อนลูก: item → house_slot → recipe_slot)
@@ -74,6 +76,7 @@ export const TABLE_LABEL_TH: Partial<Record<TenantTable, string>> = {
   sales_payments: "การรับเงินของออเดอร์",
   sales_installments: "แผนงวดของออเดอร์",
   sales_credit_notes: "ใบลดหนี้",
+  sales_order_cancels: "ประวัติการยกเลิกออเดอร์",
   warehouse_stock: "สต็อกคลัง",
   stock_moves: "ความเคลื่อนไหวคลัง",
   // D96 — บาร์/POS · ★ ชื่อต้องไม่ซ้ำกับของฝั่งขาย (เมนูขาย / สต็อกคลัง / ความเคลื่อนไหวคลัง)
@@ -189,6 +192,8 @@ export const ENTITY_SCOPED_TABLES: readonly TenantTable[] = [
   // D190 — ลูกของออเดอร์มี entity_id แล้ว (FK ผ่านออเดอร์) · app_settings มี FK ตรงไป entities (ค่าตั้งขายต่อกิจการ · 0118)
   //        🪤 app_settings อยู่หลัง entities มาตลอด จนเจอตอน test:tenant หลังลง 0118 → แก้ลำดับใน 0119
   "sales_order_items", "sales_payments", "sales_installments", "sales_credit_notes", "app_settings",
+  // D234 — ประวัติการยกเลิกมี FK ไปออเดอร์ (ผ่าน entity_id) ⇒ ก่อน entities
+  "sales_order_cancels",
   "employees", "payroll_periods", "report_runs", "excise_month_close", "doc_numbering",
   // D96 — ทุกตารางของบาร์มี entity_id (บางตัว FK ตรงไป entities, ที่เหลือผ่านแม่ของมัน)
   //        ⇒ ต้องถูกลบก่อน `entities` ทั้งหมด

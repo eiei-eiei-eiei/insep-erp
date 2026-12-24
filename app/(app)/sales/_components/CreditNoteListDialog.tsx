@@ -14,6 +14,7 @@ import {
   cnVoidBlockText, cnRefundOf, cnRefundWarn, cnVoidConfirmText, cnVoidResultText, voidReasonError,
   CN_VOID_BUTTON, CN_REPLACE_BUTTON, CN_VOIDED_LABEL, type CnVoidRow,
 } from "@/lib/sales/voidCreditNote";
+import { REVIVE_BUTTON } from "@/lib/sales/reviveOrder";
 import {
   getCreditNoteVoidPlanAction, getOrderItemsAction, getOrderPaymentsAction,
   replaceCancelCreditNoteAction, voidCreditNoteAction,
@@ -32,13 +33,15 @@ const KIND_LABEL: Record<Cn["kind"], string> = { cancel: "ยกเลิกท�
  * 🚨 อ่านไม่ได้ = ฟ้อง (D89) — ไม่เดาว่ายังไม่คืนเงิน/กดได้
  */
 export function CreditNoteListDialog({
-  order, company, canConfig, onClose, onChanged,
+  order, company, canConfig, onClose, onChanged, onRevive,
 }: {
   order: OrderRow;
   company: CompanyInfo;
   canConfig: boolean;
   onClose: () => void;
   onChanged: () => void;
+  /** D234 — ออเดอร์ยกเลิก + หัวหน้า: ปุ่มฟื้นออเดอร์ใต้ใบยกเลิกทั้งออเดอร์ (ป๊อปอัพฟื้นอยู่ OrdersTab) */
+  onRevive?: () => void;
 }) {
   const { entityId } = useScreenEntity();
   const d = useDateFmt();
@@ -260,6 +263,10 @@ export function CreditNoteListDialog({
                           >
                             {label}
                           </Button>
+                          {/* D234 — ใบยกเลิกทั้งออเดอร์: ถ้ายกเลิกผิดทั้งออเดอร์ ฟื้นออเดอร์แทน (ใบนี้ถูกยกเลิกในขั้นตอนเดียวกัน) */}
+                          {onRevive && cn.kind === "cancel" && (
+                            <Button tone="secondary" size="sm" disabled={busy} onClick={onRevive}>{REVIVE_BUTTON}</Button>
+                          )}
                         </div>
                       )}
                     </div>
