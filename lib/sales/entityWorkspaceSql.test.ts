@@ -65,6 +65,8 @@ const GUARDED = [
   "fn_sales_void_payment",
   // D232 (0137) — ยกเลิกใบลดหนี้ขาย · ออกใบใหม่แทน (sales.config)
   "fn_sales_void_credit_note", "fn_sales_replace_cancel_cn",
+  // D234 (0139) — ฟื้นออเดอร์ที่ยกเลิกผิด + ข้อมูลป๊อปอัพ (sales.config)
+  "fn_sales_revive_order", "fn_sales_revive_plan",
 ] as const;
 
 /** แตะตารางขายแต่ไม่เรียก entity_guard โดยตั้งใจ (ต้องมีเหตุผลทุกตัว) */
@@ -77,6 +79,11 @@ const EXEMPT: Record<string, string> = {
   fn_sales_cn_void_row:
     "definer ตัวกลาง · authenticated เรียกตรงไม่ได้ (revoke) · ผู้เรียกคือ fn_sales_void_credit_note / fn_sales_replace_cancel_cn " +
     "ที่ผ่าน has_cap + entity_guard แล้ว · ค้นทุกตารางด้วย p_entity ที่ผ่านด่านมา",
+  fn_sales_revive_facts:
+    "definer ตัวกลาง อ่านอย่างเดียว · authenticated เรียกตรงไม่ได้ (revoke) · ผู้เรียกคือ fn_sales_revive_plan / fn_sales_revive_order " +
+    "ที่ผ่าน has_cap + entity_guard แล้ว · ค้นทุกตารางด้วย p_entity ที่ผ่านด่านมา",
+  fn_sales_cancel_backfill:
+    "service_role เท่านั้น (เติมย้อนหลังครั้งเดียวใน 0139 + test:tenant) · ไล่ทุก tenant/กิจการโดยตั้งใจ — ไม่มีผู้ใช้/กิจการที่เลือก",
   fn_sales_order_snapshot:
     "invoker อ่านอย่างเดียว · authenticated เรียกตรงไม่ได้ (revoke) · ผู้เรียกคือ fn_apply_order_action / fn_sales_void_payment ที่ผ่านด่านแล้ว",
 };

@@ -122,12 +122,13 @@ describe("ฝาแฝดลำดับด่านฝั่ง action (app/(ap
 
 describe("🚨 ผู้อ่านใบลดหนี้ข้ามใบที่ยกเลิก (นิยามล่าสุด)", () => {
   /** ฟังก์ชันที่แตะ sales_credit_notes → ต้องอยู่ในลิสต์ (ของใหม่ต้องเลือกฝั่ง) */
-  const LIVE_READERS = ["fn_sales_credit_note", "fn_cancel_order", "fn_sales_void_payment"];
+  const LIVE_READERS = ["fn_sales_credit_note", "fn_cancel_order", "fn_sales_void_payment", "fn_sales_revive_facts"];
   const OK_ALL_ROWS: Record<string, string> = {
     fn_doc_nos: "ทะเบียนเลข — ต้องรวมใบที่ยกเลิก (เลขไม่กลับมาใช้ซ้ำ · D180)",
     fn_mig_truncate: "ลบทั้ง tenant",
     fn_sales_cn_void_row: "หาใบด้วยเลข + ใบล่าสุด (กรองเอง)",
     fn_sales_replace_cancel_cn: "หาใบเดิมด้วยเลข · insert ใบใหม่",
+    fn_sales_cancel_backfill: "เติมย้อนหลัง D234 — ต้องเห็นใบที่ยกเลิกด้วย (ใบของการยกเลิกที่ถูกแทนภายหลัง)",
   };
   it("ทุกฟังก์ชันที่แตะ sales_credit_notes อยู่ในลิสต์", () => {
     const names = new Set<string>();

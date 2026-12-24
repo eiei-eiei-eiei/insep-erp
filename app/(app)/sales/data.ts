@@ -12,6 +12,7 @@ import { LIST_STEP } from "@/lib/shared/loadMore";
 
 const SYNC_HISTORY_STEP = LIST_STEP.syncHistory;
 import { mustRead } from "@/lib/shared/dbError";
+import type { ReviveFacts } from "@/lib/sales/reviveOrder";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { menuWithStock } from "@/lib/sales/menuStock";
 import { loadPlansFor, mapPayment, PAYMENT_COLS, orderItemsFor, orderStateFor, customerIdFor, warehouseStockFor } from "@/lib/sales/orderLoaders";
@@ -775,4 +776,24 @@ export async function getCreditNoteVoidPlan(quNo: string) {
     filedVatMonths: (mustRead(filingsR, "การยื่น ภพ.30") ?? []).map((f) => String(f.period)),
     accounts: (mustRead(accountsR, "บัญชีเงิน") ?? []) as { account_name: string; entity_ids: string[] | null; active: boolean | null }[],
   };
+}
+
+/**
+ * D234 — ข้อมูลป๊อปอัพ "ฟื้นออเดอร์ (ยกเลิกผิด)"
+ * ★ อ่านผ่าน RPC fn_sales_revive_plan (definer · sales.config + entity_guard) — ข้อเท็จจริงชุดเดียวกับที่
+ *   fn_sales_revive_order ใช้ตัดสิน (จออ่าน log_product / excise_month_close / tax_filings เองไม่ได้ทุกบทบาท)
+ * ★ ตัวตัดสินปุ่ม/ประโยคอยู่ lib/sales/reviveOrder.ts · 🚨 อ่านไม่ได้ต้องฟ้อง (D89) ไม่เดาว่ากดได้
+ */
+export async function getRevivePlan(quNo: string) {
+  const supabase = await db();
+  const order = mustRead<{ entity_id: string } | null>(
+    await supabase.from("sales_orders").select("entity_id").eq("qu_no", quNo).maybeSingle(),
+    "ออเดอร์",
+  );
+  if (!order) throw new Error(`ไม่พบออเดอร์ ${quNo}`);
+  const facts = mustRead<ReviveFacts>(
+    await supabase.rpc("fn_sales_revive_plan", { p_entity: order.entity_id, p_qu_no: quNo }),
+    "ข้อมูลการฟื้นออเดอร์",
+  );
+  return { entityId: order.entity_id, facts };
 }

@@ -10,9 +10,10 @@ import { type OrderAction, type ActionPayload } from "@/lib/sales/orders";
 import { revenueAccountFor } from "@/lib/sales/cashAccount";
 import { PAY_METHODS } from "@/lib/sales/payments";
 import { planError, planRowAmounts, percentToStore, isSent, type PlanRowInput } from "@/lib/sales/installments";
-import { getSalesBootstrap, getOrders, getOrderItems, getOrderPayments, getOrderPlan, getPendingWarehouse, getWarehouseStock, getSyncHistory, getOrderState, getSaleMenuFull, getMenuLinkOptions, getCancelPlan, getCreditNotes, getCreditNoteNos, getPartialCreditPlan, getVoidPaymentPlan, getVoidedPaymentPrint, getCreditNoteVoidPlan } from "./data";
+import { getSalesBootstrap, getOrders, getOrderItems, getOrderPayments, getOrderPlan, getPendingWarehouse, getWarehouseStock, getSyncHistory, getOrderState, getSaleMenuFull, getMenuLinkOptions, getCancelPlan, getCreditNotes, getCreditNoteNos, getPartialCreditPlan, getVoidPaymentPlan, getVoidedPaymentPrint, getCreditNoteVoidPlan, getRevivePlan } from "./data";
 import { voidReasonError } from "@/lib/sales/voidPayment";
 import { cnVoidBlockText } from "@/lib/sales/voidCreditNote";
+import { reviveBlockText, reviveReasonError } from "@/lib/sales/reviveOrder";
 import { cancelMode, cnInputError, cnReasonText, cnTotals, partialTotals, CANCEL_AFTER_PARTIAL_TEXT, type CnReason } from "@/lib/sales/creditNote";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
@@ -584,6 +585,39 @@ export async function replaceCancelCreditNoteAction(input: {
   if (error) return fail(mapDbError(error));
   revalidatePath("/sales");
   revalidatePath("/accounting");
+  return { ok: true, data };
+}
+
+// ── D234 — ฟื้นออเดอร์ที่ยกเลิกผิด ───────────────────────────────────────────────
+/** ข้อมูลป๊อปอัพฟื้นออเดอร์ (ข้อเท็จจริงจาก fn_sales_revive_plan) */
+export async function getRevivePlanAction(quNo: string) {
+  return getRevivePlan(quNo);
+}
+
+/**
+ * ฟื้นออเดอร์ที่ยกเลิกผิด — ย้อนทุกอย่างที่การยกเลิกครั้งนั้นทำ ตามที่จดไว้ใน sales_order_cancels
+ * ★ ด่านเรียงเดียวกับ fn_sales_revive_order (reviveBlockText → reviveReasonError) · RPC ตรวจซ้ำทั้งหมด
+ *   (สิทธิ์ sales.config + entity_guard ให้ RPC ตัดสิน — ข้อมูลแผนอ่านผ่าน RPC ที่ตรวจสิทธิ์อยู่แล้ว)
+ */
+export async function reviveOrderAction(input: { entityId: string; quNo: string; reason: string }): Promise<SaveResult> {
+  let err: string | null;
+  try {
+    const { facts } = await getRevivePlan(input.quNo);
+    err = reviveBlockText(true, facts) ?? reviveReasonError(input.reason);
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
+  if (err) return fail(err);
+  const supabase = await db();
+  const { data, error } = await supabase.rpc("fn_sales_revive_order", {
+    p_entity: input.entityId,
+    p_qu_no: input.quNo,
+    p_reason: input.reason.trim(),
+  });
+  if (error) return fail(mapDbError(error));
+  revalidatePath("/sales");
+  revalidatePath("/accounting");
+  revalidatePath("/production");
   return { ok: true, data };
 }
 
