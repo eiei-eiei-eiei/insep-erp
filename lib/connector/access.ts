@@ -17,6 +17,12 @@ export type ConnectorAccess = {
   salesRead: boolean;
   /** ขายหน้าร้านผ่านการ์ด (ตัดสต็อก + ออกใบเสร็จ/ใบกำกับ + ลงรายได้) */
   salesWrite: boolean;
+  /** บาร์ (D236): ดูสต็อก · สูตร · บิล · ยอดขาย */
+  barRead: boolean;
+  /** บาร์: รับของ · ทำของ · นับสต็อก · เปิด/ปิดบิล (ผ่านการ์ด) */
+  barWrite: boolean;
+  /** บาร์: เห็นต้นทุน/ยอดเงินรวม (bar.config · D96) */
+  barCost: boolean;
 };
 
 export function connectorAccess(role: Role, modules: string[] | null | undefined): ConnectorAccess {
@@ -24,17 +30,20 @@ export function connectorAccess(role: Role, modules: string[] | null | undefined
     accounting: can(role, "acct.write") && hasModule(modules, "accounting"),
     salesRead: can(role, "sales.read") && hasModule(modules, "sales"),
     salesWrite: can(role, "sales.write") && hasModule(modules, "sales"),
+    barRead: can(role, "bar.read") && hasModule(modules, "bar"),
+    barWrite: can(role, "bar.write") && hasModule(modules, "bar"),
+    barCost: can(role, "bar.config") && hasModule(modules, "bar"),
   };
 }
 
 export function hasAnyAccess(a: ConnectorAccess): boolean {
-  return a.accounting || a.salesRead || a.salesWrite;
+  return a.accounting || a.salesRead || a.salesWrite || a.barRead || a.barWrite;
 }
 
 /** เหตุผลที่ต่อไม่ได้ — บอกบทบาทปัจจุบันและบทบาทที่ใช้ได้ (ห้ามเขียนชื่อบทบาทตายตัว · D85) */
 export function noAccessText(role: Role): string {
   return (
-    `บทบาท "${ROLE_LABEL[role]}" ใช้ Claude connector ไม่ได้ — ต้องบันทึกบัญชีได้หรือดูหน้าขายได้ ` +
+    `บทบาท "${ROLE_LABEL[role]}" ใช้ Claude connector ไม่ได้ — ต้องบันทึกบัญชีได้ ดูหน้าขายได้ หรือดูหน้าบาร์ได้ ` +
     `(และกิจการต้องใช้โมดูลนั้น) · ให้เจ้าของกิจการเปลี่ยนบทบาทที่ ตั้งค่า → ผู้ใช้`
   );
 }
@@ -45,5 +54,7 @@ export function accessSummary(a: ConnectorAccess): string[] {
   if (a.accounting) out.push("บันทึกบิลบัญชี + ตรวจยอดปิดเดือน");
   if (a.salesRead) out.push("ดูออเดอร์ · ลูกหนี้ค้าง · สต็อกสินค้า");
   if (a.salesWrite) out.push("ขายหน้าร้าน (ตัดสต็อก + ออกใบเสร็จ)");
+  if (a.barRead) out.push("ดูบาร์: สต็อก · สูตรเมนู · บิลที่เปิด · ยอดขาย · ของที่ควรซื้อ");
+  if (a.barWrite) out.push("บาร์: รับของเข้า · บันทึกของทำเอง · นับสต็อก · เปิดบิล/เช็คบิล (ยืนยันในการ์ด)");
   return out;
 }

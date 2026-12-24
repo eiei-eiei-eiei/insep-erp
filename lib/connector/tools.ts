@@ -18,6 +18,7 @@ import { BILL_CARD_HTML } from "./card/billCard.generated";
 import type { ConnectorMe } from "./session";
 import { accessSummary, type ConnectorAccess } from "./access";
 import { registerSalesTools, SALES_INSTRUCTIONS } from "./salesTools";
+import { registerBarTools, BAR_GUIDE, BAR_INSTRUCTIONS } from "./barTools";
 import { entityDbFor, type Ctx } from "./entityDb";
 
 /**
@@ -90,8 +91,11 @@ Do not record bills the user did not send.`;
  */
 export function serverInstructions(a: ConnectorAccess): string {
   const parts: string[] = [];
+  // D236 — client บางตัวตัดคำแนะนำที่ยาว (ส่วนบาร์อยู่ท้าย) ⇒ บรรทัดนี้ต้องมาก่อน
+  if (a.barRead) parts.push("This account also runs a BAR (stock, recipes, homemade items, stock counts, open bills, what to buy): tools named bar_*. Read who_am_i.bar_guide before using them.");
   if (a.accounting) parts.push(SERVER_INSTRUCTIONS);
   if (a.salesRead) parts.push(SALES_INSTRUCTIONS(a));
+  if (a.barRead) parts.push(BAR_INSTRUCTIONS(a));
   return parts.join("\n\n");
 }
 
@@ -402,17 +406,19 @@ export function buildServer(ctx: Ctx): McpServer {
             : "มีหลายกิจการ — ค่าเริ่มต้น = current_entity (กิจการล่าสุดที่เลือกในแอป) · บิล/คำสั่งที่ระบุกิจการอื่นให้ใช้ entity_id นั้น · ไม่แน่ใจให้ถามผู้ใช้",
         // D172 — ทำอะไรได้บ้างในการเชื่อมต่อนี้ (บทบาท × โมดูลที่ลูกค้าซื้อ)
         can_do: accessSummary(me.access),
+        ...(me.access.barRead ? { bar_guide: BAR_GUIDE(me.access) } : {}),
       }),
   );
 
   // ★ การ์ด (MCP App) ชุดเดียวใช้ทั้งบิลบัญชี · คู่ค้า · ขายหน้าร้าน (D172) — ลงทะเบียนเมื่อมีเครื่องมือที่ใช้การ์ด
-  if (me.access.accounting || me.access.salesWrite) {
-    registerAppResource(server, "การ์ดตรวจบิล", BILL_CARD_URI, { description: "Interactive bill / contact / shop-sale card" }, async () => ({
+  if (me.access.accounting || me.access.salesWrite || me.access.barWrite) {
+    registerAppResource(server, "การ์ดตรวจบิล", BILL_CARD_URI, { description: "Interactive bill / contact / shop-sale / bar card" }, async () => ({
       contents: [{ uri: BILL_CARD_URI, mimeType: RESOURCE_MIME_TYPE, text: BILL_CARD_HTML }],
     }));
   }
   if (me.access.accounting) registerAccountingTools(server, ctx);
   if (me.access.salesRead) registerSalesTools(server, ctx);
+  if (me.access.barRead) registerBarTools(server, ctx);
   return server;
 }
 

@@ -18,6 +18,8 @@ const ENDPOINT = [
   // D172 — ฝั่งขาย: เครื่องมือ + แกนที่ใช้ร่วมกับหน้าเว็บ (ต้องไม่มี service role ทั้งคู่)
   "lib/connector/salesTools.ts", "lib/connector/access.ts", "lib/connector/pos.ts",
   "lib/sales/orderCore.ts", "lib/sales/orderLoaders.ts", "lib/sales/menuStock.ts",
+  // D236 — ฝั่งบาร์
+  "lib/connector/barTools.ts", "lib/connector/barData.ts", "lib/connector/bar.ts",
 ];
 
 /**

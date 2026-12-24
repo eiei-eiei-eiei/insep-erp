@@ -18,6 +18,8 @@ import type { NewContactInput } from "../contact";
 import type { DraftItem } from "../bill";
 import { jobSummary, similarJob, newNameText, itemCategoryUsed, JOB_CHIPS } from "../jobs";
 import { isPosCard, posPrimary, type PosCardData } from "../pos";
+import { isBarCard } from "../bar";
+import { createBarCard } from "./barCard";
 
 const app = new App({ name: "Insep ERP bill card", version: "1.0.0" }, { availableDisplayModes: ["inline", "fullscreen"] });
 
@@ -432,9 +434,13 @@ function paintSuspects() {
   document.querySelectorAll<HTMLElement>(".er[data-row]").forEach((r) => r.classList.toggle("sus", sus.has(Number(r.dataset.row))));
 }
 
+/** การ์ดบาร์ (D236) — แยกไฟล์ ใช้ root เดียวกัน */
+const bar = createBarCard({ app, root, esc, baht, fmtDate, textOf });
+
 // ── กด/พิมพ์ ───────────────────────────────────────────────────────────────────
 root.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
+  if (b && bar.active()) return bar.click(b);
   if (b && pdata) return void posClick(b);
   if (b && cdata) return contactClick(b);
   if (!b || !data || saved) return;
@@ -484,6 +490,7 @@ root.addEventListener("click", (e) => {
 
 root.addEventListener("input", (e) => {
   const el = e.target as HTMLInputElement;
+  if (bar.active()) return bar.input(el);
   // 🪤 ต้องมาก่อน if (!data) — การ์ดคู่ค้าไม่มีข้อมูลบิล ถ้าสลับลำดับ = แก้ช่องแล้วไม่ตรวจซ้ำ และกดเพิ่มด้วยค่าเดิม
   if (cdata) return contactInput(el);
   if (!data) return;
@@ -683,6 +690,7 @@ function applyCtx(ctx: McpUiHostContext | undefined) {
 
 app.ontoolresult = (r) => {
   const sc = r.structuredContent;
+  if (isBarCard(sc)) { bar.show(sc); return; }
   if (isPosCard(sc)) { pdata = sc; renderPos(); return; }
   if (isContactCard(sc)) { cdata = sc; renderContact(); return; }
   const bill = sc as CardData | undefined;

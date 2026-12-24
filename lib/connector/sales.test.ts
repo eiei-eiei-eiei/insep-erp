@@ -19,20 +19,20 @@ const code = (rel: string) =>
 
 describe("C9 — สิทธิ์ของการเชื่อมต่อ = บทบาท × โมดูลที่ซื้อ", () => {
   it("พนักงานบัญชี: บัญชีอย่างเดียว (เส้นทางเดิมของ D141)", () => {
-    expect(connectorAccess("accounting", null)).toEqual({ accounting: true, salesRead: false, salesWrite: false });
+    expect(connectorAccess("accounting", null)).toEqual({ accounting: true, salesRead: false, salesWrite: false, barRead: false, barWrite: false, barCost: false });
   });
   it("ฝ่ายขาย: ดูขาย + ขายหน้าร้าน · ไม่มีเครื่องมือบัญชี", () => {
-    expect(connectorAccess("sales", null)).toEqual({ accounting: false, salesRead: true, salesWrite: true });
+    expect(connectorAccess("sales", null)).toEqual({ accounting: false, salesRead: true, salesWrite: true, barRead: false, barWrite: false, barCost: false });
   });
   it("viewer: ดูขายได้อย่างเดียว ขายไม่ได้ บันทึกบัญชีไม่ได้", () => {
-    expect(connectorAccess("viewer", null)).toEqual({ accounting: false, salesRead: true, salesWrite: false });
+    expect(connectorAccess("viewer", null)).toEqual({ accounting: false, salesRead: true, salesWrite: false, barRead: true, barWrite: false, barCost: false });
   });
   it("D172 พนักงานทุกฝ่าย: ได้ครบ", () => {
-    expect(connectorAccess("general_staff", null)).toEqual({ accounting: true, salesRead: true, salesWrite: true });
+    expect(connectorAccess("general_staff", null)).toEqual({ accounting: true, salesRead: true, salesWrite: true, barRead: true, barWrite: true, barCost: false });
   });
   it("🚨 ลูกค้าไม่ได้ซื้อโมดูลขาย = ไม่มีเครื่องมือขาย แม้บทบาทจะมีสิทธิ์", () => {
-    expect(connectorAccess("general_staff", ["accounting"])).toEqual({ accounting: true, salesRead: false, salesWrite: false });
-    expect(connectorAccess("general_staff", ["sales"])).toEqual({ accounting: false, salesRead: true, salesWrite: true });
+    expect(connectorAccess("general_staff", ["accounting"])).toEqual({ accounting: true, salesRead: false, salesWrite: false, barRead: false, barWrite: false, barCost: false });
+    expect(connectorAccess("general_staff", ["sales"])).toEqual({ accounting: false, salesRead: true, salesWrite: true, barRead: false, barWrite: false, barCost: false });
   });
   it("ไม่มีอะไรทำได้เลย = ต่อไม่ได้ + บอกบทบาทเป็นชื่อไทย", () => {
     const a = connectorAccess("payroll", null);
