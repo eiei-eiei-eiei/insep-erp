@@ -293,10 +293,8 @@ describe("D229 รอบตาม — ปุ่มเล็กเขียนเ
    * (`pointer-coarse:`) หรือย้ายไป TextBtn/IconBtn/ToggleChip
    * 🍸 WAIT = ไฟล์ที่ยังรอย้าย (จำนวนปุ่มตอนนี้) — ย้ายแล้วลด/ลบออก · ห้ามเติมไฟล์ใหม่ · จำนวนห้ามเพิ่ม
    */
-  const WAIT: Record<string, number> = {
-    // หลัง merge D231 (2026-12-24): บาร์ 4 ไฟล์ที่เคยรอ = 0 แล้ว · เหลือการ์ดผังบิล (ไม่อยู่ใน 11 ไฟล์ของ D231) — NEXT_STEPS 0.-44
-    "app/(app)/bar/_components/ReceiptLayoutCard.tsx": 3,
-  };
+  // ★ ว่างแล้ว (D233 ย้ายการ์ดผังบิลบาร์ตัวสุดท้าย) — คงชนิด Record ไว้ ไม่งั้น {} ว่างทำให้ WAIT[f] เป็น never (tsc ฟ้อง)
+  const WAIT: Record<string, number> = {};
   const SMALL = /\bh-[678]\b|\bpy-0\.5\b|hover:text-crit/;
   const walk = (dir: string): string[] =>
     fs.readdirSync(path.join(process.cwd(), dir), { withFileTypes: true }).flatMap((e) => {

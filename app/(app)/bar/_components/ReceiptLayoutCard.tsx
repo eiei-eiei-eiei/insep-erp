@@ -20,7 +20,7 @@ import {
 import { buildReceipt } from "@/lib/bar/receipt";
 import { barTotals } from "@/lib/bar/totals";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
-import { Field, Help, TextInput, Select, useConfirm } from "@/lib/shared/ui";
+import { Field, Help, TextInput, Select, TextBtn, useConfirm } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
 import { LogoField } from "../../_components/LogoField";
 
@@ -244,24 +244,24 @@ export function ReceiptLayoutCard({
                       </span>
                     )}
                   </span>
-                  <button
-                    type="button"
+                  <TextBtn
+                    tone="inherit"
                     aria-label="เลื่อนขึ้น"
                     disabled={i === 0}
                     onClick={() => set({ order: moveBlock(L.order, k, -1) })}
                     className="grid h-7 w-7 place-items-center rounded text-muted hover:bg-raised hover:text-ink disabled:opacity-30"
                   >
                     ▲
-                  </button>
-                  <button
-                    type="button"
+                  </TextBtn>
+                  <TextBtn
+                    tone="inherit"
                     aria-label="เลื่อนลง"
                     disabled={i === L.order.length - 1}
                     onClick={() => set({ order: moveBlock(L.order, k, 1) })}
                     className="grid h-7 w-7 place-items-center rounded text-muted hover:bg-raised hover:text-ink disabled:opacity-30"
                   >
                     ▼
-                  </button>
+                  </TextBtn>
                 </div>
               );
             })}
@@ -309,14 +309,14 @@ export function ReceiptLayoutCard({
               <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted">
                 แทรก:
                 {TOKENS.map((t) => (
-                  <button
+                  <TextBtn
                     key={t}
-                    type="button"
+                    tone="inherit"
                     onClick={() => insertToken(f, t)}
                     className="rounded border border-line px-1.5 py-0.5 text-muted hover:text-ink"
                   >
                     {t}
-                  </button>
+                  </TextBtn>
                 ))}
               </div>
               {/* 🚨 กรอกไว้แต่บล็อกปิดอยู่ = ไม่ขึ้นบนกระดาษ ต้องบอกว่าทำไม (D92) */}
