@@ -42,6 +42,20 @@ async function db() {
   return createClient();
 }
 
+/**
+ * D235 — ด่านก่อน "อ่านเพื่อเตรียมเขียน" (อ่านออเดอร์/แผน/ใบลดหนี้/ค่าตั้ง มาตัดสินก่อนยิง RPC) — ฝาแฝด `reader()` ของบาร์ (D233)
+ * 🚨 จอค้างกิจการ A ขณะอีกแท็บสลับเป็น B: RLS ปัดแถวของ A ทิ้งเงียบ ๆ ⇒ อ่านได้ 0 แถว
+ *    ⇒ เดิมจอขึ้น "ไม่พบออเดอร์นี้ในระบบ" / "ออกใบลดหนี้บางส่วนได้เฉพาะออเดอร์ที่ปิดการขายแล้ว" ชี้ผิดทาง
+ *    ⇒ ถาม entity_guard ก่อนอ่าน ได้ประโยคเดียวกับด่านเขียน ("… (อาจสลับในอีกแท็บ) — รีเฟรชหน้านี้ก่อนบันทึก")
+ * ★ cap = sales.read (แค่เทียบกิจการ) — สิทธิ์ของงานจริงยังตรวจใน RPC เหมือนเดิม ⇒ สิทธิ์ไม่เปลี่ยน
+ * ★ อยู่ที่ action ของจอเท่านั้น ห้ามย้ายเข้า lib/sales/orderCore (connector ใช้แกนร่วม · ไม่มีจอ/cookie)
+ */
+async function reader(entityId: string) {
+  const supabase = await db();
+  const err = await guardScreenEntity(supabase, entityId, "sales.read");
+  return { supabase, err };
+}
+
 // ── read wrappers ────────────────────────────────────────────────────────────
 export async function getSalesBootstrapAction(entityId: string) {
   return getSalesBootstrap(entityId);
@@ -114,7 +128,8 @@ export async function deleteSaleMenuAction(entityId: string, id: number): Promis
 }
 
 export async function saveQuotationAction(entityId: string, input: QuotationPayload): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await reader(entityId);
+  if (err) return fail(err);
   const res = await saveQuotationCore(supabase, entityId, input);
   if (!res.ok) return fail(res.error);
   // D146 — แผนงวดบันทึกหลังได้เลข QU · ล้ม = ใบเสนอราคาอยู่แล้วแต่ไม่มีแผน → บอกเหลือง ไม่ใช่เขียว (D79)
@@ -125,7 +140,8 @@ export async function saveQuotationAction(entityId: string, input: QuotationPayl
 }
 
 export async function updateQuotationAction(entityId: string, quNo: string, input: QuotationPayload): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await reader(entityId);
+  if (err) return fail(err);
   const vat = await resolveSalesVat(supabase, entityId);
   // D146 — งวดที่ออกใบแจ้งหนี้/รับเงินแล้ว = ยอดสุทธิห้ามเปลี่ยน (DB บล็อกซ้ำด้วยสถานะ — 0102)
   const current = await getOrderState(quNo);
@@ -158,7 +174,9 @@ export async function updateQuotationAction(entityId: string, quNo: string, inpu
 }
 
 export async function processOrderActionAction(entityId: string, quNo: string, action: OrderAction, payload: ActionPayload): Promise<SaveResult> {
-  const supabase = await db();
+  // D235 — แกน (applyOrderActionCore) อ่านออเดอร์ก่อนยิง RPC · guard อยู่ที่นี่ ไม่ใช่ในแกน (connector ใช้แกนร่วม)
+  const { supabase, err } = await reader(entityId);
+  if (err) return fail(err);
   const res = await applyOrderActionCore(supabase, entityId, quNo, action, payload);
   if (!res.ok) return fail(res.error);
 
@@ -186,7 +204,8 @@ export async function editPaymentMethodAction(input: {
 }): Promise<SaveResult> {
   if (!(PAY_METHODS as readonly string[]).includes(input.method)) return fail("วิธีชำระไม่ถูกต้อง");
   if (input.method === "เช็ค" && !input.chequeDetail.trim()) return fail("เปลี่ยนเป็นเช็ค ต้องกรอกรายละเอียดเช็คด้วย");
-  const supabase = await db();
+  const { supabase, err } = await reader(input.entityId);
+  if (err) return fail(err);
   const config = await loadRevenueConfig(supabase, input.entityId);
   const account = config.accountName ? revenueAccountFor(input.method, config) : null;
   const { data, error } = await supabase.rpc("fn_sales_edit_payment", {
@@ -252,7 +271,8 @@ export async function getOrderPlanAction(quNo: string) {
  * ★ ส่งว่างตอนยังไม่มีงวดล็อก = ยกเลิกแผน (กลับเป็นจ่ายครั้งเดียว)
  */
 export async function setOrderPlanAction(entityId: string, quNo: string, rows: PlanRowInput[]): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err: gErr } = await reader(entityId);
+  if (gErr) return fail(gErr);
   const order = await getOrderState(quNo);
   if (!order) return fail("ไม่พบออเดอร์นี้ในระบบ");
   const { data: so, error: soErr } = await supabase
@@ -392,7 +412,8 @@ async function currentUserName(supabase: Awaited<ReturnType<typeof db>>): Promis
  * ★ ที่นี่เหลือแค่สิ่งที่เป็นของหน้าเว็บ: ชื่อผู้ใช้จาก session · revalidate · LINE (ข้อความเดียวต่อบิล)
  */
 export async function posSaleAction(entityId: string, input: PosSalePayload): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await reader(entityId);
+  if (err) return fail(err);
   const res = await posSaleCore(supabase, entityId, input, await currentUserName(supabase));
   if (!res.ok) return fail(res.error);
   revalidatePath("/sales");
@@ -481,13 +502,14 @@ export async function issueCreditNoteAction(
   input: { mode: "return"; qtys: Record<number, number>; restock: boolean } | { mode: "discount"; gross: number },
   meta: { reason: string; detail: string; date: string; refundAccount: string },
 ): Promise<SaveResult> {
+  const { supabase, err } = await reader(entityId);
+  if (err) return fail(err);
   const plan = await getPartialCreditPlan(quNo);
   if (plan.status !== "ปิดการขาย") return fail("ออกใบลดหนี้บางส่วนได้เฉพาะออเดอร์ที่ปิดการขายแล้ว");
   const bad = cnInputError({ ...meta, bills: plan.bills, today: bangkokDateISO(), filedVatMonths: plan.filedVatMonths });
   if (bad) return fail(bad);
   const t = partialTotals(input, { bills: plan.bills, prior: plan.prior, items: plan.items, grandTotal: plan.grandTotal, whtPercent: plan.whtPercent });
   if (typeof t === "string") return fail(t);
-  const supabase = await db();
   const { data, error } = await supabase.rpc("fn_sales_credit_note", {
     p_entity: entityId,
     p_qu_no: quNo,
@@ -539,9 +561,10 @@ async function cnVoidGate(quNo: string, cnNo: string, mode: "void" | "replace", 
 }
 
 export async function voidCreditNoteAction(input: { entityId: string; quNo: string; cnNo: string; reason: string }): Promise<SaveResult> {
+  const { supabase, err: gErr } = await reader(input.entityId);
+  if (gErr) return fail(gErr);
   const { err } = await cnVoidGate(input.quNo, input.cnNo, "void", input.reason);
   if (err) return fail(err);
-  const supabase = await db();
   const { data, error } = await supabase.rpc("fn_sales_void_credit_note", {
     p_entity: input.entityId,
     p_cn_no: input.cnNo,
@@ -561,6 +584,8 @@ export async function replaceCancelCreditNoteAction(input: {
   entityId: string; quNo: string; cnNo: string; reason: string;
   credit: { reason: string; detail: string; date: string; refundAccount: string };
 }): Promise<SaveResult> {
+  const { supabase, err: gErr } = await reader(input.entityId);
+  if (gErr) return fail(gErr);
   const { plan, err } = await cnVoidGate(input.quNo, input.cnNo, "replace", input.reason);
   if (err) return fail(err);
   const old = plan.cns.find((c) => c.cnNo === input.cnNo);
@@ -569,7 +594,6 @@ export async function replaceCancelCreditNoteAction(input: {
   const bills = old.refs.map((r) => ({ txId: r.docNo, date: r.date, taxInvoiceNo: r.docNo, taxInvoiceDate: r.date, preVat: r.preVat, vat: r.vat, net: 0, wht: 0 }));
   const bad = cnInputError({ ...input.credit, bills, today: bangkokDateISO(), filedVatMonths: plan.filedVatMonths });
   if (bad) return fail(bad);
-  const supabase = await db();
   const { data, error } = await supabase.rpc("fn_sales_replace_cancel_cn", {
     p_entity: input.entityId,
     p_cn_no: input.cnNo,
@@ -600,6 +624,8 @@ export async function getRevivePlanAction(quNo: string) {
  *   (สิทธิ์ sales.config + entity_guard ให้ RPC ตัดสิน — ข้อมูลแผนอ่านผ่าน RPC ที่ตรวจสิทธิ์อยู่แล้ว)
  */
 export async function reviveOrderAction(input: { entityId: string; quNo: string; reason: string }): Promise<SaveResult> {
+  const { supabase, err: gErr } = await reader(input.entityId);
+  if (gErr) return fail(gErr);
   let err: string | null;
   try {
     const { facts } = await getRevivePlan(input.quNo);
@@ -608,7 +634,6 @@ export async function reviveOrderAction(input: { entityId: string; quNo: string;
     return fail(e instanceof Error ? e.message : String(e));
   }
   if (err) return fail(err);
-  const supabase = await db();
   const { data, error } = await supabase.rpc("fn_sales_revive_order", {
     p_entity: input.entityId,
     p_qu_no: input.quNo,
@@ -631,7 +656,8 @@ export async function cancelOrderAction(
   quNo: string,
   credit?: { reason: string; detail: string; date: string; refundAccount: string },
 ): Promise<SaveResult> {
-  const supabase = await db();
+  const { supabase, err } = await reader(entityId);
+  if (err) return fail(err);
   let p_credit: Record<string, string> | null = null;
   if (credit) {
     const plan = await getCancelPlan(quNo);
