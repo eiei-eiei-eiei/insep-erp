@@ -326,6 +326,34 @@ describe("D191 · ฝั่งแอป", () => {
     expect(actions).toMatch(/await guardScreenEntity\(supabase, entity, cap\)/);
   });
 
+  it("D233 · อ่านเพื่อเตรียมเขียน (อ่านก่อนยิง RPC) ต้องผ่าน reader() → entity_guard ก่อนอ่าน — จอค้างกิจการเก่าได้ประโยค 'สลับในอีกแท็บ' ไม่ใช่ 'ไม่พบ…'", () => {
+    const READ = /\.from\(|cnTotalsFromDb\(/;
+    const readFirst = fns.filter((f) => {
+      const r = f.search(READ), w = f.search(/\brpc\(/);
+      return r >= 0 && w >= 0 && r < w;
+    });
+    const names = readFirst.map((f) => f.slice(0, f.indexOf("(")));
+    // positive control: 4 ตัวที่เจอตอน D233 (editLine · closeSale · issueTaxInvoice · creditNote) ต้องยังถูกจับ
+    expect(names).toEqual(expect.arrayContaining(["editLineAction", "closeSaleAction", "issueTaxInvoiceAction", "creditNoteAction"]));
+    for (const f of readFirst) {
+      const name = f.slice(0, f.indexOf("("));
+      const g = f.indexOf("await reader(");
+      expect(g, `${name}: ต้องเรียก reader() ก่อนอ่าน`).toBeGreaterThan(-1);
+      expect(g, name).toBeLessThan(f.search(READ));
+    }
+    // reader = ตัวกลางเดียวกับด่านเขียน (ประโยคมาจาก entity_guard ที่เดียว) · cap แค่ bar.read (สิทธิ์งานจริงตรวจใน RPC)
+    expect(actions).toMatch(/async function reader\([^)]*\) \{[\s\S]{0,200}await guardScreenEntity\(supabase, entity, "bar\.read"\)/);
+    expect(actions).toMatch(/if \(err\) return \{ ok: false, error: err \}/);
+  });
+
+  it("D233 · ตัวจับทำงานจริง — action แบบเดิม (อ่านก่อน ไม่มี reader) ถูกจับ", () => {
+    const old = 'creditNoteAction(entityId: string) { const entity = screenEntity(entityId); const calc = await cnTotalsFromDb(entity); return rpc("fn_bar_credit_note", { p_entity: entity }); }';
+    const r = old.search(/\.from\(|cnTotalsFromDb\(/), w = old.search(/\brpc\(/);
+    expect(r).toBeGreaterThan(-1);
+    expect(r).toBeLessThan(w);
+    expect(old.indexOf("await reader(")).toBe(-1);
+  });
+
   it("โหลดใหม่ของกิจการของจอ · ค่าตั้งอ่านผ่าน settings_for() ของกิจการ", () => {
     expect(actions).toMatch(/return getBarBootstrap\(entityId\)/);
     expect(actions).toMatch(/readSettings\(supabase, \["bar_revenue_account", "bar_income_cat"\], entity\)/);

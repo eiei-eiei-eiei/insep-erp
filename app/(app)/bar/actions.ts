@@ -98,6 +98,21 @@ async function writer(entityId: string | null | undefined, cap: "bar.write" | "b
   return { supabase, entity: entity ?? "", err };
 }
 
+/**
+ * D233 — ด่านก่อน "อ่านเพื่อเตรียมเขียน" (อ่านบรรทัด/ใบ/บิล มาคิดยอดก่อนยิง RPC)
+ * 🚨 จอค้างกิจการ A ขณะอีกแท็บ/อีกพอร์ตสลับเป็น B: RLS ปัดแถวของ A ทิ้งเงียบ ๆ ⇒ อ่านได้ 0 แถว
+ *    ⇒ เดิมจอขึ้น "ไม่พบใบกำกับภาษีเลขที่ …" / "ไม่พบรายการนี้ในบิล" ชี้ผิดทาง (ของมีอยู่ แค่กิจการเปลี่ยน)
+ *    ⇒ ถาม entity_guard ก่อนอ่าน ได้ประโยคเดียวกับด่านเขียน ("หน้านี้เป็นของกิจการ A แต่ตอนนี้คุณเลือกกิจการ B อยู่
+ *       (อาจสลับในอีกแท็บ) — รีเฟรชหน้านี้ก่อนบันทึก" · ฝาแฝด ENTITY_MISMATCH_HINT) — ประโยคตัดสินที่ entity_guard ที่เดียว
+ * ★ cap = bar.read (แค่เทียบกิจการ) — สิทธิ์ของงานจริงยังตรวจใน RPC (bar_guard) เหมือนเดิม
+ */
+async function reader(entityId: string | null | undefined) {
+  const supabase = await createClient();
+  const entity = screenEntity(entityId);
+  const err = entity ? await guardScreenEntity(supabase, entity, "bar.read") : NO_ENTITY;
+  return { supabase, entity: entity ?? "", err };
+}
+
 export async function openSaleAction(entityId: string, input: {
   tabName?: string | null;
   channel?: string | null;
@@ -161,9 +176,8 @@ export async function editLineAction(entityId: string, input: {
   lineDiscountPct: number | null;
   isComp: boolean;
 }): Promise<Res> {
-  const entity = screenEntity(entityId);
-  if (!entity) return { ok: false, error: NO_ENTITY };
-  const supabase = await createClient();
+  const { supabase, entity, err } = await reader(entityId);
+  if (err) return { ok: false, error: err };
   const cur = await supabase
     .from("bar_sale_item")
     .select("menu_id, menu_name, qty, price")
@@ -232,7 +246,8 @@ export async function closeSaleAction(entityId: string, input: {
   if (!input.method?.trim()) return { ok: false, error: "เลือกวิธีรับเงินก่อน" };
   let bdate = businessDate(new Date(), input.window ?? null);
   if (input.businessDate && input.businessDate !== bdate) {
-    const supabase = await createClient();
+    const { supabase, err } = await reader(entity);
+    if (err) return { ok: false, error: err };
     const s = await supabase
       .from("bar_sale")
       .select("opened_at")
@@ -950,7 +965,8 @@ export async function issueTaxInvoiceAction(entityId: string, input: {
   if (bad) return { ok: false, error: bad };
   // F2-5 — ฝาแฝดของปุ่มเทาบนจอ: ผู้ขายไม่มีที่อยู่/เลขภาษี = ใบที่ใช้ไม่ได้ (ม.86/4) · RPC 0132 ไม่ได้ตรวจ (แก้ SQL = migration)
   {
-    const sb = await createClient();
+    const { supabase: sb, err } = await reader(entity);
+    if (err) return { ok: false, error: err };
     const { data: ent, error } = await sb.from("entities").select("name, address, tax_id").eq("entity_id", entity).maybeSingle();
     if (error) return { ok: false, error: mapDbError(error) };
     const missing = sellerMissingFields(ent ? { name: ent.name, address: ent.address, taxId: ent.tax_id } : null);
@@ -1048,6 +1064,8 @@ export async function creditNoteAction(entityId: string, input: {
     input.kind === "return" ? { kind: "return", qtys: input.qtys ?? {} }
       : input.kind === "discount" ? { kind: "discount", gross: Number(input.gross ?? 0) }
         : { kind: "full" };
+  const g = await reader(entity);
+  if (g.err) return { ok: false, error: g.err };
   const calc = await cnTotalsFromDb(entity, input.taxNo, cnInput);
   if (calc.error || !calc.totals) return { ok: false, error: calc.error ?? "คิดยอดใบลดหนี้ไม่สำเร็จ" };
   const bad = barCnInputError({
