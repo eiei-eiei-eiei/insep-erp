@@ -656,6 +656,12 @@ export function registerBarTools(server: McpServer, ctx: Ctx): void {
 
         if (a.kind === "bar_receive") {
           const { card, plan, note } = await buildReceive(ctx, e, parsed.data as ReceiveArgs, a.key);
+          // 🪤 บันทึกสำเร็จแล้วแต่คำตอบหาย → กดซ้ำ: ของใหม่มีชื่ออยู่แล้ว/บิลเคยรับ ทำให้ขึ้น error ชี้ผิดทาง ทั้งที่การ์ดนี้บันทึกไปแล้ว
+          //    ⇒ ถาม DB ก่อนด้วยแถวว่าง: การ์ดเคยบันทึก = duplicate · ยังไม่เคย = ชื่อว่างถูกปฏิเสธเสมอ (ถอยทั้งทรานแซกชัน ไม่มีอะไรเข้า)
+          if (card.errors.length || (card.duplicates.length && !a.confirm_duplicate)) {
+            const probe = await db.rpc("fn_bar_receive_card", { p_entity: entity.id, p_key: a.key, p_new: [{ ref: "probe", name: "", unit: "" }], p_rows: [{}] });
+            if (!probe.error && (probe.data as { duplicate?: boolean } | null)?.duplicate) return already();
+          }
           if (card.errors.length) return stop(card, card.errors[0]);
           if (!card.count) return stop(card, "ไม่มีรายการให้รับเข้า");
           if (card.duplicates.length && !a.confirm_duplicate) return stop(card, card.duplicates[0]);

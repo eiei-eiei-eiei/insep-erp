@@ -129,8 +129,11 @@ describe("เฟส 1 — รับของเข้า", () => {
     expect((await stock("T-GIN")).qty).toBe(1000); // ดูการ์ดเฉย ๆ ต้องไม่บันทึก
     expect(await save(d)).toMatchObject({ saved: true });
     expect(await stock("T-GIN")).toMatchObject({ qty: 2400, cost: expect.closeTo((1000 + 2800) / 2400, 3) });
-    expect((await save(d, { confirm_duplicate: true })).message).toContain("ไม่ได้บันทึกซ้ำ");
+    for (const x of [{}, { confirm_duplicate: true }]) expect((await save(d, x)).message).toContain("ไม่ได้บันทึกซ้ำ");
     expect((await stock("T-GIN")).qty).toBe(2400);
+    const badCard = await card("bar_receive_preview", { lines: [args.lines[1], { bill_text: "RYE", action: "receive", item: "T-RYE", qty: 1, unit: "ml", cost_total: 2 }] });
+    expect((await save(badCard)).why).toContain("อยู่แล้ว");
+    expect((await stock("T-RYE")).qty).toBe(300);
     const again = await card("bar_receive_preview", { ...args, lines: [args.lines[0]] });
     expect(again.duplicates[0]).toContain("ZZ-1");
     expect((await save(again)).saved).toBe(false);
@@ -222,7 +225,9 @@ describe("เฟส 4 — นับสต็อก + ควรซื้ออะ
     const p = await read("bar_stock_plan", { cover_days: 10, all: true });
     const gin = p.items.find((i: Any) => i.item_id === "T-GIN");
     expect(gin).toMatchObject({ used_per_open_night: 240, action: "buy", need: 1400, need_purchase_units: 2, suggested_reorder_point: 480 });
-    expect(p.items.find((i: Any) => i.item_id === "T-JUICE")?.action).toBe("ok");
+    // 1180 − 4 แก้ว × 30 = 1060 · ใช้คืนละ 120 × 10 คืน = 1200 → ต้องทำเพิ่ม 140 (ของทำเอง = make ไม่ใช่ buy)
+    expect(p.items.find((i: Any) => i.item_id === "T-JUICE")).toMatchObject({ action: "make", need: 140 });
+    expect(p.items.find((i: Any) => i.item_id === "T-RYE")?.action).toBe("ok");
     expect(p.caveat).toContain("1 วัน");
     const u = await read("bar_set_reorder_points", { points: [{ item: "T-GIN", qty: 2, unit: "ขวด" }] });
     expect(u.updated[0]).toMatchObject({ before: 700, after: 1400 });
