@@ -128,10 +128,12 @@ describe("ทาง A — ยกเลิกแบบเดิม (บิล + �
   let O: Awaited<ReturnType<typeof makeOrder>>;
   let wh0 = 0;
   let bal0 = 0;
+  let out0 = 0;
   it("ยกเลิกจดทุกอย่างลง sales_order_cancels", async () => {
     O = await makeOrder("A1", { bill: true, ship: true });
     wh0 = await whQty();
     bal0 = await prodBalance();
+    out0 = Number((await order(O.qu)).outstanding_balance);
     await cancel(O.qu);
     const c = await cancels(O.qu);
     expect(c).toHaveLength(1);
@@ -142,6 +144,7 @@ describe("ทาง A — ยกเลิกแบบเดิม (บิล + �
     expect((c[0].log_product_ids as number[]).length).toBe(1);
     expect(c[0].excise_hidden).toBe(true);
     expect((c[0].order_before as Row).status).toBe("ปิดการขาย");
+    expect(Number((c[0].order_before as Row).outstanding_balance)).toBe(out0);
     expect((c[0].order_after as Row).status).toBe("ยกเลิก");
     expect(await whQty()).toBe(wh0 + 2);
     expect((await tx(O.tx)).status).toBe("ยกเลิก");
@@ -175,7 +178,7 @@ describe("ทาง A — ยกเลิกแบบเดิม (บิล + �
     expect(r.data).toMatchObject({ ok: true, status: "ปิดการขาย", bills: 1, negative_stock: [] });
     const o = await order(O.qu);
     expect(o.status).toBe("ปิดการขาย");
-    expect(Number(o.outstanding_balance)).toBe(0);
+    expect(Number(o.outstanding_balance), "ยอดค้างกลับเท่าก่อนยกเลิก (ยกเลิกตั้งเป็น 0)").toBe(out0);
     expect((await tx(O.tx)).status).toBe("ปกติ");
     expect(await whQty()).toBe(wh0);
     expect((await lpRows(O.ord)).map((x) => [x.trans_type, x.excise_hidden])).toEqual([["จ่าย", false]]);
