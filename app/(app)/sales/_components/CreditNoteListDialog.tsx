@@ -15,6 +15,7 @@ import {
   CN_VOID_BUTTON, CN_REPLACE_BUTTON, CN_VOIDED_LABEL, type CnVoidRow,
 } from "@/lib/sales/voidCreditNote";
 import { REVIVE_BUTTON } from "@/lib/sales/reviveOrder";
+import { managerOnlyText } from "@/lib/sales/managerButtons";
 import {
   getCreditNoteVoidPlanAction, getOrderItemsAction, getOrderPaymentsAction,
   replaceCancelCreditNoteAction, voidCreditNoteAction,
@@ -264,8 +265,12 @@ export function CreditNoteListDialog({
                             {label}
                           </Button>
                           {/* D234 — ใบยกเลิกทั้งออเดอร์: ถ้ายกเลิกผิดทั้งออเดอร์ ฟื้นออเดอร์แทน (ใบนี้ถูกยกเลิกในขั้นตอนเดียวกัน) */}
+                          {/* D235 — ไม่มี sales.config = ปุ่มเทา + เหตุผลบนจอ (ไม่ซ่อน) */}
                           {onRevive && cn.kind === "cancel" && (
-                            <Button tone="secondary" size="sm" disabled={busy} onClick={onRevive}>{REVIVE_BUTTON}</Button>
+                            <>
+                              {!canConfig && <p className="w-full text-right text-xs text-faint">{managerOnlyText(["revive"])}</p>}
+                              <Button tone="secondary" size="sm" disabled={busy || !canConfig} onClick={onRevive}>{REVIVE_BUTTON}</Button>
+                            </>
                           )}
                         </div>
                       )}

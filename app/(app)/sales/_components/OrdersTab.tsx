@@ -28,6 +28,7 @@ import { EditPaymentDialog } from "./EditPaymentDialog";
 import { CancelOrderDialog } from "./CancelOrderDialog";
 import { ReviveOrderDialog } from "./ReviveOrderDialog";
 import { REVIVE_BUTTON } from "@/lib/sales/reviveOrder";
+import { managerButtonState, managerOnlyText, type ManagerButton } from "@/lib/sales/managerButtons";
 import { CreditNoteDialog } from "./CreditNoteDialog";
 import { CreditNoteListDialog } from "./CreditNoteListDialog";
 import { Button, SkeletonCard, BTN_TONE } from "@/lib/shared/page";
@@ -238,7 +239,24 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
   // D147 — ออเดอร์แบ่งงวด: ปุ่มรับเงินแบบเดิมใช้ไม่ได้ (server ปฏิเสธ planActionError)
   //   ปุ่มรับชำระ/ใบแจ้งหนี้/ส่งคลังอยู่ในตารางงวด (PlanPanel) · ที่นี่เหลือแค่ แก้ไข · แก้วิธีชำระ · ยกเลิก
   const hasPlan = (o: OrderRow) => !!o.installments?.length;
-  const orderActions = (o: OrderRow) => (
+  const orderActions = (o: OrderRow) => {
+    // D235 — ปุ่มระดับหัวหน้า (sales.config): พนักงานขายเห็นเป็นปุ่มเทา + เหตุผล 1 บรรทัดท้ายแถว (ไม่ซ่อน · D83/D86)
+    //   ไม่เกี่ยวกับสถานะออเดอร์ = ซ่อนเหมือนเดิม · ตัดสินที่ lib/sales/managerButtons (RPC เช็ค sales.config ซ้ำ)
+    const grey: ManagerButton[] = [];
+    const mgr = (b: ManagerButton, relevant: boolean) => {
+      const st = managerButtonState({ canConfig: canCancel, canWrite, relevant });
+      if (st === "grey") grey.push(b);
+      return st;
+    };
+    const st = {
+      voidDeposit: mgr("voidDeposit", canWrite && !hasPlan(o) && o.status === "รอชำระมัดจำ"),
+      creditNote: mgr("creditNote", boot.isVat && o.status === "ปิดการขาย"),
+      payments: mgr("payments", canOpenPayments(o)),
+      revive: mgr("revive", o.status === "ยกเลิก"),
+      cancel: mgr("cancel", o.status !== "ยกเลิก"),
+    };
+    const reason = managerOnlyText(grey);
+    return (
     <>
       {canWrite && o.status === "รอคอนเฟิร์ม" && hasPlan(o) && (
         <ActBtn tone="secondary" icon={<IconEdit size={14} />} onClick={() => onEdit(o)}>แก้ไข</ActBtn>
@@ -257,8 +275,8 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
         <>
           <ActBtn tone="primary" icon={<IconMoney size={14} />} onClick={() => setDialog({ order: o, action: "DEPOSIT_AND_SEND" })}>รับมัดจำ &amp; ส่งคลัง</ActBtn>
           <ActBtn tone="secondary" icon={<IconMoney size={14} />} onClick={() => setDialog({ order: o, action: "FULL_PAYMENT_AND_SEND" })}>รับเต็ม &amp; ส่งคลัง</ActBtn>
-          {canCancel && (
-            <ActBtn tone="danger" icon={<IconTrash size={14} />} onClick={() => voidDepositInvoice(o)}>ยกเลิกใบแจ้งหนี้มัดจำ</ActBtn>
+          {st.voidDeposit !== "hidden" && (
+            <ActBtn tone="danger" icon={<IconTrash size={14} />} onClick={() => voidDepositInvoice(o)} disabled={st.voidDeposit === "grey"}>ยกเลิกใบแจ้งหนี้มัดจำ</ActBtn>
           )}
         </>
       )}
@@ -295,34 +313,27 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
       )}
       {/* D234 — ฟื้นออเดอร์ที่ยกเลิกผิด · หัวหน้าฝ่ายขายขึ้นไป (เส้นเดียวกับปุ่มยกเลิก · RPC เช็ค sales.config ซ้ำ)
            ฟื้นได้ไหมตัดสินในป๊อปอัพ (ข้อเท็จจริงจาก DB) — ไม่ได้ = ป๊อปอัพบอกเหตุผล (D83) */}
-      {canCancel && o.status === "ยกเลิก" && (
-        <ActBtn tone="secondary" icon={<IconRefresh size={14} />} onClick={() => { setMsg(null); setReviving(o); }}>{REVIVE_BUTTON}</ActBtn>
+      {st.revive !== "hidden" && (
+        <ActBtn tone="secondary" icon={<IconRefresh size={14} />} onClick={() => { setMsg(null); setReviving(o); }} disabled={st.revive === "grey"}>{REVIVE_BUTTON}</ActBtn>
       )}
       {/* D160 — คืนสินค้าบางรายการ / ลดราคา หลังปิดการขาย · หัวหน้าฝ่ายขายขึ้นไป (RPC เช็ค sales.config ซ้ำ)
            ผู้ไม่จด VAT ไม่มีใบกำกับให้ลดหนี้ → ไม่โชว์ปุ่ม (ถ้ามีบิลเก่าที่มี VAT กล่องจะบอกเอง) */}
-      {canCancel && boot.isVat && o.status === "ปิดการขาย" && (
-        <ActBtn tone="secondary" icon={<IconDoc size={14} />} onClick={() => { setMsg(null); setCrediting(o); }}>ออกใบลดหนี้</ActBtn>
+      {st.creditNote !== "hidden" && (
+        <ActBtn tone="secondary" icon={<IconDoc size={14} />} onClick={() => { setMsg(null); setCrediting(o); }} disabled={st.creditNote === "grey"}>ออกใบลดหนี้</ActBtn>
       )}
       {/* D144 — แก้วิธีชำระของการรับเงินที่บันทึกไปแล้ว · D230 + ยกเลิกการรับเงินครั้งล่าสุด · หัวหน้าฝ่ายขายขึ้นไป (RPC เช็ค sales.config ซ้ำ) */}
-      {canWrite && canOpenPayments(o) && (
-        <ActBtn
-          tone="secondary"
-          icon={<IconEdit size={14} />}
-          onClick={() => setEditPay(o)}
-          disabled={!canCancel}
-          title={canCancel ? undefined : "แก้/ยกเลิกการรับเงินได้เฉพาะหัวหน้าฝ่ายขายขึ้นไป"}
-        >
+      {st.payments !== "hidden" && (
+        <ActBtn tone="secondary" icon={<IconEdit size={14} />} onClick={() => setEditPay(o)} disabled={st.payments === "grey"}>
           แก้/ยกเลิกการรับเงิน
         </ActBtn>
       )}
-      {canWrite && canOpenPayments(o) && !canCancel && (
-        <span className="text-xs text-muted">แก้/ยกเลิกการรับเงินได้เฉพาะหัวหน้าฝ่ายขายขึ้นไป</span>
+      {st.cancel !== "hidden" && (
+        <ActBtn tone="danger" icon={<IconTrash size={14} />} onClick={() => cancel(o)} disabled={st.cancel === "grey"}>ยกเลิก</ActBtn>
       )}
-      {canCancel && o.status !== "ยกเลิก" && (
-        <ActBtn tone="danger" icon={<IconTrash size={14} />} onClick={() => cancel(o)}>ยกเลิก</ActBtn>
-      )}
+      {reason && <span className="w-full text-xs text-muted">{reason}</span>}
     </>
-  );
+    );
+  };
 
   /**
    * ปุ่ม "แก้/ยกเลิกการรับเงิน" (D144/D230) — มีการรับเงินอยู่ หรือมีครั้งที่ยกเลิกไปแล้ว (เปิดกล่องเพื่อพิมพ์ใบที่ยกเลิกพร้อมตรา)
@@ -502,7 +513,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
           canConfig={canCancel}
           onClose={() => setCnList(null)}
           onChanged={refresh}
-          onRevive={cnList.status === "ยกเลิก" && canCancel ? () => { const o = cnList; setCnList(null); setReviving(o); } : undefined}
+          onRevive={cnList.status === "ยกเลิก" ? () => { const o = cnList; setCnList(null); setReviving(o); } : undefined}
         />
       )}
       {reviving && (

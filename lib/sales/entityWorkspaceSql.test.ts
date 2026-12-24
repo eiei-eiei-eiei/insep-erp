@@ -369,3 +369,53 @@ describe("D190 · ฝั่งแอป", () => {
     expect(card).toMatch(/entity_id: pdata\.entity_id/);
   });
 });
+
+// D235 — ฝาแฝด D233 ของบาร์: จอขายค้างกิจการเก่า (อีกแท็บสลับแล้ว) ต้องได้ประโยค entity_guard "สลับในอีกแท็บ"
+//   ไม่ใช่ "ไม่พบออเดอร์นี้ในระบบ" — action ที่อ่านก่อนยิง RPC ต้องถาม entity_guard ก่อนอ่าน
+describe("D235 · action ขายที่อ่านก่อนเขียน ผ่าน reader() → entity_guard ก่อนอ่าน", () => {
+  const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  const actions = strip(fs.readFileSync("app/(app)/sales/actions.ts", "utf8"));
+  const core = strip(fs.readFileSync("lib/sales/orderCore.ts", "utf8"));
+  // ตัดแต่ละ action ที่ฟังก์ชันระดับบนถัดไป (ตัวช่วยที่ไม่ export เช่น currentUserName ไม่ปนเข้า action ก่อนหน้า)
+  const fns = actions.split(/\nexport async function /).slice(1).map((f) => f.split(/\n(?:async )?function /)[0]);
+  /** สิ่งที่ "อ่านเพื่อเตรียมเขียน" — อ่านตารางตรง · ตัวอ่านของ data.ts · ค่าตั้ง · แกนที่อ่านก่อนยิง RPC */
+  const READ = /\.from\(|\bget(OrderState|CancelPlan|PartialCreditPlan|RevivePlan|CreditNoteVoidPlan)\(|\bcnVoidGate\(|\bloadRevenueConfig\(|\bresolveSalesVat\(|\b(applyOrderActionCore|saveQuotationCore|posSaleCore)\(|\bcurrentUserName\(/;
+  const GUARD = /await (reader|guardScreenEntity)\(/;
+  /** action อ่านอย่างเดียว (get…) ไม่อยู่ในขอบเขต · ลูกค้า = ทะเบียนทั้ง tenant ไม่มีกิจการของจอ */
+  const writers = fns.filter((f) => !/^get\w*Action\(/.test(f) && !/^saveCustomerAction\(/.test(f) && READ.test(f));
+  const nameOf = (f: string) => f.slice(0, f.indexOf("("));
+
+  it("ทุก action ที่อ่านก่อนเขียน เรียก reader()/guardScreenEntity ก่อนอ่านครั้งแรก", () => {
+    // positive control: ตัวที่เคยได้ "ไม่พบ…"/ประโยคชี้ผิดทาง ต้องยังถูกจับ
+    expect(writers.map(nameOf)).toEqual(expect.arrayContaining([
+      "setOrderPlanAction", "processOrderActionAction", "updateQuotationAction", "saveQuotationAction",
+      "editPaymentMethodAction", "posSaleAction", "issueCreditNoteAction", "voidCreditNoteAction",
+      "replaceCancelCreditNoteAction", "reviveOrderAction", "cancelOrderAction",
+    ]));
+    for (const f of writers) {
+      const g = f.search(GUARD);
+      expect(g, `${nameOf(f)}: ต้องเรียก reader() ก่อนอ่าน`).toBeGreaterThan(-1);
+      expect(g, nameOf(f)).toBeLessThan(f.search(READ));
+    }
+  });
+
+  it("reader = ตัวกลางเดียวกับด่านเขียน (ประโยคจาก entity_guard) · cap sales.read (สิทธิ์งานจริงตรวจใน RPC)", () => {
+    expect(actions).toMatch(/async function reader\(entityId: string\) \{[\s\S]{0,200}await guardScreenEntity\(supabase, entityId, "sales\.read"\)/);
+    // ไม่ผ่าน = หยุดก่อนอ่าน (ไม่ใช่จดไว้แล้วอ่านต่อ)
+    for (const f of writers.filter((x) => /await reader\(/.test(x))) {
+      expect(f, nameOf(f)).toMatch(/await reader\((input\.)?entityId\);\s*if \((err|gErr)\) return fail\((err|gErr)\);/);
+    }
+  });
+
+  it("guard อยู่ที่ action ของจอ ไม่อยู่ในแกน — connector ใช้ applyOrderActionCore/posSaleCore ร่วม (ไม่มีจอ)", () => {
+    expect(core).not.toMatch(/guardScreenEntity|entity_guard|\breader\(/);
+    const tools = strip(fs.readFileSync("lib/connector/salesTools.ts", "utf8"));
+    expect(tools).not.toMatch(/app\/\(app\)\/sales\/actions|guardScreenEntity/);
+  });
+
+  it("ตัวจับทำงานจริง — action แบบเดิม (อ่านก่อน ไม่มี reader) ถูกจับ", () => {
+    const old = 'setOrderPlanAction(entityId: string, quNo: string) { const supabase = await db(); const order = await getOrderState(quNo); if (!order) return fail("ไม่พบออเดอร์นี้ในระบบ"); return supabase.rpc("fn_sales_set_plan", {}); }';
+    expect(READ.test(old)).toBe(true);
+    expect(old.search(GUARD)).toBe(-1);
+  });
+});
