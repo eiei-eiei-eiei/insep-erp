@@ -15,6 +15,7 @@ import { amountsVat } from "@/lib/sales/docVat";
 import { issueInstallmentInvoiceAction, setOrderPlanAction, voidInstallmentInvoiceAction } from "../actions";
 import { InstallmentEditor } from "./InstallmentEditor";
 import { Button, BTN_TONE } from "@/lib/shared/page";
+import { managerButtonState, managerOnlyText } from "@/lib/sales/managerButtons";
 
 /**
  * ตารางงวดบนการ์ดออเดอร์ (D147 · เฟส 3c) — แสดงเฉพาะออเดอร์ที่มีแผนงวด
@@ -60,7 +61,7 @@ export function PlanPanel({
     voidSaver.run(() => voidInstallmentInvoiceAction(entityId, order.quNo, i.seq), `ยกเลิกใบแจ้งหนี้งวดที่ ${i.seq} แล้ว`, onChanged);
   }
 
-  const btn = "rounded border px-2 py-1 text-[11px] font-semibold transition whitespace-nowrap";
+  const btn = "rounded border px-2 py-1 text-[11px] font-semibold transition whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50";
   // D184 — สีชุดเดียวกับ <Button> ทั้งแอป (ขนาดเล็กพิเศษของการ์ดงวดคงเดิม)
   const sec = `${btn} ${BTN_TONE.secondary}`;
   const pri = `${btn} ${BTN_TONE.primary}`;
@@ -110,8 +111,9 @@ export function PlanPanel({
                     <div className="flex flex-wrap justify-end gap-1">
                       {i.paid && <button className={sec} onClick={() => onPrint(`tax-invoice-installment:${i.seq}`)}>ใบเสร็จ</button>}
                       {!i.paid && i.invNo && <button className={sec} onClick={() => onPrint(`invoice-installment:${i.seq}`)}>ใบแจ้งหนี้</button>}
-                      {!i.paid && i.invNo && canConfig && !closed && (
-                        <button className={sec} disabled={voidSaver.pending} onClick={() => voidInvoice(i)}>ยกเลิกใบแจ้งหนี้</button>
+                      {/* D235 — พนักงานขายเห็นปุ่มเทา (เหตุผลใต้ตาราง) · หัวหน้ากดได้ */}
+                      {managerButtonState({ canConfig, canWrite, relevant: !i.paid && !!i.invNo && !closed }) !== "hidden" && (
+                        <button className={sec} disabled={voidSaver.pending || !canConfig} onClick={() => voidInvoice(i)}>ยกเลิกใบแจ้งหนี้</button>
                       )}
                       {isNext && canWrite && !i.invNo && <button className={sec} onClick={() => setInvoiceFor(i)}>ออกใบแจ้งหนี้</button>}
                       {isNext && canWrite && <button className={pri} onClick={() => onReceive(i)}>รับชำระงวดที่ {i.seq}</button>}
@@ -123,6 +125,9 @@ export function PlanPanel({
           </tbody>
         </table>
       </div>
+      {managerButtonState({ canConfig, canWrite, relevant: !closed && plan.some((i) => !i.paid && !!i.invNo) }) === "grey" && (
+        <p className="mt-1 text-xs text-muted">{managerOnlyText(["voidInstallmentInvoice"])}</p>
+      )}
       {!closed && (
         <div className="mt-1 flex flex-wrap gap-1 border-t border-line pt-1">
           {canWrite && next && <button className={sec} onClick={() => setReplan(true)}>ปรับงวด</button>}
