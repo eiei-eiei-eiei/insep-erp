@@ -20,6 +20,8 @@ const ENDPOINT = [
   "lib/sales/orderCore.ts", "lib/sales/orderLoaders.ts", "lib/sales/menuStock.ts",
   // D236 — ฝั่งบาร์
   "lib/connector/barTools.ts", "lib/connector/barData.ts", "lib/connector/bar.ts",
+  // D239 — สถานะการ์ด
+  "lib/connector/cardOpen.ts",
 ];
 
 /**
@@ -106,9 +108,20 @@ describe("C4 — ด่านเรียงถูก", () => {
     expect(s).toMatch(/async function evaluate[\s\S]*?checkBill\(d, c\)/);
   });
 
+  it("🚨 D239: การ์ดหนึ่งใบ = บิลเดียว — ถามรหัสการ์ดก่อนตรวจซ้ำ/เพิ่มคู่ค้า · ชน unique index แล้วตอบเลขใบแรก · preview ไม่แนบลิสต์ตัวเลือก", () => {
+    const s = code("lib/connector/tools.ts");
+    const save = toolBody(s, "save_bill");
+    expect(save.indexOf("await already()")).toBeGreaterThan(save.indexOf("slugOk(me, tenant_slug)"));
+    expect(save.indexOf("await already()")).toBeLessThan(save.indexOf("evaluate("));
+    expect(save.slice(save.indexOf('rpc("fn_save_transaction"'))).toMatch(/error\?\.code === "23505"[\s\S]*await already\(\)/);
+    expect(toolBody(s, "preview_bill")).toMatch(/key: randomUUID\(\), categories_all: \[\], accounts: \[\], jobs: \[\], item_categories: \[\]/);
+    expect(toolBody(s, "recalc_bill")).not.toMatch(/randomUUID/);
+    expect(code("lib/connector/cardOpen.ts")).toMatch(/visibility: \["app"\]/);
+  });
+
   it("save_bill ส่ง payload จาก checkBill เท่านั้น (ไม่ส่งค่าจาก Claude ตรง ๆ)", () => {
     const s = code("lib/connector/tools.ts");
-    expect(s).toMatch(/rpc\("fn_save_transaction", \{ p: payload\.p, p_items: payload\.items \}\)/);
+    expect(s).toMatch(/rpc\("fn_save_transaction", \{ p: \{ \.\.\.payload\.p, idempotency_key: billCardKey\(key\) \}, p_items: payload\.items \}\)/);
     expect(s.match(/rpc\("fn_save_transaction"/g)?.length).toBe(1);
   });
 

@@ -17,6 +17,8 @@ export type CardContact =
 /** ข้อมูลที่ preview_bill / recalc_bill ส่งให้การ์ด (structuredContent) */
 export type CardData = {
   v: 1;
+  /** รหัสประจำการ์ด (D239) — ออกตอน preview_bill เท่านั้น · บันทึกได้ใบเดียวต่อรหัส · recalc ไม่ส่งมา การ์ดเก็บของเดิม */
+  key?: string;
   tenant_slug: string;
   tenant_name: string;
   /** ค่าปัจจุบันของบิล (+ ธงยืนยันว่าไม่ซ้ำ ที่ save_bill รับ) */
