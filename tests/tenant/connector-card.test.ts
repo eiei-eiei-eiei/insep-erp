@@ -30,9 +30,13 @@ async function connect(role: string) {
   await client.connect(ct);
   return client;
 }
-const call = async (name: string, args: Record<string, unknown>, cl = c): Promise<Any> => cl.callTool({ name, arguments: args });
+const call = async (name: string, args: Record<string, unknown>, cl = c): Promise<Any> => {
+  const r: Any = await cl.callTool({ name, arguments: args });
+  if (r.isError && !r.structuredContent) throw new Error(`${name}: ${(r.content ?? []).map((x: Any) => x.text).join(" ")}`);
+  return r;
+};
 const bill = (price: number) => ({
-  entity_id: T.entityId, type: "รายจ่าย", transaction_date: "2026-12-20", contact_name: "ทดสอบ ร้านการ์ด", category: "ทดสอบ หมวด", unpaid: true, has_vat: false,
+  entity_id: T.entityId, type: "รายจ่าย", transaction_date: "2026-12-20", contact_name: "ทดสอบ ร้านการ์ด", category: "ทดสอบ หมวด", unpaid: true, has_vat: false, total_on_bill: price,
   items: [{ name: "ทดสอบ ของ", quantity: 1, unit_price: price, job_none: true }],
 });
 const open = async (card: Any, cl = c) => call("card_open", { tenant_slug: card.tenant_slug, kind: "bill", entity_id: T.entityId, key: card.key, args: card.draft }, cl);

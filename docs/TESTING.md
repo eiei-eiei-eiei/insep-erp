@@ -9595,5 +9595,5 @@ SQL Editor รัน `supabase/seed/cleanup_test.sql` (แก้ `v_slug`) — �
 ### 182.4 เน็ตหลุด
 1. ปิดเน็ต → เปิดแชทที่มีการ์ดยังไม่บันทึก → "ยังเช็กสถานะไม่ได้" ไม่มีปุ่มบันทึก → ต่อเน็ต กด "ลองใหม่" → ฟอร์มกลับมา
 
-**อัตโนมัติ**: `lib/connector/cardReopen.test.ts` (รันการ์ดตัวจริงกับ Claude จำลอง) · `cardOpen.test.ts` · `tests/tenant/connector-card.test.ts` (⏳ รันได้หลังลง 0141)
-**ผล (2026-12-25)**: ทั้ง 4 กรณีผ่านกับ Claude จำลอง + ดูในเบราว์เซอร์ที่ 360px · ⏳ แชทจริง + DB จริง
+**อัตโนมัติ**: `lib/connector/cardReopen.test.ts` (รันการ์ดตัวจริงกับ Claude จำลอง) · `cardOpen.test.ts` · `tests/tenant/connector-card.test.ts` (5/5 ผ่านกับ DB จริง)
+**ผล (2026-12-25)**: ทั้ง 4 กรณีผ่านกับ Claude จำลอง + ดูในเบราว์เซอร์ที่ 360px · DB จริงผ่าน · ⏳ แชทจริง
