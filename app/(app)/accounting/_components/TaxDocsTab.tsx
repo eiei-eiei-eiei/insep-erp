@@ -284,7 +284,7 @@ export function TaxDocsTab({
 
       {/* tax_summaries management */}
       <div className={box}>
-        <h3 className="mb-2 font-semibold text-ink">ประวัติยอด ภพ.30 ที่บันทึกไว้ (tax_summaries)</h3>
+        <h3 className="mb-2 font-semibold text-ink">ประวัติยอด ภพ.30 ที่บันทึกไว้</h3>
         {summaries.length === 0 ? <p className="text-sm text-faint">— ยังไม่มี —</p> : (
           <div className="overflow-x-auto">
             <table className="tbl">

@@ -11,14 +11,15 @@
  *        ห้ามตั้ง true ค้าง: เตือนทั้งที่ไม่มีอะไรหาย = ผู้ใช้เลิกอ่านคำเตือน
  *  2. กันล้อเมาส์เปลี่ยนค่าช่องตัวเลข — เลื่อนหน้าขณะเคอร์เซอร์อยู่ในช่อง `type=number`
  *     เบราว์เซอร์จะบวก/ลบค่าให้เงียบ ๆ ⇒ ปล่อยโฟกัสช่องนั้นก่อน (หน้าเลื่อนตามปกติ ค่าไม่ขยับ)
- *  3. `usePageTitle(parts)` — ชื่อแท็บเบราว์เซอร์
+ *  3. เข้าช่องตัวเลข = เลือกเลขเดิมทั้งช่อง พิมพ์ทับได้เลย (D238 · ครอบทุกช่องในแอปที่จุดเดียว)
+ *  4. `usePageTitle(parts)` — ชื่อแท็บเบราว์เซอร์
  */
 
 import { useEffect, useId, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
 import { useConfirm } from "./ui";
-import { leaveGuard, pageTitle, unsavedDetail } from "./pageGuards";
+import { isAmountField, leaveGuard, pageTitle, unsavedDetail } from "./pageGuards";
 
 // ── ทะเบียนของที่ยังไม่บันทึก (ระดับโมดูล — ทุกฟอร์มในหน้าลงชื่อที่นี่) ──
 const dirtyMap = new Map<string, string>();
@@ -107,6 +108,42 @@ export function PageGuards() {
     };
     document.addEventListener("wheel", onWheel, { passive: true });
     return () => document.removeEventListener("wheel", onWheel);
+  }, []);
+
+  // D238 — เข้าช่องตัวเลข = เลือกเลขเดิมทั้งช่อง
+  useEffect(() => {
+    /** ช่องที่โฟกัสค้างอยู่ตอนสลับไปหน้าต่างอื่น — กลับมาต้องพิมพ์ต่อได้ ไม่ใช่ทับของที่พิมพ์ค้าง */
+    let away: EventTarget | null = null;
+    /** ช่องที่เพิ่งถูกคลิกเข้าครั้งแรก — คลิกซ้ำในช่องเดิม = วางเคอร์เซอร์แก้ทีละหลักได้ตามปกติ */
+    let fresh: EventTarget | null = null;
+    const amount = (t: EventTarget | null) => (t instanceof HTMLInputElement && isAmountField(t) ? t : null);
+    const onFocusIn = (e: FocusEvent) => {
+      const el = amount(e.target);
+      const back = away === e.target;
+      away = null;
+      if (el && !back) el.select();
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      // ช่องยังเป็น activeElement ทั้งที่หลุดโฟกัส = ผู้ใช้สลับหน้าต่าง ไม่ได้ออกจากช่อง
+      away = document.activeElement === e.target ? e.target : null;
+    };
+    const onDown = (e: PointerEvent) => { fresh = document.activeElement === e.target ? null : e.target; };
+    // เบราว์เซอร์วางเคอร์เซอร์หลัง focusin (การเลือกหาย) ⇒ เลือกอีกครั้งตอน click · ลากคลุมเองไว้แล้วไม่ยุ่ง
+    const onClick = (e: MouseEvent) => {
+      const el = fresh === e.target ? amount(e.target) : null;
+      fresh = null;
+      if (el && !window.getSelection()?.toString()) el.select();
+    };
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    document.addEventListener("pointerdown", onDown, true);
+    document.addEventListener("click", onClick);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("click", onClick);
+    };
   }, []);
 
   return <>{confirmNode}</>;

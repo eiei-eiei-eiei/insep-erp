@@ -89,7 +89,7 @@ export function CustomerModal({
           </Field>
         </div>
         <Field label="เบอร์โทร (ไม่บังคับ)">
-          <TextInput value={phone} onChange={(e) => setPhone(e.target.value)} />
+          <TextInput type="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </Field>
         <Field label="โน้ตที่ต้องจำ">
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} placeholder="แพ้ถั่ว · ไม่กินหวาน · ชอบเปรี้ยวจัด" />
@@ -102,7 +102,7 @@ export function CustomerModal({
         {showTax && (
           <div className="mt-2 grid gap-2 sm:grid-cols-2">
             <Field label="เลขประจำตัวผู้เสียภาษี">
-              <TextInput value={taxId} onChange={(e) => setTaxId(e.target.value)} />
+              <TextInput inputMode="numeric" value={taxId} onChange={(e) => setTaxId(e.target.value)} />
             </Field>
             <Field label="สาขา">
               <TextInput value={branch} onChange={(e) => setBranch(e.target.value)} placeholder="สำนักงานใหญ่" />

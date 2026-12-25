@@ -192,9 +192,8 @@ describe("D229 — ตัวกลางได้ 44px เฉพาะจอส�
     const st = code("lib/shared/settings.tsx");
     expect(st.match(/const inputCls =\s*"([^"]*)"/)?.[1]).toContain("pointer-coarse:min-h-[44px]");
     expect(st).toMatch(/text-left text-sm transition pointer-coarse:min-h-\[44px\]/);
+    // D237 — ช่องหมวดของหน้าบันทึกบิล + ช่องรหัสสินค้าของเมนูขาย ย้ายไป SuggestInput (inputCls) แล้ว จึงออกจากลิสต์นี้
     for (const f of [
-      "app/(app)/accounting/_components/EntryTab.tsx",
-      "app/(app)/sales/_components/MenuTab.tsx",
       "app/(app)/sales/_components/PosTab.tsx",
       "app/(app)/sales/_components/QuotationTab.tsx",
       "app/(auth)/login/LoginForm.tsx",

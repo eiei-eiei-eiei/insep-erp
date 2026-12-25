@@ -105,6 +105,7 @@ export function PromptPayCard({
         </Field>
         <Field label="เลขพร้อมเพย์ (เว้นว่าง = ไม่มี QR บนเอกสาร)">
           <TextInput
+            inputMode="tel"
             value={id}
             onChange={(e) => {
               setId(e.target.value);

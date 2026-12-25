@@ -17,6 +17,17 @@ export function pageTitle(parts: (string | null | undefined)[], app = "PROOF"): 
   return out.join(" · ");
 }
 
+/**
+ * D238 — ช่องไหนเป็น "ช่องตัวเลข" ที่ต้องเลือกเลขเดิมให้ทั้งช่องตอนเข้าช่อง (พิมพ์ทับได้เลย)
+ * เดิม: ช่องที่มี 1 อยู่ คลิกแล้วพิมพ์ 12 ได้ 121 เงียบ ๆ
+ * · `NumInput` = type number · `NumBox` = text + inputMode decimal
+ * · เลขภาษี/เบอร์โทร (inputMode numeric/tel) ไม่นับ — ช่องพวกนั้นมักแก้ทีละหลัก
+ */
+export function isAmountField(f: { type: string; inputMode?: string; readOnly?: boolean; disabled?: boolean }): boolean {
+  if (f.readOnly || f.disabled) return false;
+  return f.type === "number" || (f.type === "text" && f.inputMode === "decimal");
+}
+
 export type LeaveClick = {
   /** href ของลิงก์ที่กด (ค่าดิบจาก attribute) */
   href: string | null;

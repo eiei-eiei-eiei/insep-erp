@@ -172,7 +172,7 @@ export function CompanyCard({
             <TextInput value={form.nameEng} onChange={set("nameEng")} placeholder="EXAMPLE CO.,LTD." />
           </Field>
           <Field label="เลขประจำตัวผู้เสียภาษี">
-            <TextInput value={form.taxId} onChange={set("taxId")} placeholder="13 หลัก" />
+            <TextInput inputMode="numeric" value={form.taxId} onChange={set("taxId")} placeholder="13 หลัก" />
           </Field>
           <div className="sm:col-span-2">
             <Field label="ที่อยู่ (ไม่ต้องใส่สาขา — ระบบเติมวงเล็บให้เอง)">
@@ -180,7 +180,7 @@ export function CompanyCard({
             </Field>
           </div>
           <Field label="เบอร์โทร (ไม่ใส่ = ไม่ขึ้นท้ายบรรทัดเลขภาษี)">
-            <TextInput value={form.phone} onChange={set("phone")} placeholder="0X-XXX-XXXX" />
+            <TextInput type="tel" inputMode="tel" value={form.phone} onChange={set("phone")} placeholder="0X-XXX-XXXX" />
           </Field>
           {sections.excise && (
           <Field label="เลขทะเบียนสรรพสามิต (ขึ้นหัวฟอร์ม ภส.)">

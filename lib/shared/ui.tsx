@@ -20,6 +20,8 @@ import { Modal, ModalCancel } from "./modal";
 import { Help } from "./help";
 import { BTN_BASE, BTN_SIZE, BTN_TONE } from "./page";
 import { floatPlace, type FloatStyle } from "./floatPlace";
+import { IconClose } from "./icons";
+import { numText } from "./numText";
 
 export { Modal, ModalCancel, type ModalProps } from "./modal";
 export { Help, type HelpProps } from "./help";
@@ -296,8 +298,9 @@ export function NumBox({
     if (!focused.current) setRaw(display(value));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, blankZero]);
-  function handle(s: string) {
-    if (s !== "" && !/^-?\d*\.?\d*$/.test(s)) return; // อนุญาตเฉพาะตัวเลข/จุด/ลบ
+  function handle(typed: string) {
+    const s = numText(typed); // อนุญาตเฉพาะตัวเลข/จุด/ลบ · วางเลขมีลูกน้ำหลักพันได้ (D238)
+    if (s === null) return;
     setRaw(s);
     if (!onChange) return;
     if (s === "" || s === "-" || s === "." || s === "-.") { onChange(""); return; }
@@ -346,6 +349,65 @@ function useFloat(anchor: React.RefObject<HTMLElement | null>, open: boolean): F
 }
 const floatCls = "fixed z-50 overflow-y-auto rounded-lg border border-line bg-card shadow-lg";
 
+// ── D237: ปุ่ม × ล้างข้อความในช่องพิมพ์ค้น ────────────────────────────────────
+/**
+ * × ท้ายช่อง — กดครั้งเดียวช่องว่าง พร้อมพิมพ์ใหม่ (ผู้ใช้ขอ: เดิมต้องไล่ลบข้อความเก่าเองทั้งช่อง)
+ * · `tabIndex={-1}` = กด Tab ไล่ช่องได้เท่าเดิม ไม่ต้องผ่าน × ทุกช่อง
+ * · `onMouseDown` กันโฟกัสหลุดจากช่อง (ไม่งั้น onBlur ปิดรายการก่อน click ทำงาน)
+ * · ในตาราง (`.tbl` · ช่องแคบ ~100px) จอคอมโชว์ × เฉพาะแถวที่เมาส์ชี้/กำลังพิมพ์ — ไม่งั้น × เต็มตารางและกินที่ตัวหนังสือ
+ *   จอสัมผัสไม่มี hover ⇒ โชว์ตลอด
+ * 🪤 ตัวครอบช่องต้องเป็น `relative group/clr` และ input ต้องได้ `CLEAR_PAD` ตอนมี × (ไม่งั้นข้อความลอดใต้ ×)
+ */
+const CLEAR_PAD =
+  "pr-8 pointer-coarse:pr-11 pointer-fine:[.tbl_&]:pr-3 pointer-fine:[.tbl_&]:group-focus-within/clr:pr-7 pointer-fine:[.tbl_&]:group-hover/clr:pr-7";
+function ClearBtn({ onClear, label = "ล้างข้อความ" }: { onClear: () => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={label}
+      title={label}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClear}
+      className="absolute right-1 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded text-faint transition hover:bg-raised hover:text-ink pointer-coarse:right-0 pointer-coarse:h-11 pointer-coarse:w-11 pointer-fine:[.tbl_&]:opacity-0 pointer-fine:[.tbl_&]:group-focus-within/clr:opacity-100 pointer-fine:[.tbl_&]:group-hover/clr:opacity-100"
+    >
+      <IconClose size={14} />
+    </button>
+  );
+}
+
+/**
+ * ช่องค้นหา (ไม่มีรายการแนะนำ — กรองตาราง/รายการข้างล่าง) + ปุ่ม × ล้างคำค้น — D237
+ * ★ ช่องค้นใหม่ใช้ตัวนี้ ไม่ใช้ `TextInput` เปล่า · `onChange` ได้ข้อความตรง ๆ
+ * 🪤 `className` ลงที่ **ตัวครอบ** (ความกว้าง/ระยะ เช่น `max-w-xs`) · ของช่องเอง = `inputClassName`
+ */
+export function SearchInput({
+  value,
+  onChange,
+  className = "",
+  inputClassName = "",
+  ...rest
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & {
+  value: string;
+  onChange: (v: string) => void;
+  inputClassName?: string;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const showClear = value !== "" && !rest.disabled && !rest.readOnly;
+  return (
+    <div className={`group/clr relative w-full ${className}`}>
+      <input
+        {...rest}
+        ref={inputRef}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`${inputCls} ${showClear ? CLEAR_PAD : ""} ${inputClassName}`}
+      />
+      {showClear && <ClearBtn label="ล้างคำค้น" onClear={() => { onChange(""); inputRef.current?.focus(); }} />}
+    </div>
+  );
+}
+
 /**
  * dropdown พิมพ์ค้นหาได้ (combobox) — สำหรับรายการยาว เช่น ลูกค้า/คู่ค้าหลายราย
  * ★ D185 — ใช้ในแถวตารางได้แล้ว (รายการลอยพ้นกรอบเลื่อนของตาราง) · `emptyLabel` = มีทางล้างค่ากลับเป็นว่าง
@@ -353,6 +415,8 @@ const floatCls = "fixed z-50 overflow-y-auto rounded-lg border border-line bg-ca
  * คีย์บอร์ด (กติกาอยู่ที่ `comboKey` ใน keyboard.ts · มีเทสคุม):
  *   พิมพ์ = กรอง · ↓ ↑ เลื่อนไฮไลต์ (รายการเลื่อนตาม) · Enter = เลือกแล้วอยู่ช่องเดิม ·
  *   Tab = เลือกแล้วไปช่องถัดไป (เฉพาะเมื่อพิมพ์/กดลูกศรแล้ว) · Esc = ปิดรายการ
+ * ปุ่ม × (D237) = ล้างทั้งคำที่พิมพ์และค่าที่เลือกไว้ → `onChange("")` แล้วเปิดรายการรอเลือกใหม่
+ *   🚨 ผู้เรียกต้องรับค่าว่างได้เสมอ (ปุ่มบันทึกปิด/บอกว่ายังขาดอะไร) — ห้ามถือว่าเลือกแล้วว่างไม่ได้
  */
 export function Combobox({
   options,
@@ -392,6 +456,8 @@ export function Combobox({
   const inputRef = useRef<HTMLInputElement>(null);
   const float = useFloat(inputRef, open);
   const selected = options.find((o) => o.value === value);
+  // ตัวที่เลือกอยู่แต่หาไม่เจอในรายการ (ถูกลบไปแล้ว) ช่องดูว่าง — ไม่ต้องมี ×
+  const showClear = (open && query !== "") || !!(selected && selected.value !== "");
 
   useEffect(() => {
     function onDoc(e: MouseEvent) {
@@ -426,10 +492,18 @@ export function Combobox({
     onChange(v);
     close();
   }
+  function clear() {
+    if (value !== "") onChange("");
+    inputRef.current?.focus(); // โฟกัสก่อน (openList ตั้งไฮไลต์ตามค่าเก่า) แล้วค่อยทับด้วยสถานะว่าง
+    setOpen(true);
+    setQuery("");
+    setTouched(false);
+    setHi(0);
+  }
 
   return (
     <div
-      className="relative"
+      className="group/clr relative"
       ref={ref}
       onBlur={(e) => {
         // โฟกัสออกจากช่องนี้ (เช่น กด Tab) = ปิดรายการ · เดิมค้างเปิดบังช่องถัดไป
@@ -440,7 +514,7 @@ export function Combobox({
         {...inputAttrs}
         ref={inputRef}
         aria-label={aria["aria-label"]}
-        className={`${inputCls} ${className ?? ""}`}
+        className={`${inputCls} ${showClear ? CLEAR_PAD : ""} ${className ?? ""}`}
         role="combobox"
         aria-expanded={open}
         aria-controls={listId}
@@ -474,6 +548,7 @@ export function Combobox({
           }
         }}
       />
+      {showClear && <ClearBtn onClear={clear} />}
       {open && float && (
         <div
           ref={listRef}
@@ -519,8 +594,12 @@ export function Combobox({
  * ★ คีย์บอร์ด: พิมพ์ = กรองรายการ (ยังไม่ไฮไลต์) · ↓ ↑ เลือกรายการ · Enter = ใช้รายการที่ไฮไลต์ ถ้ายังไม่ไฮไลต์
  *   Enter ไหลต่อ (หน้าบันทึกบิล = เพิ่มแถว) · Esc ปิดรายการ (ไม่ปิดป๊อปอัพที่ครอบ)
  * ★ `data-enter="own"` ติดมาเอง — Enter ในป๊อปอัพไม่ส่งฟอร์ม (เหมือนช่อง list= เดิม · modal.tsx)
+ * ★ ปุ่ม × (D237) ล้างข้อความทั้งช่องแล้วเปิดรายการทั้งหมด · ช่องที่ disabled/readOnly ไม่มี ×
+ * ★ ตัวเลือกเป็น `{ value, label }` ได้ (เช่น รหัส + ชื่อ) — ค้นเจอทั้งสองอย่าง ค่าที่ลงช่องคือ `value`
  * ★ props อื่นของ `<input>` (เช่น `data-item-first`, placeholder) ส่งต่อให้ช่องตรง ๆ
  */
+export type SuggestOption = { value: string; label: string };
+const SUGGEST_MAX = 50;
 export function SuggestInput({
   value,
   onChange,
@@ -529,12 +608,15 @@ export function SuggestInput({
   className,
   onKeyDown,
   onFocus,
+  inputRef: outerRef,
   ...rest
 }: Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "list"> & {
   value: string;
   onChange: (v: string) => void;
   /** รายการแนะนำ (ไม่บังคับเลือก) */
-  options: readonly string[];
+  options: readonly (string | SuggestOption)[];
+  /** ให้ผู้เรียกสั่งโฟกัสช่องได้ (เช่น บันทึกแล้วเจอว่ายังไม่กรอกหมวด) */
+  inputRef?: React.RefObject<HTMLInputElement | null>;
   /** ⚠️ เลิกใช้ — เดิมผูก `<datalist>` ด้วย id (D185 ไม่ใช้ datalist แล้ว) · รับไว้ให้ที่เรียกเดิมไม่ต้องแก้ */
   listId?: string;
 }) {
@@ -542,14 +624,22 @@ export function SuggestInput({
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(-1);
   const ref = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const ownRef = useRef<HTMLInputElement>(null);
+  const inputRef = outerRef ?? ownRef;
   const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const float = useFloat(inputRef, open);
+  const showClear = value !== "" && !rest.disabled && !rest.readOnly;
 
   const q = value.trim().toLowerCase();
   // ★ ตัดตัวที่ตรงเป๊ะกับที่พิมพ์ออก (ไม่มีอะไรให้เลือกเพิ่ม) · จำกัด 50 รายการ (ประวัติชื่อสินค้ามีเป็นพัน)
-  const filtered = (q ? suggestions.filter((v) => v.toLowerCase().includes(q) && v.toLowerCase() !== q) : [...suggestions]).slice(0, 50);
+  //   D237 — เกินเพดานต้องบอกท้ายรายการ ไม่งั้นคนที่ไล่ดูเฉย ๆ เข้าใจว่า "ไม่มีในทะเบียน"
+  const all = suggestions.map((o) => (typeof o === "string" ? { value: o, label: o } : o));
+  const matched = q
+    ? all.filter((o) => o.value.toLowerCase() !== q && (o.value.toLowerCase().includes(q) || o.label.toLowerCase().includes(q)))
+    : all;
+  const filtered = matched.slice(0, SUGGEST_MAX);
+  const more = matched.length - filtered.length;
   const show = open && float && filtered.length > 0;
 
   useEffect(() => {
@@ -559,17 +649,18 @@ export function SuggestInput({
 
   function close() { setOpen(false); setHi(-1); }
   function pick(v: string) { onChange(v); close(); }
+  function clear() { onChange(""); inputRef.current?.focus(); setOpen(true); setHi(-1); }
 
   return (
     <div
-      className="relative"
+      className="group/clr relative"
       ref={ref}
       onBlur={(e) => { if (!ref.current?.contains(e.relatedTarget as Node | null)) close(); }}
     >
       <input
         {...rest}
         ref={inputRef}
-        className={`${inputCls} ${className ?? ""}`}
+        className={`${inputCls} ${showClear ? CLEAR_PAD : ""} ${className ?? ""}`}
         role="combobox"
         aria-expanded={!!show}
         aria-controls={listId}
@@ -585,7 +676,7 @@ export function SuggestInput({
           const act = comboKey(e.key, { open: !!show, hi, count: filtered.length, touched: hi >= 0 });
           if (act?.type === "open") { e.preventDefault(); setOpen(true); setHi(0); }
           else if (act?.type === "move") { e.preventDefault(); setHi(act.hi); }
-          else if (act?.type === "pick") { if (act.stay) e.preventDefault(); pick(filtered[act.index]); }
+          else if (act?.type === "pick") { if (act.stay) e.preventDefault(); pick(filtered[act.index].value); }
           else if (act?.type === "close") {
             if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); }
             close();
@@ -593,11 +684,12 @@ export function SuggestInput({
           onKeyDown?.(e);
         }}
       />
+      {showClear && <ClearBtn onClear={clear} />}
       {show && (
         <div ref={listRef} id={listId} role="listbox" style={float} className={floatCls}>
-          {filtered.map((v, i) => (
+          {filtered.map((o, i) => (
             <button
-              key={v}
+              key={i}
               id={`${listId}-${i}`}
               data-i={i}
               type="button"
@@ -606,12 +698,13 @@ export function SuggestInput({
               tabIndex={-1}
               onMouseDown={(e) => e.preventDefault()}
               onMouseEnter={() => setHi(i)}
-              onClick={() => pick(v)}
+              onClick={() => pick(o.value)}
               className={`block w-full px-3 py-2 text-left text-sm text-ink pointer-coarse:min-h-[44px] ${i === hi ? "bg-raised" : ""}`}
             >
-              {v}
+              {o.label}
             </button>
           ))}
+          {more > 0 && <div className="px-3 py-2 text-xs text-faint">ยังมีอีก {more} รายการ — พิมพ์เพื่อค้น</div>}
         </div>
       )}
     </div>

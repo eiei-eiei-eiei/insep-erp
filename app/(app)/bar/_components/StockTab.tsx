@@ -14,7 +14,7 @@ import {
   type ReceiveDraft, type NewItemDraft, type NewItemRow, type CountDraft, type ItemEditDraft, type QtyUnit,
 } from "@/lib/bar/stockBatch";
 import {
-  CellCheck, TextBtn, Card, TextInput, NumBox, Select, Field, Badge, Empty, Modal, ModalCancel, Combobox, fmt, useSaver,
+  CellCheck, TextBtn, Card, TextInput, NumBox, Select, Field, Badge, Empty, Modal, ModalCancel, Combobox, fmt, useSaver, SearchInput,
 } from "@/lib/shared/ui";
 import {
   STOCK_VIEW_LABEL, parseStockView, itemPasses, countPasses, countRowFilled, visibleRows,
@@ -306,23 +306,8 @@ function SearchBar<F extends string>({
   const filtering = query.trim() !== "" || filter !== (Object.keys(labels)[0] as F);
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
-      <div className="relative min-w-48 flex-1">
-        <TextInput
-          value={query}
-          onChange={(e) => onQuery(e.target.value)}
-          placeholder="ค้นชื่อวัตถุดิบ…"
-          aria-label="ค้นชื่อวัตถุดิบ"
-        />
-        {query && (
-          <TextBtn tone="inherit"
-            type="button"
-            aria-label="ล้างคำค้น"
-            onClick={() => onQuery("")}
-            className="absolute right-1 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-muted hover:text-ink"
-          >
-            ✕
-          </TextBtn>
-        )}
+      <div className="min-w-48 flex-1">
+        <SearchInput value={query} onChange={onQuery} placeholder="ค้นชื่อวัตถุดิบ…" aria-label="ค้นชื่อวัตถุดิบ" />
       </div>
       <div className="flex flex-wrap gap-1">
         {(Object.keys(labels) as F[]).map((f) => (

@@ -11,7 +11,7 @@
  *    ที่นี่แค่วาด — server action ตรวจซ้ำด้วยฟังก์ชันตัวเดียวกันก่อนเรียก RPC
  */
 
-import { Modal, ModalCancel, useConfirm } from "@/lib/shared/ui";
+import { Modal, ModalCancel, useConfirm, SuggestInput } from "@/lib/shared/ui";
 import { useState } from "react";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import {
@@ -432,6 +432,9 @@ function PayModal({
     );
   }
 
+  const catOptions = [...new Set([DEFAULT_TAX_CAT[row.kind], DEFAULT_SURCHARGE_CAT, ...expenseCats])];
+  const payeeOptions = [...new Set([DEFAULT_TAX_PAYEE, ...contacts.map((c) => c.name)])];
+
   return (
     // ไม่ส่ง onSubmit — บันทึกจ่ายภาษี = เงินออก ต้องกดปุ่มเอง (Enter ไม่ทำอะไร)
     <Modal
@@ -466,17 +469,17 @@ function PayModal({
             </Select>
           </Field>
           <Field label="หมวดหมู่รายจ่าย">
-            <TextInput list="taxpay-cat" value={category} onChange={(e) => setCategory(e.target.value)} placeholder={DEFAULT_TAX_CAT[row.kind]} />
+            <SuggestInput options={catOptions} value={category} onChange={setCategory} placeholder={DEFAULT_TAX_CAT[row.kind]} />
           </Field>
           <Field label="จ่ายให้ (คู่ค้า)">
-            <TextInput list="taxpay-payee" value={contactName} onChange={(e) => setContactName(e.target.value)} placeholder={DEFAULT_TAX_PAYEE} />
+            <SuggestInput options={payeeOptions} value={contactName} onChange={setContactName} placeholder={DEFAULT_TAX_PAYEE} />
           </Field>
           <Field label="เบี้ยปรับ/เงินเพิ่ม (ถ้ายื่นช้า)">
             <NumBox value={surcharge} onChange={setSurcharge} blankZero />
           </Field>
           {sur > 0 && (
             <Field label="หมวดของเบี้ยปรับ (ต้องแยกจากตัวภาษี)">
-              <TextInput list="taxpay-cat" value={surchargeCategory} onChange={(e) => setSurchargeCategory(e.target.value)} />
+              <SuggestInput options={catOptions} value={surchargeCategory} onChange={setSurchargeCategory} />
             </Field>
           )}
           <Field label="หมายเหตุ (ไม่บังคับ)">
@@ -488,18 +491,6 @@ function PayModal({
         <p className="mt-3 text-xs text-faint">
           คำอธิบายบนบิล: {taxPayBillDescription(row.kind as TaxKind, row.period, { note, amount: amt, computed: row.amount })}
         </p>
-
-        {/* datalist: id ต้องไม่ซ้ำกับแท็บอื่นที่ mount ค้างอยู่ (บทเรียน D77) */}
-        <datalist id="taxpay-cat">
-          {[...new Set([DEFAULT_TAX_CAT[row.kind], DEFAULT_SURCHARGE_CAT, ...expenseCats])].map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
-        <datalist id="taxpay-payee">
-          {[...new Set([DEFAULT_TAX_PAYEE, ...contacts.map((c) => c.name)])].map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
 
         {sur > 0 && (
           <p className="mt-3 rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">

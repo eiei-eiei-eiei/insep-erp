@@ -27,7 +27,7 @@ import { customerLabel } from "@/lib/bar/customerName";
 import { recipeLines, refsOf } from "@/lib/bar/houseSlot";
 import { buildReceipt } from "@/lib/bar/receipt";
 import {
-  TextBtn, Card, TextInput, NumBox, Select, Combobox, MissingHint, Badge, Empty, Modal, ModalCancel, fmt, useSaver, useConfirm,
+  TextBtn, Card, TextInput, NumBox, Select, Combobox, MissingHint, Badge, Empty, Modal, ModalCancel, fmt, useSaver, useConfirm, SearchInput, SuggestInput,
 } from "@/lib/shared/ui";
 import {
   IconPrint, IconTrash, IconClose, IconMoney, IconCheck, IconPlus, IconAlert,
@@ -596,9 +596,9 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
             </div>
 
             <div className="mb-3 flex flex-wrap items-center gap-2">
-              <TextInput
+              <SearchInput
                 value={q}
-                onChange={(e) => setQ(e.target.value)}
+                onChange={setQ}
                 placeholder="ค้นชื่อ · โน้ต · แก้ว · วิธีชง"
                 className="max-w-xs"
               />
@@ -1702,12 +1702,7 @@ function NewMenuModal({
         />
 
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          <TextInput value={glass} onChange={(e) => setGlass(e.target.value)} placeholder="แก้วที่ใช้ เช่น coupe" list="bar-glass" />
-          <datalist id="bar-glass">
-            {[...new Set(boot.menus.map((m) => m.glass).filter(Boolean))].map((g) => (
-              <option key={String(g)} value={String(g)} />
-            ))}
-          </datalist>
+          <SuggestInput value={glass} onChange={setGlass} options={[...new Set(boot.menus.map((m) => m.glass ?? "").filter(Boolean))]} placeholder="แก้วที่ใช้ เช่น coupe" />
           <TextInput value={note} onChange={(e) => setNote(e.target.value)} placeholder="โน้ต เช่น ของพี่โอ๊ต ลดเวอร์มุท" />
         </div>
         <TextInput

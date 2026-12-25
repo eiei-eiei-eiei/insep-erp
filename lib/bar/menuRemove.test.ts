@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import {
   menuRemoveState, menuDeleteConfirm, menuToggleDoneText, menuDeletedText, inactiveToggleLabel,
-  MENU_USED_REASON, MENU_USAGE_LOADING, MENU_USAGE_UNKNOWN,
+  deleteBlockedShort, menuRemoveNotes, MENU_USED_REASON, MENU_USAGE_LOADING, MENU_USAGE_UNKNOWN,
 } from "./menuRemove";
 
 /** golden B29 — ลบ/ปิดใช้เมนูบาร์ (D138 · 0096) */
@@ -39,6 +39,30 @@ describe("B29 menuRemoveState — ปุ่มบนแถวเมนู", () =
 
   it("เมนูที่ปิดใช้อยู่ → ปุ่มเป็น เปิดใช้", () => {
     expect(menuRemoveState({ ...base, active: false }).toggleLabel).toBe("เปิดใช้");
+  });
+});
+
+describe("B29 เหตุผลที่ลบไม่ได้ ขึ้นครั้งเดียวเหนือตาราง (D238)", () => {
+  const row = (used: boolean | null, loading = false, canConfig = true) => menuRemoveState({ ...base, used, canConfig }, loading);
+
+  it("หลายแถวเหตุผลเดียวกัน = ขึ้นครั้งเดียว · ใต้ปุ่มมีคำสั้นที่ตรงกับหมายเหตุ", () => {
+    const notes = menuRemoveNotes([row(true), row(true), row(false)]);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain(MENU_USED_REASON);
+    expect(notes[0]).toContain(deleteBlockedShort(MENU_USED_REASON)!);
+  });
+
+  it("🚨 ตรวจไม่ได้ต้องบอกบนจอ · กำลังตรวจมีแค่คำสั้น", () => {
+    expect(menuRemoveNotes([row(null)])).toEqual([MENU_USAGE_UNKNOWN]);
+    expect(deleteBlockedShort(MENU_USAGE_UNKNOWN)).toBe("ตรวจไม่ได้");
+    expect(menuRemoveNotes([row(null, true)])).toEqual([]);
+    expect(deleteBlockedShort(MENU_USAGE_LOADING)).toBe("กำลังตรวจ…");
+  });
+
+  it("ลบได้ / ไม่มีสิทธิ์ลบ = ไม่มีหมายเหตุ", () => {
+    expect(deleteBlockedShort(null)).toBeNull();
+    expect(menuRemoveNotes([row(false)])).toEqual([]);
+    expect(menuRemoveNotes([row(true, false, false)])).toEqual([]);
   });
 });
 

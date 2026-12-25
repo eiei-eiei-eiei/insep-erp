@@ -1,12 +1,12 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import type { BarBoot } from "../data";
 import type { CartLine } from "@/lib/bar/types";
 import { barTotals } from "@/lib/bar/totals";
 import { buildReceipt } from "@/lib/bar/receipt";
 import { customerLabel } from "@/lib/bar/customerName";
-import { TextBtn, Card, TextInput, Field, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { TextBtn, Card, Field, Badge, Empty, fmt, useSaver, useConfirm, SearchInput } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction, voidTaxInvoiceAction, vatFiledMonthsAction, voidCreditNoteAction } from "../actions";
 import {
@@ -133,13 +133,17 @@ export function HistoryTab({
 
   // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 300 บิล · ค้นใหม่ (เปลี่ยนช่วง/กดค้น) = กลับไปเริ่ม 300 · โหลดซ้ำหลังแก้บิล = คงจำนวนเดิม
   const [limit, setLimit] = useState(SALE_STEP);
-  async function search(lim = SALE_STEP) {
+  /** ครั้งค้นล่าสุด — ค้นซ้อนกัน (Enter แล้วกด × ทันที) ต้องได้ผลของครั้งสุดท้าย ไม่ใช่ตัวที่ตอบช้ากว่า */
+  const searchSeq = useRef(0);
+  async function search(lim = SALE_STEP, text = q) {
     if (period.error) return;
+    const seq = ++searchSeq.current;
     setLimit(lim);
     setBusy(true);
     setMsg(null);
     try {
-      const r = await searchSalesAction(entityId, { from, to, q, limit: lim });
+      const r = await searchSalesAction(entityId, { from, to, q: text, limit: lim });
+      if (seq !== searchSeq.current) return;
       if (!r.ok) {
         setMsg({ ok: false, text: r.error ?? "ค้นไม่สำเร็จ" });
         return;
@@ -156,7 +160,7 @@ export function HistoryTab({
       setCreditNotes((d.creditNotes ?? []).map(barCnFromRow));
       setLoaded(true);
     } finally {
-      setBusy(false);
+      if (seq === searchSeq.current) setBusy(false);
     }
   }
 
@@ -381,7 +385,13 @@ export function HistoryTab({
         <PeriodPicker value={period.value} onChange={period.setValue} today={period.today} withDay clampToToday dateLabel="วันขาย" />
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <Field label="ค้น (เลขบิล · ชื่อโต๊ะ · ช่องทาง · เลขใบเสร็จ)">
-            <TextInput value={q} onChange={(e) => setQ(e.target.value)} />
+            <SearchInput
+              value={q}
+              // D238 — ล้างช่อง (× หรือลบจนหมด) = กลับไปแสดงทุกบิลทันที · Enter = ค้น
+              onChange={(v) => { setQ(v); if (v === "" && q !== "") void search(SALE_STEP, ""); }}
+              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void search(); } }}
+              enterKeyHint="search"
+            />
           </Field>
           <Button
             type="button"

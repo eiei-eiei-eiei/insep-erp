@@ -484,7 +484,7 @@ function CustomItemModal({ onClose, onAdd, isVat }: { onClose: () => void; onAdd
             </div>
             {isVat && price !== "" && vatType === "excl" && <div className="mt-1 text-xs text-faint">= รวม VAT ฿{fmt(priceIncl)} (จะใส่ราคานี้ลงตะกร้า)</div>}
           </div>
-          <div className="text-xs text-faint">สินค้านอกระบบไม่ตัดสต็อก (ไม่มีใน sale_menu) — ใช้กับงานสั่งทำ/บริการ</div>
+          <div className="text-xs text-faint">สินค้านอกระบบไม่ตัดสต็อก (ไม่มีในเมนูขาย) — ใช้กับงานสั่งทำ/บริการ</div>
           {err && <div className="rounded-lg bg-crit-bg px-3 py-2 text-xs text-crit">{err}</div>}
         </div>
       </div>

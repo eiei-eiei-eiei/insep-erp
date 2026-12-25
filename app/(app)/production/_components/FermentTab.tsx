@@ -82,11 +82,13 @@ export function FermentTab({
   }, [date, entityId]);
 
   const validRows = rows.filter((r) => r.material_id && r.amount);
+  // D237 — ช่องวัตถุดิบล้างได้ด้วย × แล้ว: แถวที่มีจำนวนแต่ไม่มีวัตถุดิบเคยถูกข้ามเงียบ ๆ ตอนบันทึก (เบิกขาด) ⇒ ต้องเลือกหรือลบแถวก่อน
+  const noMaterial = rows.some((r) => !r.material_id && r.amount);
   // หลังบันทึก rows + containerQty ถูกล้าง (onOk ใน submit) → กลับเป็น false เอง
   useUnsaved(rows.some((r) => r.material_id || r.amount) || containerQty !== "", "ลงหมัก");
 
   function submit() {
-    if (!productName || !batch || validRows.length === 0) return;
+    if (!productName || !batch || validRows.length === 0 || noMaterial) return;
     run(
       () =>
         saveFermentAction({ entityId,
@@ -114,7 +116,7 @@ export function FermentTab({
   return (
     <div className="space-y-5">
       {confirmNode}
-    <Card title="ลงหมัก (Log_Ferment + เบิกวัตถุดิบอัตโนมัติ)">
+    <Card title="ลงหมัก (เบิกวัตถุดิบให้อัตโนมัติ)">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="วันที่ลงหมัก">
           <TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -210,7 +212,7 @@ export function FermentTab({
         <SaveButton
           pending={pending}
           onClick={submit}
-          disabled={!productName || !batch || validRows.length === 0}
+          disabled={!productName || !batch || validRows.length === 0 || noMaterial}
         >
           ลงหมัก
         </SaveButton>
@@ -219,6 +221,7 @@ export function FermentTab({
             { label: "ชื่อสุรา", ok: !!productName },
             { label: "รหัส Batch", ok: !!batch },
             { label: "วัตถุดิบอย่างน้อย 1 รายการ (ใส่จำนวนด้วย)", ok: validRows.length > 0 },
+            { label: "วัตถุดิบของแถวที่ใส่จำนวนไว้ (หรือลบแถวนั้น)", ok: !noMaterial },
           ]}
         />
       </div>

@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react";
 import { getItemHistoryAction, searchPriceHistoryAction } from "../actions";
 import type { Bootstrap } from "./types";
-import { Card, Combobox, Field, RowBtn, TextInput, fmt, todayISO, useRead, LoadError } from "./ui";
-import { CellCheck } from "@/lib/shared/ui";
+import { Card, Combobox, Field, RowBtn, fmt, todayISO, useRead, LoadError } from "./ui";
+import { CellCheck, SearchInput } from "@/lib/shared/ui";
 import { showToast } from "@/lib/shared/toast";
 import { useDataVersion } from "@/lib/shared/dataChanged";
 import { copyText, downloadXlsx } from "@/lib/shared/tableExport";
@@ -108,20 +108,16 @@ export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entity
   const jobOptions = useMemo(() => withAll(hist?.itemJobs ?? []), [hist]);
   const categoryOptions = useMemo(() => withAll(hist?.itemCategories ?? []), [hist]);
 
-  const clearBtn = (show: boolean, onClear: () => void, what: string) =>
-    show && <button type="button" onClick={onClear} aria-label={`ล้าง${what}`} title={`ล้าง = ทุก${what}`} className="rounded border border-line px-2 py-1 text-muted hover:bg-raised">✕</button>;
+  // ล้าง (× ในช่อง) = ทุกคู่ค้า/งาน/หมวด
   const pick = (value: string, set: (v: string) => void, options: { value: string; label: string }[], what: string) => (
-    <div className="flex items-center gap-1">
-      <div className="min-w-0 flex-1"><Combobox options={options} value={value} onChange={set} placeholder={`พิมพ์ค้น${what}…`} /></div>
-      {clearBtn(!!value, () => set(""), what)}
-    </div>
+    <Combobox options={options} value={value} onChange={set} placeholder={`พิมพ์ค้น${what}…`} />
   );
 
   return (
     <div className="space-y-4">
       <Card title="ค้นประวัติราคาสินค้า/วัตถุดิบ">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Field label="ชื่อสินค้า (พิมพ์เพื่อกรองทันที)"><TextInput value={itemName} onChange={(e) => setItemName(e.target.value)} placeholder="พิมพ์ชื่อสินค้า…" /></Field>
+          <Field label="ชื่อสินค้า"><SearchInput value={itemName} onChange={setItemName} placeholder="พิมพ์ชื่อสินค้า…" /></Field>
           <Field label="คู่ค้า">{pick(contact, setContact, contactOptions, "คู่ค้า")}</Field>
           <Field label="งาน">{pick(job, setJob, jobOptions, "งาน")}</Field>
           <Field label="หมวด">{pick(category, setCategory, categoryOptions, "หมวด")}</Field>

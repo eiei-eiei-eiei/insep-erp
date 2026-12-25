@@ -3,7 +3,7 @@
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Card, Field, NumBox, SaveButton, Select, TextInput, TextBtn, useSaver, Empty, Modal, ModalCancel } from "@/lib/shared/ui";
+import { Card, Field, NumBox, SaveButton, Select, TextInput, TextBtn, useSaver, Empty, Modal, ModalCancel, SearchInput } from "@/lib/shared/ui";
 import { WAGE_LABEL, wageSwitchWarning, wageUnit } from "@/lib/payroll/workDays";
 import { saveEmployeeAction } from "../actions";
 import type { EmployeeRow } from "../data";
@@ -63,7 +63,7 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
     <div className="space-y-4">
       <Card title={`พนักงาน (${rowsAll.length})`}>
         <div className="mb-3 flex items-center gap-2">
-          <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นชื่อพนักงาน…" />
+          <SearchInput value={q} onChange={setQ} placeholder="ค้นชื่อพนักงาน…" />
           <Button
             onClick={() => setEdit(blank())}
             tone="primary"

@@ -5,9 +5,7 @@
  *
  * 🚨 เดิมสองหน้ามีช่องสูตรคนละชุดที่ก๊อปกันมา (หน้าขายไม่มีปุ่มลบบรรทัด/ไม่โชว์ต้นทุน) — ตอนนี้ชุดเดียว
  *    ห้ามก๊อปกลับไปแยกอีก (บทเรียน billItems D42 · แก้ที่หนึ่งแล้วอีกที่ไม่ตาม)
- * ★ ช่องวัตถุดิบ **พิมพ์ค้นได้** (ผู้ใช้ขอ — ไล่หาในรายการยาวยาก) — `<datalist>` ของเบราว์เซอร์
- *   ขึ้นตัวเลือกตามที่พิมพ์ ใช้ได้ทั้งคอมและมือถือ · id ของ datalist มาจาก `useId()`
- *   🪤 id ซ้ำข้ามแท็บที่ mount ค้าง = ผูกเข้ารายการของอีกแท็บเงียบ ๆ (D77)
+ * ★ ช่องวัตถุดิบ **พิมพ์ค้นได้** (ผู้ใช้ขอ — ไล่หาในรายการยาวยาก) — `SuggestInput` ตัวกลาง (D237 แทน `<datalist>`)
  * 🚨 พิมพ์ไม่ตรงวัตถุดิบไหน = **ยังไม่ได้เลือก** และบอกบนจอ — ไม่เดาจากคำบางส่วน (`matchRef`)
  * ★ การตัดสิน/สูตรทั้งหมดอยู่ที่ lib/bar/menuPricing.ts (golden B19) — ที่นี่แค่วาด
  *
@@ -21,7 +19,7 @@
  * · บรรทัดอ้าง **ชุดตกแต่ง** ได้ (กดปุ่มลัด ตกแต่ง หรือพิมพ์ชื่อชุด) — ช่องจำนวน = จำนวน *ชุด* ไม่ใช่หน่วยวัตถุดิบ
  *   ⇒ ไม่มีปุ่ม 15/30/45/60 (เป็น ml) · บอกใต้บรรทัดว่า 1 ชุดตอนนี้ตัดอะไร
  */
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BarGarnish, BarItem, HouseSlot } from "@/lib/bar/types";
 import { blankRecipeRow, cleanRecipe, danglingRows, duplicateRows, type RecipeDraftRow } from "@/lib/bar/recipe";
 import {
@@ -36,7 +34,7 @@ import {
 import { garnishContent, resolveRecipe, slotOption } from "@/lib/bar/houseSlot";
 import { garnishOption } from "@/lib/bar/menuPricing";
 import { applyPick, quickChips, type QuickChip, type QuickPick } from "@/lib/bar/quickPick";
-import { TextBtn, Help, NumBox, TextInput, fmt } from "@/lib/shared/ui";
+import { TextBtn, Help, NumBox, SuggestInput, fmt } from "@/lib/shared/ui";
 import { Button } from "@/lib/shared/page";
 
 const TARGET_KEY = "bar:targetCostPct";
@@ -69,7 +67,6 @@ export function RecipeEditor({
   price: number | "";
   onUsePrice: (p: number) => void;
 }) {
-  const listId = useId();
   const box = useRef<HTMLDivElement>(null);
   const [focusAt, setFocusAt] = useState<number | null>(null);
   const active = items.filter((it) => it.active !== false);
@@ -77,6 +74,7 @@ export function RecipeEditor({
   const bySlot = new Map(slots.map((s) => [s.slotId, s]));
   const byGarnish = new Map(garnishes.map((g) => [g.garnishId, g]));
   const refs = { slots, garnishes };
+  const options = [...slots.map(slotOption), ...active.map(itemLabel), ...garnishes.map(garnishOption)];
   const setRow = (i: number, patch: Partial<RecipeDraftRow>) =>
     setRows((p) => p.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
@@ -120,17 +118,6 @@ export function RecipeEditor({
     <div ref={box}>
       <div className="mt-3 text-sm font-medium text-muted">สูตร (ตัดสต็อกตามนี้)</div>
       <QuickBar chips={chips} onPick={pick} />
-      <datalist id={listId}>
-        {slots.map((s) => (
-          <option key={s.slotId} value={slotOption(s)} />
-        ))}
-        {active.map((it) => (
-          <option key={it.itemId} value={itemLabel(it)} />
-        ))}
-        {garnishes.map((g) => (
-          <option key={g.garnishId} value={garnishOption(g)} />
-        ))}
-      </datalist>
       {rows.map((r, i) => {
         const slot = r.slotId ? bySlot.get(r.slotId) : undefined;
         const garnish = r.garnishId ? byGarnish.get(r.garnishId) : undefined;
@@ -146,13 +133,13 @@ export function RecipeEditor({
           <div key={i} className="mt-2">
             <div className="flex flex-wrap items-center gap-2">
               <div className="min-w-40 flex-1">
-                <TextInput
+                <SuggestInput
                   value={shown}
-                  list={listId}
+                  options={options}
                   placeholder="พิมพ์ชื่อวัตถุดิบ / เหล้าประจำบ้าน / ชุดตกแต่ง…"
-                  onChange={(e) => {
-                    const m = matchRef(e.target.value, active, refs);
-                    setRow(i, { text: e.target.value, itemId: m.itemId, slotId: m.slotId, garnishId: m.garnishId });
+                  onChange={(v) => {
+                    const m = matchRef(v, active, refs);
+                    setRow(i, { text: v, itemId: m.itemId, slotId: m.slotId, garnishId: m.garnishId });
                   }}
                 />
               </div>

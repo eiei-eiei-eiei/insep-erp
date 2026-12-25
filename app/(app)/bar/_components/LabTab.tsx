@@ -28,7 +28,7 @@ import {
 } from "@/lib/bar/lab";
 import {
   TextBtn, Card, TextInput, NumBox, Select, Field, Badge, Empty, Modal, ModalCancel, Combobox, SuggestInput, LoadError,
-  fmt, useSaver, useRead, useConfirm,
+  fmt, useSaver, useRead, useConfirm, SearchInput,
 } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
@@ -186,7 +186,7 @@ function RecipesView({
           ＋ ลองสูตรใหม่
         </Button>
         <div className="min-w-48 flex-1">
-          <TextInput value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ค้นชื่อสูตร…" aria-label="ค้นชื่อสูตร" />
+          <SearchInput value={query} onChange={setQuery} placeholder="ค้นชื่อสูตร…" aria-label="ค้นชื่อสูตร" />
         </div>
         <div className="flex flex-wrap gap-1">
           {RECIPE_FILTERS.map((f) => (

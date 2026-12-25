@@ -216,7 +216,7 @@ export function DistillTab({
         }
         return res;
       },
-      `ปิด batch ${batch} แล้ว (log_distill 1 แถว)`,
+      `ปิด batch ${batch} แล้ว`,
     );
   }
 
@@ -379,7 +379,7 @@ export function DistillTab({
       )}
 
       {batch && (
-        <Card title="ปิด Batch (log_distill 1 แถว — กฎ ภส.)">
+        <Card title="ปิด Batch (ปิดได้ครั้งเดียวต่อ batch — กฎ ภส.)">
           <p className="mb-3 text-sm text-muted">
             สรุปจากค่าจบหม้อ {summary.count} หม้อ — ปริมาณหัวใจ{" "}
             <b>{summary.totalVol.toFixed(2)}</b> ล. · ดีกรี@20 เฉลี่ยถ่วงน้ำหนัก{" "}

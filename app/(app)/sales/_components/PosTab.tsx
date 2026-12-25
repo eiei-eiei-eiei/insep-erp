@@ -10,7 +10,7 @@ import { posSaleAction, savePosWalkinContactAction, getSalesBootstrapAction } fr
 import { printSalesDocs, openPrintWindow } from "./print";
 import { IconCart, IconPlus } from "@/lib/shared/icons";
 import { can, toRole } from "@/lib/shared/roles";
-import { todayISO, TextBtn, TOUCH_44 } from "@/lib/shared/ui";
+import { todayISO, TextBtn, TOUCH_44, SearchInput } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
@@ -194,7 +194,7 @@ export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean 
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-semibold text-ink">สินค้า{isVat ? " (ราคารวม VAT)" : ""}</h2>
           <div className="w-44">
-            <TextInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="ค้นหาสินค้า…" />
+            <SearchInput value={search} onChange={setSearch} placeholder="ค้นหาสินค้า…" />
           </div>
         </div>
 

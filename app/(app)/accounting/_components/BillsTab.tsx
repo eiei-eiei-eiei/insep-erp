@@ -1,6 +1,6 @@
 "use client";
 
-import { useConfirm, SuggestInput, TextBtn } from "@/lib/shared/ui";
+import { useConfirm, SearchInput, SuggestInput, TextBtn } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { searchBillsAction, getBillDetailAction, voidTransactionAction, updateTransactionAction, getItemHistoryAction, updateLockedTxMetaAction } from "../actions";
@@ -131,12 +131,11 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
       {confirmNode}
       <Card title="ค้นบิล">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <Field label="ค้น (รายละเอียด · คู่ค้า · เลขใบกำกับ · เลขที่บิล)"><TextInput value={text} onChange={(e) => setText(e.target.value)} placeholder="พิมพ์เพื่อค้นทั้งช่วงเวลา…" /></Field>
+          {/* D238 — ป้ายสั้นบรรทัดเดียว (เดิมยาว 2 บรรทัด ช่องเหลื่อมกับช่องข้าง ๆ) · มือถือเต็มแถว */}
+          <div className="col-span-2 md:col-span-1"><Field label="ค้นหา"><SearchInput value={text} onChange={setText} placeholder="รายละเอียด · คู่ค้า · เลขที่" /></Field></div>
           <Field label="คู่ค้า">
-            <div className="flex items-center gap-1">
-              <div className="min-w-0 flex-1"><Combobox options={contactOptions} value={contact} onChange={setContact} placeholder="พิมพ์ค้นชื่อคู่ค้า…" /></div>
-              {contact && <TextBtn tone="muted" onClick={() => setContact("")} aria-label="ล้างคู่ค้า" title="ล้าง = ทุกคู่ค้า" className="rounded border border-line px-2 py-1 hover:bg-raised">✕</TextBtn>}
-            </div>
+            {/* ล้าง (× ในช่อง) = ทุกคู่ค้า */}
+            <Combobox options={contactOptions} value={contact} onChange={setContact} placeholder="พิมพ์ค้นชื่อคู่ค้า…" />
           </Field>
           <Field label="ประเภท"><Select value={type} onChange={(e) => setType(e.target.value)}><option value="">ทั้งหมด</option><option>รายรับ</option><option>รายจ่าย</option><option>โอนระหว่างบัญชี</option><option>เช็คราคา</option><option>{ADVANCE_TYPE}</option><option>{ADVANCE_REFUND_TYPE}</option></Select></Field>
           <div className="flex flex-col justify-end gap-1 text-sm">
@@ -295,8 +294,7 @@ function LockedMetaModal({ row, cats, accounts, onClose, onSaved }: {
       <p className="mb-3 text-sm text-muted">{systemTxLock(row as BillRow)}</p>
       <div className="grid gap-3">
         <Field label="หมวดหมู่">
-          <TextInput list="locked-meta-cat-list" value={category} onChange={(e) => setCategory(e.target.value)} />
-          <datalist id="locked-meta-cat-list">{cats.map((c) => (<option key={c} value={c} />))}</datalist>
+          <SuggestInput options={cats} value={category} onChange={setCategory} />
         </Field>
         <Field label="รายละเอียด"><TextInput value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
         <Field label="บัญชีเงิน">
@@ -520,13 +518,11 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
                   ? <><Select value={type} disabled><option value={PRICE_CHECK_TYPE}>{PRICE_CHECK_TYPE}</option></Select><p className="mt-0.5 text-xs text-faint">เปลี่ยนประเภทไม่ได้ — ซื้อจริงให้บันทึกบิลรายจ่ายใหม่</p></>
                   : <Select value={type} onChange={(e) => setType(e.target.value as "รายรับ" | "รายจ่าย")}><option value="รายจ่าย">รายจ่าย</option><option value="รายรับ">รายรับ</option></Select>}</Field>
               {!isPC && <Field label="หมวดหมู่">
-                <TextInput list="edit-cat-list" value={category} onChange={(e) => setCategory(e.target.value)} />
-                <datalist id="edit-cat-list">{cats.map((c) => (<option key={c} value={c} />))}{type === "รายจ่าย" && boot.forwardCats.filter((c) => !cats.includes(c)).map((c) => (<option key={c} value={c} />))}</datalist>
+                <SuggestInput options={type === "รายจ่าย" ? [...cats, ...boot.forwardCats.filter((c) => !cats.includes(c))] : cats} value={category} onChange={setCategory} />
               </Field>}
               {!isPC && <Field label="บัญชี"><Select value={accountName} onChange={(e) => setAccountName(e.target.value)}><option value="">— เลือก —</option>{accountOptions.map((a) => (<option key={a.account_name} value={a.account_name}>{a.account_name}</option>))}</Select></Field>}
               <Field label={isPC ? "คู่ค้า/ร้าน" : "คู่ค้า"}>
-                <TextInput list="edit-contact-list" value={contactName} onChange={(e) => setContactName(e.target.value)} />
-                <datalist id="edit-contact-list">{boot.contacts.map((c) => (<option key={c.contact_id} value={c.name} />))}</datalist>
+                <SuggestInput options={[...new Set(boot.contacts.map((c) => c.name))]} value={contactName} onChange={setContactName} />
                 {multiBranch && (
                   <Select value={effBranchId} onChange={(e) => setContactId(e.target.value)} className="mt-1">
                     {nameMatches.map((c) => (<option key={c.contact_id} value={c.contact_id}>สาขา {c.branch || "สำนักงานใหญ่"}</option>))}
@@ -548,7 +544,7 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
                 <tbody>
                   {items.map((it, i) => (
                     <tr key={i}>
-                      <td><TextInput value={it.itemName} onChange={(e) => setItem(i, { itemName: e.target.value })} placeholder="ชื่อสินค้า/บริการ" /></td>
+                      <td><SuggestInput options={itemHist.itemNames} value={it.itemName} onChange={(v) => setItem(i, { itemName: v })} placeholder="ชื่อสินค้า/บริการ" aria-label="ชื่อสินค้า/บริการ" /></td>
                       <td><SuggestInput options={itemCatOptions} value={it.itemCategory} onChange={(v) => setItem(i, { itemCategory: v })} placeholder="หมวดหมู่" aria-label="หมวดหมู่สินค้า" /></td>
                       <td><SuggestInput options={itemJobOptions} value={it.itemJob} onChange={(v) => setItem(i, { itemJob: v })} placeholder="งาน" aria-label="งาน" /></td>
                       <td><NumBox value={it.quantity} onChange={(v) => onQty(i, v)} /></td>

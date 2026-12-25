@@ -76,6 +76,7 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
   const [rEndAbv, setREndAbv] = useState("");
   const [rNote, setRNote] = useState("");
   const [rMats, setRMats] = useState<MatRow[]>([{ material_id: "", amount: "" }]);
+  const noMaterial = rMats.some((m) => !m.material_id && m.amount !== "");
   const [editRound, setEditRound] = useState<number | null>(null);
 
   // ── ค่าระหว่างกลั่น (ใช้ log_distill_run ตัวเดิม ธง is_redistill) ──
@@ -536,9 +537,11 @@ export function RedistillTab({ products, materials }: { products: Product[]; mat
                 </div>
 
                 <div className="mt-3">
-                  <SaveButton pending={pending} onClick={saveRound}>
+                  {/* D237 — แถวที่มีจำนวนแต่ไม่มีวัตถุดิบเคยถูกข้ามเงียบ ๆ ตอนบันทึก (ไม่ตัดบัญชีวัตถุดิบ) */}
+                  <SaveButton pending={pending} onClick={saveRound} disabled={noMaterial}>
                     {editRound ? "บันทึกการแก้ไข" : `บันทึกรอบที่ ${roundNo}`}
                   </SaveButton>
+                  <MissingHint checks={[{ label: "วัตถุดิบของแถวที่ใส่จำนวนไว้ (หรือลบแถวนั้น)", ok: !noMaterial }]} />
                 </div>
               </>
             )}

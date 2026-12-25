@@ -27,7 +27,7 @@ export function StockTab({ stock, stockCheck, role }: { stock: StockRow[]; stock
   const mayRepair = can(role, "prod.write");
 
   return (
-    <Card title="สต็อกขวดคงเหลือ (stock_product)">
+    <Card title="สต็อกขวดคงเหลือ">
       <p className={`mb-3 text-sm ${TONE_CLASS[auto.tone]}`}>{auto.text}</p>
       <div className="mb-3">
         <Button tone="secondary"

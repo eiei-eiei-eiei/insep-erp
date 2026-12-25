@@ -1,7 +1,7 @@
 "use client";
 
 import { showToast } from "@/lib/shared/toast";
-import { useConfirm, Modal, ModalCancel, SegmentedToggle } from "@/lib/shared/ui";
+import { useConfirm, Modal, ModalCancel, SegmentedToggle, SearchInput } from "@/lib/shared/ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { SalesBoot, OrderRow, OrderItem } from "./types";
 import { Card, NumInput, Select, StatusBadge, TextInput, useSaver, fmt, LoadError } from "./ui";
@@ -379,7 +379,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
         />
         <div className="relative">
           <IconSearch size={15} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-faint" />
-          <TextInput placeholder="QU / Order / ลูกค้า" value={search} onChange={(e) => setSearch(e.target.value)} className="w-56 pl-8" />
+          <SearchInput placeholder="QU / Order / ลูกค้า" value={search} onChange={setSearch} inputClassName="pl-8" />
         </div>
         <Button tone="secondary" onClick={refresh} title="โหลดข้อมูลใหม่">
           <IconRefresh size={15} />รีโหลด

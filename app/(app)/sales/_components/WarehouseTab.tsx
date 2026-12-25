@@ -7,7 +7,7 @@ import { Badge, Card, Combobox, NumInput, Select, TextInput, fmt, useSaver, Load
 import { getPendingWarehouseAction, getWarehouseStockAction, confirmFulfillmentAction, manualStockMoveAction } from "../actions";
 import { printSalesDocs, type CompanyInfo, type OrderLike } from "./print";
 import { can, toRole } from "@/lib/shared/roles";
-import { Modal, ModalCancel, todayISO, SegmentedToggle } from "@/lib/shared/ui";
+import { Modal, ModalCancel, todayISO, SegmentedToggle, SearchInput } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { shipDateError, shipDateNote } from "@/lib/sales/backdate";
@@ -264,7 +264,7 @@ function StockPanel({ canWrite, active, txt }: { canWrite: boolean; active: bool
       )}
 
       <Card title={txt.stockTitle}>
-        <TextInput placeholder="ค้นหา" value={search} onChange={(e) => setSearch(e.target.value)} className="mb-3 max-w-xs" />
+        <SearchInput placeholder="ค้นหา" value={search} onChange={setSearch} className="mb-3 max-w-xs" />
         {loading ? (
           <SkeletonTable rows={5} cols={6} what="ความเคลื่อนไหวสต็อก" />
         ) : err ? (

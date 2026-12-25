@@ -211,7 +211,7 @@ function DistillCompare({ list, degreeMap, redistill = false }: {
   return (
     <Card
       title={redistill ? "เทียบการกลั่นซ้ำ (overlay ต่อหม้อ)" : "เทียบการกลั่น (overlay ต่อหม้อ) + สรุปหัวใจ/Yield"}
-      help="หัวใจ = ค่าจริงจาก log_distill ถ้าปิด batch แล้ว · Yield = ปริมาณ@ดีกรีเป้าหมาย ÷ น้ำหมักที่กลั่น"
+      help="หัวใจ = ค่าจริงที่กรอกตอนปิด batch (ถ้าปิดแล้ว) · Yield = ปริมาณ@ดีกรีเป้าหมาย ÷ น้ำหมักที่กลั่น"
     >
       <LoadError err={err} onRetry={() => setTick((n) => n + 1)} what="ค่าที่อ่านระหว่างกลั่น" />
       <BatchPicker list={list} sel={sel} onToggle={toggle} />

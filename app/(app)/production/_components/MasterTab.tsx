@@ -269,7 +269,7 @@ export function MasterTab({
           count: materials.length,
           body: (
         <CrudSection
-          title="วัตถุดิบ (materials)"
+          title="วัตถุดิบ"
           table="materials"
           fields={[
             { key: "material_id", label: "รหัส", pk: true },
@@ -286,7 +286,7 @@ export function MasterTab({
           count: containers.length,
           body: (
         <CrudSection
-          title="ภาชนะ (containers)"
+          title="ภาชนะ"
           table="containers"
           fields={[
             { key: "container_id", label: "รหัส", pk: true },
@@ -303,7 +303,7 @@ export function MasterTab({
           count: products.length,
           body: (
         <CrudSection
-          title="สินค้า / สุรา (products)"
+          title="สินค้า / สุรา"
           table="products"
           fields={[
             { key: "product_id", label: "รหัส", pk: true },

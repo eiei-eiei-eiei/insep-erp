@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { BarBoot, BarCustomerRow } from "../data";
-import { TextBtn, Card, TextInput, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { TextBtn, Card, Badge, Empty, fmt, useSaver, useConfirm, SearchInput } from "@/lib/shared/ui";
 import {
   saveCustomerAction, deleteCustomerAction, toggleFavAction,
   customerCardAction, exportConsentedAction,
@@ -131,7 +131,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
 
       <Card title="ลูกค้าบาร์">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นชื่อ · ชื่อเล่น · เบอร์ · โน้ต" className="max-w-xs" />
+          <SearchInput value={q} onChange={setQ} placeholder="ค้นชื่อ · ชื่อเล่น · เบอร์ · โน้ต" className="max-w-xs" />
           {canWrite && (
             <Button tone="primary" type="button" onClick={() => setEdit("new")}>
               ＋ เพิ่มลูกค้า
@@ -148,7 +148,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
         {data.canConfig && (
           <p className="mb-3 text-xs text-faint">
             ไฟล์ที่ส่งออกมี <b>เฉพาะคนที่ติ๊กยินยอม</b> ให้โรงกลั่นติดต่อ ·
-            คนที่ไม่ได้ติ๊กจะไม่อยู่ในไฟล์ และไม่มี query ไหนในระบบดึงข้อมูลข้ามกิจการเอง
+            คนที่ไม่ได้ติ๊กจะไม่อยู่ในไฟล์ และระบบไม่ส่งข้อมูลลูกค้าข้ามกิจการให้เอง
           </p>
         )}
 

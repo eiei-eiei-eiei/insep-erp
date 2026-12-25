@@ -1,6 +1,6 @@
 "use client";
 
-import { useConfirm } from "@/lib/shared/ui";
+import { useConfirm, SuggestInput } from "@/lib/shared/ui";
 import { useEffect, useRef, useState } from "react";
 import { Card, Help, IconBtn, NumBox, NumInput, Select, TextInput, useSaver, fmt, LoadError } from "./ui";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
@@ -77,7 +77,7 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
       {confirmNode}
-      <Card title="เมนูขาย (sale_menu)">
+      <Card title="เมนูขาย">
         {loading ? (
           <SkeletonTable rows={5} cols={5} what="เมนูขาย" />
         ) : err ? (
@@ -148,24 +148,16 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
             </Select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-muted">เชื่อมรหัสสินค้า {form.category === "สุรา" ? "(products)" : "(warehouse_stock)"}</span>
-            <input
-              list="menu-link-list"
+            <span className="mb-1 block text-muted">เชื่อมรหัสสินค้า {form.category === "สุรา" ? "(สุราจากฝั่งผลิต)" : "(ของในคลังขาย)"}</span>
+            <SuggestInput
               value={form.productId}
-              onChange={(e) => setForm({ ...form, productId: e.target.value })}
+              onChange={(v) => setForm({ ...form, productId: v })}
+              options={linkList.map((o) => ({ value: o.id, label: `${o.id} — ${o.name}` }))}
               placeholder="เลือกหรือพิมพ์รหัส"
-              className="w-full rounded-lg border border-line px-3 py-2 outline-none focus:border-brand pointer-coarse:min-h-[44px]"
             />
-            <datalist id="menu-link-list">
-              {linkList.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
-                </option>
-              ))}
-            </datalist>
           </label>
           <label className="block">
-            <span className="mb-1 block text-muted">หน่วยย่อยต่อหน่วยขาย (× multiplier)</span>
+            <span className="mb-1 block text-muted">จำนวนขวด/ชิ้นต่อ 1 หน่วยขาย</span>
             <NumInput value={form.multiplier} onChange={(e) => setForm({ ...form, multiplier: Number(e.target.value) || 1 })} />
             <span className="mt-1 block text-xs text-faint">เช่น ขาย &quot;ลัง&quot; = 12 ขวด → ใส่ 12 (สต็อกเก็บเป็นขวด)</span>
           </label>

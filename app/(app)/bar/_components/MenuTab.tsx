@@ -11,14 +11,14 @@ import { RecipeEditor, PriceSuggest } from "./RecipeEditor";
 import { lineCost } from "@/lib/bar/cost";
 import { searchMenus } from "@/lib/bar/menuFilter";
 import { customerLabel } from "@/lib/bar/customerName";
-import { TextBtn, Card, TextInput, TextArea, NumBox, Select, Combobox, Field, Badge, Empty, Help, Modal, ModalCancel, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { TextBtn, Card, TextInput, TextArea, NumBox, Select, Combobox, Field, Badge, Empty, Help, Modal, ModalCancel, fmt, useSaver, useConfirm, SearchInput, SuggestInput } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import {
   saveMenuAction, saveCategoryAction, deleteCategoryAction, saveCategoriesAction,
   getMenuUsageAction, setMenuActiveAction, deleteMenuAction,
 } from "../actions";
 import { MenuOrderEditor } from "./MenuOrderEditor";
-import { menuRemoveState, menuDeleteConfirm, menuToggleDoneText, menuDeletedText, inactiveToggleLabel } from "@/lib/bar/menuRemove";
+import { menuRemoveState, menuRemoveNotes, deleteBlockedShort, menuDeleteConfirm, menuToggleDoneText, menuDeletedText, inactiveToggleLabel } from "@/lib/bar/menuRemove";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
@@ -132,6 +132,18 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
 
   if (!data.entityId) return null;
 
+  const removeStateOf = (m: (typeof shown)[number]) =>
+    menuRemoveState(
+      {
+        name: m.name,
+        active: m.active !== false,
+        used: used ? used.has(m.menuId) : null,
+        canWrite,
+        canConfig: data.canConfig,
+      },
+      usageLoading,
+    );
+
   return (
     <div className="space-y-4">
       {confirmNode}
@@ -153,7 +165,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
 
       <Card title="เมนู">
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นชื่อ · โน้ต · แก้ว · ลูกค้า" className="max-w-xs" />
+          <SearchInput value={q} onChange={setQ} placeholder="ค้นชื่อ · โน้ต · แก้ว · ลูกค้า" className="max-w-xs" />
           <div className="w-44">
             <Select value={cat} onChange={(e) => setCat(e.target.value)}>
             <option value="">ทุกหมวด</option>
@@ -196,6 +208,10 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
         {showCats && canWrite && <CategoryEditor boot={data} busy={busy} onRun={run} />}
         {showOrder && canWrite && <MenuOrderEditor boot={data} busy={busy} onRun={run} />}
 
+        {/* D238 — เหตุผลที่ลบไม่ได้ขึ้นครั้งเดียวตรงนี้ (เดิมซ้ำทุกแถว แถวละ 3-4 บรรทัด) */}
+        {menuRemoveNotes(shown.map(removeStateOf)).map((n) => (
+          <p key={n} className="mb-2 text-xs text-faint">{n}</p>
+        ))}
         <div className="overflow-x-auto">
           <table className="tbl">
             <thead>
@@ -219,16 +235,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
                 );
                 const warn = menuWarning(m);
                 const inactive = m.active === false;
-                const rm = menuRemoveState(
-                  {
-                    name: m.name,
-                    active: !inactive,
-                    used: used ? used.has(m.menuId) : null,
-                    canWrite,
-                    canConfig: data.canConfig,
-                  },
-                  usageLoading,
-                );
+                const rm = removeStateOf(m);
                 return (
                   <tr key={m.menuId} className={inactive ? "opacity-60" : undefined}>
                     <td>
@@ -277,7 +284,6 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
                         <TextBtn tone="inherit"
                           type="button"
                           disabled={busy || rm.deleteBlocked !== null}
-                          title={rm.deleteBlocked ?? undefined}
                           onClick={() => void removeMenu(m)}
                           className="ml-3 text-crit underline disabled:text-faint disabled:no-underline"
                         >
@@ -285,7 +291,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
                         </TextBtn>
                       )}
                       {rm.showDelete && rm.deleteBlocked !== null && (
-                        <div className="ml-auto max-w-56 whitespace-normal text-xs text-faint">ลบไม่ได้ — {rm.deleteBlocked}</div>
+                        <div className="text-xs text-faint">{deleteBlockedShort(rm.deleteBlocked)}</div>
                       )}
                     </td>
                   </tr>
@@ -600,13 +606,8 @@ export function MenuModal({
 
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <Field label="แก้วที่ใช้">
-            <TextInput value={glass} onChange={(e) => setGlass(e.target.value)} list="menu-glass" placeholder="coupe" />
+            <SuggestInput value={glass} onChange={setGlass} options={[...new Set(boot.menus.map((m) => m.glass ?? "").filter(Boolean))]} placeholder="coupe" />
           </Field>
-          <datalist id="menu-glass">
-            {[...new Set(boot.menus.map((m) => m.glass).filter(Boolean))].map((g) => (
-              <option key={String(g)} value={String(g)} />
-            ))}
-          </datalist>
           <Field label="โน้ต">
             <TextInput value={note} onChange={(e) => setNote(e.target.value)} placeholder="ของพี่โอ๊ต — ลดเวอร์มุท" />
           </Field>

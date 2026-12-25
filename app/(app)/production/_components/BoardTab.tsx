@@ -5,11 +5,11 @@ import { LIST_STEP } from "@/lib/shared/loadMore";
 import { useCallback, useEffect, useState } from "react";
 import { getBatchBoardAction } from "../actions";
 import type { BatchCard } from "../data";
-import { Card, TextInput } from "./ui";
+import { Card } from "./ui";
 import { IconCheck, IconFlame, IconFlask, IconRefresh } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { SkeletonStats, Button } from "@/lib/shared/page";
-import { LoadError } from "@/lib/shared/ui";
+import { LoadError, SearchInput } from "@/lib/shared/ui";
 
 const STAGE_STYLE: Record<BatchCard["stage"], string> = {
   "ลงหมัก": "bg-raised text-muted",
@@ -67,7 +67,7 @@ export function BoardTab({
       help="กดปุ่มในการ์ด = เปลี่ยนแท็บพร้อมเลือก batch นี้ให้อัตโนมัติ (ไม่ต้องเลือกซ้ำในแต่ละแท็บ)"
     >
       <div className="mb-4 flex flex-wrap items-center gap-3">
-        <TextInput placeholder="batch / ชื่อสุรา" value={q} onChange={(e) => setQ(e.target.value)} className="w-56" />
+        <SearchInput placeholder="batch / ชื่อสุรา" value={q} onChange={setQ} />
         <label className="flex items-center gap-2 text-sm text-muted">
           <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} />
           แสดง batch ที่จบแล้วด้วย (ปิด batch / รินน้ำสุราแล้ว)

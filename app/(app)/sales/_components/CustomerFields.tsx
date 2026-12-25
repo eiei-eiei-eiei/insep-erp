@@ -85,6 +85,7 @@ export function AddCustomerModal({ onClose, onAdded, hasProduction }: { onClose:
               <TextInput
                 placeholder={`เลขผู้เสียภาษี 13 หลัก${isExport ? "" : " *"}`}
                 maxLength={13}
+                inputMode="numeric"
                 value={taxId}
                 onChange={(e) => {
                   const next = e.target.value.replace(/\D/g, "");
@@ -102,7 +103,7 @@ export function AddCustomerModal({ onClose, onAdded, hasProduction }: { onClose:
             </div>
           )}
           <div className="grid grid-cols-2 gap-3">
-            <TextInput placeholder="เบอร์โทร" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <TextInput type="tel" inputMode="tel" placeholder="เบอร์โทร" value={phone} onChange={(e) => setPhone(e.target.value)} />
             <NumInput placeholder="เครดิต (วัน)" value={creditTerm || ""} onChange={(e) => setCreditTerm(Number(e.target.value) || 0)} />
           </div>
           <label className="flex items-center gap-3 rounded-lg border border-warn-line bg-warn-bg p-3 text-sm">

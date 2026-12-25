@@ -189,7 +189,7 @@ export function BarSettingsTab({ boot, onReload }: { boot: BarBoot; onReload: ()
           </Select>
         </Field>
         <Field label="เลขพร้อมเพย์">
-          <TextInput value={ppId} onChange={(e) => setPpId(e.target.value)} placeholder="081-234-5678" />
+          <TextInput inputMode="tel" value={ppId} onChange={(e) => setPpId(e.target.value)} placeholder="081-234-5678" />
         </Field>
         {ppErr ? (
           <p className="mt-1 text-xs text-warn">{ppErr}</p>

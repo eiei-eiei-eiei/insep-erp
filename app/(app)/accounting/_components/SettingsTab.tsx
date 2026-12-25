@@ -15,8 +15,8 @@ import Link from "next/link";
 import { FORWARD_CAT_KIND, DEFAULT_FORWARD_CATS } from "@/lib/accounting/forwardCats";
 import { ContactFields, blankContactForm, contactPayload, toContactForm, type ContactForm } from "./ContactFields";
 import type { Bootstrap, Contact } from "./types";
-import { IconBtn, SaveButton, TextInput, useSaver } from "./ui";
-import { useConfirm, Modal, ModalCancel } from "@/lib/shared/ui";
+import { IconBtn, SaveButton, useSaver } from "./ui";
+import { useConfirm, Modal, ModalCancel, SearchInput } from "@/lib/shared/ui";
 import { ListEmpty, ListRow, SettingsCard, SettingsList, SettingsShell, type ShellSection } from "@/lib/shared/settings";
 import { IconEdit, IconPlus, IconTrash } from "@/lib/shared/icons";
 import { BankAccountsCard } from "./BankAccountsCard";
@@ -227,7 +227,7 @@ function Contacts({ initial, onCount }: { initial: Contact[]; onCount: (n: numbe
       {confirmNode}
       {rows.length > 6 && (
         <div className="py-2">
-          <TextInput value={q} onChange={(e) => setQ(e.target.value)} placeholder="ค้นชื่อหรือเลขภาษี…" aria-label="ค้นคู่ค้า" />
+          <SearchInput value={q} onChange={setQ} placeholder="ค้นชื่อหรือเลขภาษี…" aria-label="ค้นคู่ค้า" />
         </div>
       )}
       {rows.length === 0 && <ListEmpty>ยังไม่มีคู่ค้า — กด เพิ่มคู่ค้า หรือเพิ่มได้จากหน้าบันทึกตอนลงบิล</ListEmpty>}

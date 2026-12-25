@@ -31,7 +31,7 @@ export type MenuRemoveState = {
   deleteBlocked: string | null;
 };
 
-export const MENU_USED_REASON = "เมนูนี้เคยขายหรือเคยใช้ทำคอนเทนต์แล้ว — ลบไม่ได้เพราะบิลเก่าต้องอ้างสูตรนี้ตอนยกเลิก · ใช้ปุ่ม ปิดใช้ แทน";
+export const MENU_USED_REASON = "เมนูที่เคยขายหรือเคยใช้ทำคอนเทนต์ — ลบไม่ได้เพราะบิลเก่าต้องอ้างสูตรนี้ตอนยกเลิก · ใช้ปุ่ม ปิดใช้ แทน";
 export const MENU_USAGE_LOADING = "กำลังตรวจว่าเมนูนี้เคยขายหรือยัง…";
 export const MENU_USAGE_UNKNOWN = "ตรวจไม่ได้ว่าเมนูนี้เคยขายหรือยัง — โหลดหน้าใหม่แล้วลองอีกครั้ง";
 
@@ -47,6 +47,23 @@ export function menuRemoveState(x: MenuRemoveInput, loading = false): MenuRemove
     showDelete: x.canConfig,
     deleteBlocked,
   };
+}
+
+/** D238 — คำสั้นใต้ปุ่มลบของแถว · เหตุผลเต็มขึ้นครั้งเดียวเหนือตาราง (`menuRemoveNotes`) ไม่ซ้ำทุกแถว */
+export function deleteBlockedShort(reason: string | null): string | null {
+  if (reason === null) return null;
+  if (reason === MENU_USED_REASON) return "เคยใช้แล้ว ลบไม่ได้";
+  if (reason === MENU_USAGE_LOADING) return "กำลังตรวจ…";
+  return "ตรวจไม่ได้";
+}
+
+/** เหตุผลเต็มที่ต้องขึ้นเหนือตาราง — ไม่ซ้ำ · กำลังตรวจ = ไม่ขึ้น (เดี๋ยวก็รู้ ไม่ให้จอกระโดด) */
+export function menuRemoveNotes(rows: Pick<MenuRemoveState, "showDelete" | "deleteBlocked">[]): string[] {
+  const reasons = rows.filter((r) => r.showDelete).map((r) => r.deleteBlocked);
+  const out: string[] = [];
+  if (reasons.includes(MENU_USED_REASON)) out.push(`"${deleteBlockedShort(MENU_USED_REASON)}" = ${MENU_USED_REASON}`);
+  if (reasons.includes(MENU_USAGE_UNKNOWN)) out.push(MENU_USAGE_UNKNOWN);
+  return out;
 }
 
 /** กล่องยืนยันการลบ — ปุ่มแดง (ข้อมูลหายจริง) */

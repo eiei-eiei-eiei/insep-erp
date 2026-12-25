@@ -85,7 +85,7 @@ export function ProductTab({ products }: { products: Product[] }) {
   return (
     <div className="space-y-5">
       {confirmNode}
-    <Card title="บรรจุ / จ่ายขวด (Log_Product → สต็อก)">
+    <Card title="บรรจุ / จ่ายขวด (สต็อกขยับให้อัตโนมัติ)">
       <p className="mb-3 text-xs text-faint">
         &quot;รับ&quot; = บรรจุเข้าสต็อก (+) · ประเภทอื่นทั้งหมด = จ่ายออก (−)
       </p>

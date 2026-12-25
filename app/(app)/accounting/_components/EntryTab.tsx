@@ -272,6 +272,8 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
     if (!t || t === "ทั้งสอง") return true;
     return type === "รายรับ" ? t === "ลูกค้า" : t === "ผู้ขาย";
   });
+  // คู่ค้าหลายสาขาใช้ชื่อเดียวกัน ⇒ ยุบชื่อซ้ำ (สาขาเลือกใต้ช่อง)
+  const contactNames = [...new Set(contactOptions.map((c) => c.name))];
 
   const instRows = useMemo(() => splitInstallments(effAfterDisc, insts, effHasVat, hasWht ? whtRate : 0), [effAfterDisc, insts, effHasVat, hasWht, whtRate]);
   const instSumPct = insts.reduce((s, i) => s + (Number(i.percent) || 0), 0);
@@ -430,11 +432,7 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
             </Field>
           )}
           {!isPC && <Field label="หมวดหมู่">
-            <input ref={catRef} list="bill-cat-list" value={category} onChange={(e) => { setCategory(e.target.value); setErrField(null); }} placeholder="พิมพ์เพื่อค้นหา / เลือก" className={`w-full rounded-lg border px-3 py-2 text-ink outline-none focus:ring-2 pointer-coarse:min-h-[44px] ${errField === "category" ? "border-crit-line ring-2 ring-crit-line" : "border-line focus:border-brand focus:ring-brand-soft"}`} />
-            <datalist id="bill-cat-list">
-              {cats.map((c) => (<option key={c} value={c} />))}
-              {extraCats.map((c) => (<option key={c} value={c} />))}
-            </datalist>
+            <SuggestInput inputRef={catRef} options={[...cats, ...extraCats]} value={category} onChange={(v) => { setCategory(v); setErrField(null); }} placeholder="พิมพ์เพื่อค้นหา / เลือก" className={errField === "category" ? "border-crit-line ring-2 ring-crit-line" : ""} />
           </Field>}
           {!isPC && <Field label={isAdvance ? "จ่ายจากบัญชี (ของคนจ่าย)" : "บัญชี"}>
             <Select value={accountName} onChange={(e) => { setAccountName(e.target.value); setErrField(null); }} disabled={(isApAr || isInst) && !isAdvance} className={errField === "account" ? "border-crit-line ring-2 ring-crit-line" : ""}>
@@ -444,10 +442,9 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
           </Field>}
           <Field label={isPC ? "คู่ค้า/ร้าน" : "คู่ค้า"}>
             <div className="flex gap-1">
-              <TextInput list="contact-list" value={contactName} onChange={(e) => setContactName(e.target.value)} />
+              <div className="min-w-0 flex-1"><SuggestInput options={contactNames} value={contactName} onChange={setContactName} /></div>
               <TextBtn type="button" onClick={() => setShowContactModal(true)} title="เพิ่มคู่ค้าใหม่" tone="inherit" className="rounded-lg border border-line px-2 text-muted hover:bg-raised">＋</TextBtn>
             </div>
-            <datalist id="contact-list">{contactOptions.map((c) => (<option key={c.contact_id} value={c.name} />))}</datalist>
             {multiBranch && (
               <div className="mt-1">
                 <Select value={effBranchId} onChange={(e) => setBranchId(e.target.value)}>
