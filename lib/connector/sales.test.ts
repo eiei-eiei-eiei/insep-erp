@@ -183,12 +183,15 @@ describe("C9 — 🚨 กติกาอ่านซอร์ส", () => {
     const slug = b.indexOf("me.tenantSlug");
     const rebuild = b.indexOf("buildPosCard(ctx, a, a.previewed_at)");
     const priceGuard = b.indexOf("expected_total");
-    const dup = b.indexOf('.eq("remarks", "ขายหน้าร้าน")');
+    const dup = b.indexOf("posByCard(");
     const sell = b.indexOf("posSaleCore(");
     for (const [k, v] of Object.entries({ slug, rebuild, priceGuard, dup, sell })) expect(v, k).toBeGreaterThan(0);
     expect(slug).toBeLessThan(rebuild);
     expect(rebuild).toBeLessThan(dup);
     expect(dup).toBeLessThan(sell);
+    // D239 — ตัวค้นย้ายไป cardOpen (ใช้ร่วมกับการเช็กสถานะตอนเปิดการ์ดซ้ำ) · เจอแล้วต้องไม่ขาย
+    expect(b).toMatch(/if \(dup\.state !== "none"\) return text\(/);
+    expect(code("lib/connector/cardOpen.ts")).toMatch(/\.eq\("remarks", "ขายหน้าร้าน"\)/);
     expect(b).toMatch(/items: card\.lines\.map/); // ราคามาจากเมนูใน DB ไม่ใช่จากการ์ด
   });
 
@@ -214,7 +217,7 @@ describe("C9 — 🚨 กติกาอ่านซอร์ส", () => {
     const uri = (POS_CARD_URI || /POS_CARD_URI = "([^"]+)"/.exec(readFileSync(path.join(ROOT, "lib/connector/salesTools.ts"), "utf8"))?.[1]) ?? "";
     const bill = /BILL_CARD_URI = "([^"]+)"/.exec(readFileSync(path.join(ROOT, "lib/connector/tools.ts"), "utf8"))?.[1];
     expect(uri).toBe(bill);
-    expect(code("lib/connector/card/billCard.ts")).toMatch(/if \(isPosCard\(sc\)\) \{ pdata = sc; renderPos\(\); return; \}/);
+    expect(code("lib/connector/card/billCard.ts")).toMatch(/if \(isPosCard\(sc\)\) \{ pdata = sc; return renderPos\(\); \}/);
   });
 
   it("คำแนะนำบอก Claude ให้ใช้ขายหน้าร้าน ไม่ใช่บิลรายรับ เมื่อผู้ใช้ขายของ", () => {

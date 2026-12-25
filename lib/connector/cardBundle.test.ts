@@ -39,7 +39,7 @@ describe("C6 — การ์ดตรวจบิล", () => {
   it("การ์ดเรียก save_bill จุดเดียว และส่ง tenant_slug ไปด้วยเสมอ", () => {
     const s = src("lib/connector/card/billCard.ts");
     expect(s.match(/name: "save_bill"/g)?.length).toBe(1);
-    expect(s).toMatch(/name: "save_bill",\s*arguments: \{ tenant_slug: data\.tenant_slug/);
+    expect(s).toMatch(/name: "save_bill",\s*arguments: \{ tenant_slug: data\.tenant_slug, key: data\.key/);
   });
 
   it("ปุ่ม/ข้อความตัดสินที่ cardView (ไม่แต่งเงื่อนไขในการ์ด)", () => {

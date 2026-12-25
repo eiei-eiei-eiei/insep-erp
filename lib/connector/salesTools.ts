@@ -13,6 +13,7 @@ import { dateArg, money } from "./reports";
 import type { ConnectorAccess } from "./access";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { entityDbFor, type Ctx } from "./entityDb";
+import { posByCard } from "./cardOpen";
 import { readSettings, settingValue } from "@/lib/shared/entitySettings";
 
 /**
@@ -466,22 +467,10 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
 
       // 🚨 การ์ดเดิมถูกกดซ้ำ (เปิดแชทใหม่แล้วการ์ดกลับมาพร้อมปุ่ม) = ขายซ้ำ
       //    ออเดอร์หน้าร้านของลูกค้า+ยอดเดียวกันที่สร้างหลังเปิดการ์ดนี้ = การ์ดนี้ขายไปแล้ว
-      const since = new Date(a.previewed_at);
-      if (Number.isNaN(since.getTime())) return text("ไม่ขาย: previewed_at ไม่ถูกต้อง — ให้ Claude เปิดการ์ดใหม่", true);
-      const dup = await db
-        .from("sales_orders")
-        .select("qu_no, order_no, status")
-        .eq("customer_id", card.customer.id)
-        .eq("grand_total", card.totals.grand_total)
-        .eq("remarks", "ขายหน้าร้าน")
-        .neq("status", "ยกเลิก")
-        .gte("created_at", since.toISOString())
-        .limit(1);
-      if (dup.error) return text("ตรวจการขายซ้ำไม่สำเร็จ: " + mapDbError(dup.error), true);
-      if (dup.data?.length) {
-        const d = dup.data[0];
-        return text(`การ์ดนี้ขายไปแล้ว — ออเดอร์ ${d.order_no || d.qu_no} (${d.status}) · ถ้าจะขายอีกบิล ให้ Claude เปิดการ์ดใหม่`, true);
-      }
+      //    (ออเดอร์ที่ถูกยกเลิกก็นับ — D239)
+      const dup = await posByCard(db, { since: a.previewed_at, customerId: card.customer.id, total: card.totals.grand_total });
+      if (typeof dup === "string") return text("ไม่ขาย: " + dup, true);
+      if (dup.state !== "none") return text(`การ์ดนี้ขายไปแล้ว — ออเดอร์ ${dup.ref} (${dup.status}) · ถ้าจะขายอีกบิล ให้ Claude เปิดการ์ดใหม่`, true);
 
       const res = await posSaleCore(
         db,

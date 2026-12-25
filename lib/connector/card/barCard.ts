@@ -18,10 +18,12 @@ type Host = {
   baht: (n: number | null | undefined) => string;
   fmtDate: (iso: string) => string;
   textOf: (r: { content?: { type: string; text?: string }[] }) => string;
+  /** บันทึกสำเร็จ — ให้จำไว้ในเครื่อง (D239) */
+  saved: (ref: string | null) => void;
 };
 type Unit = { value: string; label: string };
 
-export function createBarCard({ app, root, esc, baht, fmtDate, textOf }: Host) {
+export function createBarCard({ app, root, esc, baht, fmtDate, textOf, saved }: Host) {
   let d: BarCard | null = null;
   let done: string | null = null;
   let fail = "";
@@ -232,9 +234,11 @@ export function createBarCard({ app, root, esc, baht, fmtDate, textOf }: Host) {
           ...(c.card === "bar_count" ? { expected_before: Object.fromEntries(c.rows.filter((x) => x.item_id).map((x) => [x.item_id!, x.before])) } : {}),
         },
       });
-      const sc = r.structuredContent as { saved?: boolean; message?: string; why?: string; card?: BarCard } | undefined;
+      const sc = r.structuredContent as { saved?: boolean; ref?: string | null; message?: string; why?: string; card?: BarCard } | undefined;
       if (!r.isError && sc?.saved) {
         done = sc.message ?? "บันทึกแล้ว";
+        // ไม่มีเลขกลับมา (รับของ) = ไม่จำ — เปิดซ้ำครั้งแรกถาม server เอาเลขมาก่อน · นับสต็อกไม่มีเลขอยู่แล้ว
+        if (sc.ref || c.card === "bar_count") saved(sc.ref ?? null);
         app.updateModelContext({ content: [{ type: "text", text: `ผู้ใช้กดในการ์ดบาร์แล้ว (${c.entity_name}): ${done}` }] }).catch(() => undefined);
       } else {
         fail = sc?.why ? `ยังไม่ได้บันทึก: ${sc.why}` : textOf(r) || "บันทึกไม่สำเร็จ";
@@ -347,6 +351,7 @@ export function createBarCard({ app, root, esc, baht, fmtDate, textOf }: Host) {
 
   return {
     active: () => d !== null,
+    hide() { d = null; clearTimeout(timer); },
     show(c: BarCard) {
       d = c;
       done = null;

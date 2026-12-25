@@ -20,6 +20,9 @@ import { jobSummary, similarJob, newNameText, itemCategoryUsed, JOB_CHIPS } from
 import { isPosCard, posPrimary, type PosCardData } from "../pos";
 import { isBarCard } from "../bar";
 import { createBarCard } from "./barCard";
+import {
+  cardAsk, cardMemoryKey, readMemory, readStatus, statusLine, CHECKING_LINE, UNKNOWN_LINE, LEGACY_LINE, type CardAsk, type CardLine, type CardStatus,
+} from "../cardStatus";
 
 const app = new App({ name: "Insep ERP bill card", version: "1.0.0" }, { availableDisplayModes: ["inline", "fullscreen"] });
 
@@ -52,6 +55,11 @@ let pdata: PosCardData | null = null;
 /** ขายแล้ว: ข้อความผลการขาย (+ คำเตือนเหลืองถ้าตัดสต็อกไม่สำเร็จ) */
 let pdone: { message: string; warning: string } | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** การ์ดที่ Claude ส่งมา รอเช็กสถานะก่อนวาด (D239) · ask = คำถามที่ถาม server */
+let pending: unknown = null;
+let ask0: CardAsk | null = null;
+/** กันคำตอบเก่ามาทับ (Claude ส่งการ์ดใหม่ระหว่างรอ / กดลองใหม่) */
+let checkSeq = 0;
 
 const root = document.getElementById("root")!;
 const baht = (n: number | null | undefined) =>
@@ -122,6 +130,69 @@ function billArgs(): Record<string, unknown> {
   return d as unknown as Record<string, unknown>;
 }
 
+// ── สถานะการ์ดตอนเปิด/เปิดซ้ำ (D239) ────────────────────────────────────────────
+// 🚨 จนกว่าจะรู้ว่า "ยังไม่บันทึก" ฟอร์มและปุ่มบันทึกไม่ถูกวาดเลย · เช็กไม่ได้ = บรรทัดเดียว + ลองใหม่
+/** ที่จำในเครื่อง — Claude อาจไม่ให้ใช้/ล้างทิ้ง ⇒ พลาดได้เงียบ ๆ แล้วถาม server ตามปกติ */
+function recall(a: CardAsk): CardStatus | null {
+  try { return readMemory(localStorage.getItem(cardMemoryKey(a))); } catch { return null; }
+}
+function remember(ref: string | null, state: CardStatus["state"] = "saved") {
+  if (!ask0) return;
+  try { localStorage.setItem(cardMemoryKey(ask0), JSON.stringify({ state, ref })); } catch { /* จำไม่ได้ = ถาม server รอบหน้า */ }
+}
+
+function drawLine(l: CardLine) {
+  root.innerHTML = `<div class="card ln ${l.tone}"><span>${esc(l.text)}</span>${l.button ? `<button class="link" data-act="recheck">${esc(l.button)}</button>` : ""}</div>`;
+}
+
+/** รู้แล้วว่ายังไม่บันทึก ⇒ วาดการ์ดเต็มตามเดิม */
+function openCard(sc: unknown) {
+  if (isBarCard(sc)) return bar.show(sc);
+  if (isPosCard(sc)) { pdata = sc; return renderPos(); }
+  if (isContactCard(sc)) { cdata = sc; return renderContact(); }
+  data = sc as CardData;
+  render();
+}
+
+function receive(sc: unknown) {
+  const a = cardAsk(sc);
+  if (!a) return;
+  data = null; pdata = null; cdata = null; bar.hide();
+  saved = null; savedContact = null; cdone = null; pdone = null; busy = false; failText = "";
+  if (timer) clearTimeout(timer);
+  checkSeq++;
+  if (a === "legacy") { ask0 = null; return drawLine(LEGACY_LINE); }
+  pending = sc;
+  ask0 = a;
+  const m = recall(a);
+  if (m && m.state !== "none") return drawLine(statusLine(a.kind, { state: m.state, ref: m.ref }, true));
+  void check();
+}
+
+async function check() {
+  const a = ask0;
+  if (!a) return;
+  const my = ++checkSeq;
+  drawLine(CHECKING_LINE);
+  let s: CardStatus | null = null;
+  let card: unknown = null;
+  try {
+    const r = await app.callServerTool({ name: "card_open", arguments: a as unknown as Record<string, unknown> }, { timeout: 20_000 });
+    if (!r.isError) {
+      s = readStatus(r.structuredContent);
+      card = (r.structuredContent as { card?: unknown } | undefined)?.card ?? null;
+    }
+  } catch { /* เน็ตหลุด/หมดเวลา = เช็กไม่ได้ */ }
+  if (my !== checkSeq) return;
+  // การ์ดบิลที่ยังไม่บันทึกต้องได้ลิสต์ตัวเลือกมาด้วย — ไม่ได้มา = ยังเปิดไม่ได้
+  if (!s || (s.state === "none" && a.kind === "bill" && !card)) return drawLine(UNKNOWN_LINE);
+  if (s.state !== "none") {
+    remember(s.ref, s.state);
+    return drawLine(statusLine(a.kind, { state: s.state, ref: s.ref }, false));
+  }
+  openCard(a.kind === "bill" ? { ...(card as CardData), key: a.key } : pending);
+}
+
 async function recalc(patch: Partial<CardData["draft"]>, wait = 0) {
   if (!data || saved) return;
   data = { ...data, draft: { ...data.draft, ...patch } };
@@ -133,7 +204,7 @@ async function recalc(patch: Partial<CardData["draft"]>, wait = 0) {
       const r = await app.callServerTool({ name: "recalc_bill", arguments: billArgs() });
       const sc = r.structuredContent as CardData | undefined;
       // ★ เก็บธงยืนยันซ้ำของผู้ใช้ไว้ (server ไม่รู้จัก)
-      if (sc) data = { ...sc, draft: { ...sc.draft, confirm_not_duplicate: data?.draft.confirm_not_duplicate } };
+      if (sc) data = { ...sc, key: data?.key, draft: { ...sc.draft, confirm_not_duplicate: data?.draft.confirm_not_duplicate } };
       failText = r.isError ? textOf(r) : "";
     } catch {
       failText = "เชื่อมต่อระบบไม่สำเร็จ — ลองกดอีกครั้ง";
@@ -154,11 +225,12 @@ async function save() {
   try {
     const r = await app.callServerTool({
       name: "save_bill",
-      arguments: { tenant_slug: data.tenant_slug, confirm_not_duplicate: Boolean(data.draft.confirm_not_duplicate), ...billArgs() },
+      arguments: { tenant_slug: data.tenant_slug, key: data.key ?? "", confirm_not_duplicate: Boolean(data.draft.confirm_not_duplicate), ...billArgs() },
     });
     const sc = r.structuredContent as { ok?: boolean; tx_id?: string; errors?: string[]; contact?: SavedContact | null } | undefined;
     if (sc?.ok && sc.tx_id) {
       saved = sc.tx_id;
+      remember(sc.tx_id);
       savedContact = sc.contact ?? null;
       failText = "";
       // บอก Claude ว่าบันทึกแล้ว (ไม่ขึ้นเป็นข้อความในแชท) — กัน Claude เรียก save_bill ซ้ำ
@@ -435,11 +507,12 @@ function paintSuspects() {
 }
 
 /** การ์ดบาร์ (D236) — แยกไฟล์ ใช้ root เดียวกัน */
-const bar = createBarCard({ app, root, esc, baht, fmtDate, textOf });
+const bar = createBarCard({ app, root, esc, baht, fmtDate, textOf, saved: (ref) => remember(ref) });
 
 // ── กด/พิมพ์ ───────────────────────────────────────────────────────────────────
 root.addEventListener("click", (e) => {
   const b = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
+  if (b?.dataset.act === "recheck") return void check();
   if (b && bar.active()) return bar.click(b);
   if (b && pdata) return void posClick(b);
   if (b && cdata) return contactClick(b);
@@ -607,6 +680,7 @@ async function contactClick(b: HTMLElement) {
     if (sc?.ok && sc.contact_id) {
       cdone = `${sc.created ? "เพิ่มคู่ค้าแล้ว" : "ใช้คู่ค้าเดิม"} ${sc.contact_id}${sc.linked ? ` · ผูกกับบิล ${sc.linked} แล้ว` : ""}`;
       failText = "";
+      remember(sc.contact_id);
       app.updateModelContext({ content: [{ type: "text", text: contactDoneText(sc.contact_id, Boolean(sc.created), sc.linked ?? null) }] }).catch(() => undefined);
     } else {
       failText = sc?.errors?.[0] ?? (textOf(r) || "เพิ่มคู่ค้าไม่สำเร็จ");
@@ -664,9 +738,10 @@ async function posClick(b: HTMLElement) {
         entity_id: pdata.entity_id,
       },
     });
-    const sc = r.structuredContent as { sold?: boolean; message?: string; warning?: string } | undefined;
+    const sc = r.structuredContent as { sold?: boolean; order_no?: string; message?: string; warning?: string } | undefined;
     if (!r.isError && sc?.sold) {
       pdone = { message: sc.message ?? "ขายแล้ว", warning: sc.warning ?? "" };
+      remember(sc.order_no ?? null);
       app.updateModelContext({ content: [{ type: "text", text: `ผู้ใช้กดขายในการ์ดแล้ว: ${sc.message ?? ""}${sc.warning ? ` · ⚠ ${sc.warning}` : ""}` }] }).catch(() => undefined);
     } else {
       failText = textOf(r) || "ขายไม่สำเร็จ";
@@ -688,14 +763,7 @@ function applyCtx(ctx: McpUiHostContext | undefined) {
   if (ctx.displayMode && ctx.displayMode !== "fullscreen" && full) { full = false; render(); }
 }
 
-app.ontoolresult = (r) => {
-  const sc = r.structuredContent;
-  if (isBarCard(sc)) { bar.show(sc); return; }
-  if (isPosCard(sc)) { pdata = sc; renderPos(); return; }
-  if (isContactCard(sc)) { cdata = sc; renderContact(); return; }
-  const bill = sc as CardData | undefined;
-  if (bill && bill.v === 1) { data = bill; render(); }
-};
+app.ontoolresult = (r) => receive(r.structuredContent);
 app.onhostcontextchanged = (ctx) => applyCtx(ctx as McpUiHostContext);
 
 render();

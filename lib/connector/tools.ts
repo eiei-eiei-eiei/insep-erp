@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
@@ -20,6 +21,8 @@ import { accessSummary, type ConnectorAccess } from "./access";
 import { registerSalesTools, SALES_INSTRUCTIONS } from "./salesTools";
 import { registerBarTools, BAR_GUIDE, BAR_INSTRUCTIONS } from "./barTools";
 import { entityDbFor, type Ctx } from "./entityDb";
+import { registerCardOpen, billByCardKey, billCardKey } from "./cardOpen";
+import type { CardStatus } from "./cardStatus";
 
 /**
  * เครื่องมือของ Claude connector (D141) — บันทึกได้แค่ รายจ่าย/รายรับ (+ ตั้งค้าง)
@@ -367,6 +370,7 @@ async function previewCard(ctx: Ctx, input: BillDraft): Promise<{ card: CardData
 
 const NO_CONTACT_WARN = "บิลนี้ไม่ได้ผูกคู่ค้าในทะเบียน — ภพ.30/ภงด. จะไม่มีเลขผู้เสียภาษีของคู่ค้าใบนี้ (ถ้าบิลมีเลขภาษี ให้ Claude ส่งเป็นคู่ค้าใหม่)";
 
+const billObject = z.object(billShape);
 function asDraft(a: z.infer<z.ZodObject<typeof billShape>>): BillDraft {
   return { ...a, type: a.type as ConnectorType };
 }
@@ -415,6 +419,17 @@ export function buildServer(ctx: Ctx): McpServer {
     registerAppResource(server, "การ์ดตรวจบิล", BILL_CARD_URI, { description: "Interactive bill / contact / shop-sale / bar card" }, async () => ({
       contents: [{ uri: BILL_CARD_URI, mimeType: RESOURCE_MIME_TYPE, text: BILL_CARD_HTML }],
     }));
+  }
+  if (me.access.accounting || me.access.salesWrite || me.access.barWrite) {
+    registerCardOpen(server, ctx, BILL_CARD_URI, {
+      bill: async (raw) => {
+        const p = billObject.safeParse(raw);
+        if (!p.success) return "ข้อมูลในการ์ดไม่ถูกต้อง — ให้ Claude เปิดการ์ดใหม่";
+        const r = await previewCard(ctx, asDraft(p.data));
+        return typeof r === "string" ? r : r.card;
+      },
+      contact: (raw) => contactStatus(ctx, raw),
+    });
   }
   if (me.access.accounting) registerAccountingTools(server, ctx);
   if (me.access.salesRead) registerSalesTools(server, ctx);
@@ -536,7 +551,8 @@ function registerAccountingTools(server: McpServer, ctx: Ctx): void {
           computed: check.computed,
           card: "แสดงการ์ดให้ผู้ใช้แล้ว — ผู้ใช้ตรวจ/แก้/กดบันทึกในการ์ดเอง (Claude บันทึกเองไม่ได้)",
         }),
-        structuredContent: card,
+        // ★ D239 — ลิสต์ตัวเลือกไม่ติดไปกับแชท (แชทเก่าโหลดทุกการ์ดพร้อมกัน) · การ์ดขอเองผ่าน card_open เมื่อรู้ว่ายังไม่บันทึก
+        structuredContent: { ...card, key: randomUUID(), categories_all: [], accounts: [], jobs: [], item_categories: [] },
       };
     },
   );
@@ -569,14 +585,27 @@ function registerAccountingTools(server: McpServer, ctx: Ctx): void {
       inputSchema: {
         tenant_slug: z.string().describe("Must equal tenant_slug from who_am_i — guards against writing into the wrong customer"),
         confirm_not_duplicate: z.boolean().optional().describe("true only after the user confirmed a possible duplicate is a new bill"),
+        key: z.string().max(80).describe("Card key from preview_bill — one card saves one bill"),
         ...billShape,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
       _meta: { ui: { resourceUri: BILL_CARD_URI, visibility: ["app"] } },
     },
-    async ({ tenant_slug, confirm_not_duplicate, ...rest }) => {
+    async ({ tenant_slug, confirm_not_duplicate, key, ...rest }) => {
       // 🚨 ด่านลงผิดเจ้า: connector หลายตัวเปิดพร้อมกันได้ — ชื่อย่อต้องตรงกับเจ้าของ token
       if (!slugOk(me, tenant_slug)) return slugError(me, tenant_slug);
+      // 🚨 D239 — การ์ดหนึ่งใบบันทึกได้บิลเดียว: ถามก่อน (คำตอบรอบก่อนหาย → กดซ้ำได้เลขเดิม) · กดพร้อมกันกันที่ unique index ตอนบันทึก
+      if (key.trim().length < 8) return withSc({ ok: false, errors: ["การ์ดนี้ไม่มีรหัสกันกดซ้ำ — ให้ Claude เปิดการ์ดใหม่"] });
+      const already = async () => {
+        const s = await billByCardKey(db, key);
+        if (typeof s === "string") return text(s, true);
+        if (s.state === "none") return null;
+        return s.state === "void"
+          ? withSc({ ok: false, errors: [`การ์ดนี้บันทึกเป็นบิล ${s.ref} แล้ว แต่บิลถูกยกเลิกภายหลัง — จะลงใหม่ให้ Claude เปิดการ์ดใหม่`] })
+          : withSc({ ok: true, tx_id: s.ref, already_saved: true, warnings: [] });
+      };
+      const prior = await already();
+      if (prior) return prior;
       const e = await evaluate(ctx, asDraft(rest));
       if (typeof e === "string") return text(e, true);
       const { resolved, c, check } = e;
@@ -613,7 +642,12 @@ function registerAccountingTools(server: McpServer, ctx: Ctx): void {
         if (typeof ed === "string") return withSc({ ok: false, errors: [ed], added_contact: addedContact });
         saveDb = ed.db;
       }
-      const { data, error } = await saveDb.rpc("fn_save_transaction", { p: payload.p, p_items: payload.items });
+      const { data, error } = await saveDb.rpc("fn_save_transaction", { p: { ...payload.p, idempotency_key: billCardKey(key) }, p_items: payload.items });
+      // กดพร้อมกันสองเครื่อง: ใบที่สองชน unique index (ถอยทั้งใบ) ⇒ ตอบเลขของใบแรก
+      if (error?.code === "23505") {
+        const other = await already();
+        if (other) return other;
+      }
       if (error) return withSc({ ok: false, errors: ["บันทึกไม่สำเร็จ: " + mapDbError(error)], added_contact: addedContact });
       const res = data as { ok: boolean; tx_id: string; warning?: string | null };
       const ent = me.entities.find((x) => x.entity_id === d.entity_id);
@@ -918,6 +952,21 @@ function registerAccountingTools(server: McpServer, ctx: Ctx): void {
     },
   );
 
+}
+
+/** การ์ดคู่ค้าใบนี้เพิ่มไปแล้วหรือยัง (D239) — ดูจากทะเบียน (และบิลที่ผูก) เพราะคู่ค้าซ้ำถูกรวมด้วยเลขภาษี/ชื่ออยู่แล้ว */
+async function contactStatus(ctx: Ctx, raw: Record<string, unknown>): Promise<CardStatus | string> {
+  const p = z.object({ name: z.string(), tax_id: z.string().optional(), branch: z.string().optional(), address: z.string().optional(), type: z.enum(CONNECTOR_TYPES).optional(), link_tx_id: z.string().optional(), had_existing: z.boolean().optional() }).safeParse(raw);
+  if (!p.success) return "ข้อมูลในการ์ดไม่ถูกต้อง — ให้ Claude เปิดการ์ดใหม่";
+  const card = await contactCard(ctx, p.data);
+  if (typeof card === "string") return card;
+  const none: CardStatus = { state: "none", ref: null };
+  if (!card.existing) return none;
+  const saved: CardStatus = { state: "saved", ref: card.existing.contact_id };
+  if (!p.data.link_tx_id) return p.data.had_existing ? none : saved;
+  const t = await ctx.db.from("transactions").select("contact_id").eq("tx_id", p.data.link_tx_id).maybeSingle();
+  if (t.error) return "อ่านบิลไม่สำเร็จ: " + mapDbError(t.error);
+  return t.data?.contact_id === card.existing.contact_id ? saved : none;
 }
 
 /** ตรวจคู่ค้าใหม่ + หาตัวซ้ำ + บิลที่จะผูก → ข้อมูลการ์ดคู่ค้า */

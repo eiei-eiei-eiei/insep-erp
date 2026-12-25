@@ -651,7 +651,7 @@ export function registerBarTools(server: McpServer, ctx: Ctx): void {
         const parsed = SCHEMA[a.kind].safeParse(a.args);
         if (!parsed.success) return text("ข้อมูลในการ์ดไม่ถูกต้อง — ให้ Claude เปิดการ์ดใหม่", true);
         const stop = (c: BarCard, why: string) => ({ ...text("ยังไม่ได้บันทึก: " + why), structuredContent: { saved: false, why, card: c } as Record<string, unknown> });
-        const ok = (message: string) => ({ ...json({ saved: true, message }), structuredContent: { saved: true, message } as Record<string, unknown> });
+        const ok = (message: string, ref: string | null = null) => ({ ...json({ saved: true, message }), structuredContent: { saved: true, message, ref } as Record<string, unknown> });
         const already = () => ok("การ์ดใบนี้บันทึกไปแล้วก่อนหน้านี้ — ไม่ได้บันทึกซ้ำ");
 
         if (a.kind === "bar_receive") {
@@ -677,7 +677,7 @@ export function registerBarTools(server: McpServer, ctx: Ctx): void {
           if (card.args.mode === "finish") {
             const r = await db.rpc("fn_bar_prep_finish", { p_entity: entity.id, p_batch_id: card.batch_id, p_yield: card.yield_qty, p_business_date: card.date });
             if (r.error) return stop(card, mapDbError(r.error));
-            return ok(`${card.item_name} เสร็จแล้ว ได้ ${numText(card.yield_qty ?? 0)} ${card.unit} เข้าสต็อก`);
+            return ok(`${card.item_name} เสร็จแล้ว ได้ ${numText(card.yield_qty ?? 0)} ${card.unit} เข้าสต็อก`, card.batch_id);
           }
           const r = await db.rpc("fn_bar_prep_card", {
             p_entity: entity.id, p_key: a.key, p_item_id: card.item_id, p_multiplier: card.multiplier, p_inputs: inputs, p_yield: card.yield_qty, p_note: card.args.note?.trim() || null, p_business_date: card.date,
@@ -685,7 +685,7 @@ export function registerBarTools(server: McpServer, ctx: Ctx): void {
           if (r.error) return stop(card, mapDbError(r.error));
           const d = r.data as { duplicate: boolean; batch_id?: string };
           if (d.duplicate) return already();
-          return ok(card.args.mode === "soak" ? `เริ่มแช่ ${card.item_name} แล้ว · ล็อต ${d.batch_id} — กรองเสร็จแล้วบอกปริมาณที่ได้` : `บันทึก ${card.item_name} ได้ ${numText(card.yield_qty ?? 0)} ${card.unit} แล้ว · ตัดวัตถุดิบแล้ว · ล็อต ${d.batch_id}`);
+          return ok(card.args.mode === "soak" ? `เริ่มแช่ ${card.item_name} แล้ว · ล็อต ${d.batch_id} — กรองเสร็จแล้วบอกปริมาณที่ได้` : `บันทึก ${card.item_name} ได้ ${numText(card.yield_qty ?? 0)} ${card.unit} แล้ว · ตัดวัตถุดิบแล้ว · ล็อต ${d.batch_id}`, d.batch_id ?? null);
         }
         if (a.kind === "bar_count") {
           const { card, plan } = await buildCount(ctx, e, parsed.data as CountArgs, a.key);
@@ -709,7 +709,7 @@ export function registerBarTools(server: McpServer, ctx: Ctx): void {
         });
         if (r.error) return stop(card, mapDbError(r.error));
         const rcpt = (r.data as { rcpt_no?: string | null } | null)?.rcpt_no;
-        return ok(`ปิดบิล ${card.sale_no}${card.tab_name ? ` (${card.tab_name})` : ""} แล้ว · รับ${card.method} ${numText(card.grand_total)} บาท${rcpt ? ` · ใบกำกับอย่างย่อ ${rcpt}` : ""} · พิมพ์ใบได้ในแอป บาร์ → ประวัติบิล`);
+        return ok(`ปิดบิล ${card.sale_no}${card.tab_name ? ` (${card.tab_name})` : ""} แล้ว · รับ${card.method} ${numText(card.grand_total)} บาท${rcpt ? ` · ใบกำกับอย่างย่อ ${rcpt}` : ""} · พิมพ์ใบได้ในแอป บาร์ → ประวัติบิล`, card.sale_no);
       } catch (err) { return errText(err); }
     },
   );
