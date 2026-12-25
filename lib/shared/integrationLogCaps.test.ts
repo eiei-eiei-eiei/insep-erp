@@ -20,7 +20,7 @@ const read = (f: string) => readFileSync(join(MIG, f), "utf8");
  * D225 — action ที่ **ตั้งใจ** ให้ main เห็นคนเดียว · `STOCK_DRIFT` = ยอดสต็อกรายสินค้าของทุกกิจการ
  * (integration_log ไม่มี entity_id ⇒ เปิดให้ prod.read = ผู้ใช้ที่ถูกจำกัดกิจการ (D120) เห็นของกิจการอื่น)
  */
-const EXPLICIT_ADMIN = new Set(["STOCK_DRIFT"]);
+const EXPLICIT_ADMIN = new Set(["STOCK_DRIFT", "BAR_RECEIVE_CARD", "BAR_PREP_CARD", "BAR_COUNT_CARD"]);
 
 /** ไฟล์ล่าสุดที่นิยามฟังก์ชันนี้ (บทเรียน D95 — "ไฟล์ที่จำได้" ≠ "ไฟล์ล่าสุด") */
 function latestDef(name: string): string {
