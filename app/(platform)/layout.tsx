@@ -1,4 +1,5 @@
 import { requirePlatformAdmin } from "@/lib/platform/auth";
+import { ContentSlot } from "@/lib/shared/contentSlot";
 import { ToastHost } from "@/lib/shared/toast";
 import { signOut } from "@/app/(app)/actions";
 import { PRODUCT_NAME } from "@/lib/shared/branding";
@@ -36,7 +37,7 @@ export default async function PlatformLayout({ children }: { children: React.Rea
           <PlatformTabs />
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">{children}</main>
+      <main className="mx-auto max-w-6xl px-4 py-6"><ContentSlot>{children}</ContentSlot></main>
       <ToastHost />
     </div>
   );

@@ -28,7 +28,7 @@ export function PageHeader({
     <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
       <span className="text-brand">{icon}</span>
       <h1 className="text-2xl font-bold text-ink">{title}</h1>
-      {children && <div className="ml-auto flex flex-wrap items-center gap-2 text-sm">{children}</div>}
+      {children && <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 text-sm">{children}</div>}
     </div>
   );
 }

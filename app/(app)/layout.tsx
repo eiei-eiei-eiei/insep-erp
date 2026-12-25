@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { ContentSlot } from "@/lib/shared/contentSlot";
 import { ToastHost } from "@/lib/shared/toast";
 import { TouchTitles } from "@/lib/shared/touchTitle";
 import { PageGuards } from "@/lib/shared/pageGuardHost";
@@ -125,7 +126,7 @@ export default async function AppLayout({
           entityNav={entityNav}
         />
         {/* pb ล่างบนมือถือ กันเนื้อหาโดน bottom-tab บัง */}
-        <main className="mx-auto max-w-6xl px-4 py-6 pb-24 md:pb-6">{children}</main>
+        <main className="mx-auto max-w-6xl px-4 py-6 pb-24 md:pb-6"><ContentSlot>{children}</ContentSlot></main>
         {/* D134 — ป้ายแจ้งผลลอยบนกลางจอ (ทุกหน้าที่ใช้ useSaver/showToast) */}
         <ToastHost />
         {/* D173 — จอสัมผัส: แตะของที่มี title (ไม่ใช่ปุ่ม) แล้วเห็นข้อความ */}
