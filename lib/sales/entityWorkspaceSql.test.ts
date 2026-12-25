@@ -362,7 +362,7 @@ describe("D190 · ฝั่งแอป", () => {
     const t = strip(fs.readFileSync("lib/connector/salesTools.ts", "utf8"));
     const ed = strip(fs.readFileSync("lib/connector/entityDb.ts", "utf8"));
     expect(ed).toMatch(/rpc\("my_current_entity"\)/);
-    expect(t).toMatch(/entityDbFor\(ctx, entityId\)/);
+    expect(t).toMatch(/entityDbFor\(ctx, entityId, "sales"\)/);
     expect(t).toMatch(/a\.entity_id && a\.entity_id !== card\.entity_id/);
     expect(t).toMatch(/posSaleCore\(\s*db,\s*card\.entity_id,/);
     const card = strip(fs.readFileSync("lib/connector/card/billCard.ts", "utf8"));

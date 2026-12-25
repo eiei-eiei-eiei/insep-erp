@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { hostToTenantSlug } from "../shared/tenant";
 import { withAuthTimeout } from "./authFetch";
 import { safeNext } from "../connector/guard";
+import { APP_MODULE_HEADER, moduleOfPath } from "../shared/moduleEntity";
 
 type CookieToSet = { name: string; value: string; options: CookieOptions };
 
@@ -24,6 +25,8 @@ export function forwardHeaders(request: NextRequest, slug: string | null): Heade
   // ★ set() ไม่ใช่ "ตั้งถ้ายังไม่มี" — client ยิง x-tenant-slug ปลอมมาเองได้
   //   ต้องเขียนทับทุกครั้งเพื่อไม่ให้ค่าจากภายนอกรอดเข้าไปถึงหน้า login
   h.set(TENANT_SLUG_HEADER, slug ?? "");
+  // D240 — แอปของ URL นี้ → กิจการของคำขอ (lib/supabase/server.ts) · เขียนทับทุกครั้งด้วยเหตุผลเดียวกัน
+  h.set(APP_MODULE_HEADER, moduleOfPath(request.nextUrl.pathname) ?? "");
   return h;
 }
 

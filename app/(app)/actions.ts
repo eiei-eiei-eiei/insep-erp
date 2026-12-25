@@ -1,11 +1,17 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import { isSessionCookie } from "@/lib/supabase/sessionCookie";
 import { revalidatePath } from "next/cache";
 import { ENTITY_COOKIE, ENTITY_COOKIE_MAX_AGE, sanitizeEntityId } from "@/lib/shared/entityWorkspace";
+import {
+  APP_MODULE_HEADER, MODULE_ENTITY_COOKIE, MODULE_ENTITY_KIND, moduleDefaultsFromSettings, parseOverrides, serializeOverrides, switchScope,
+  toModuleKey, withoutModules, type ModuleEntities,
+} from "@/lib/shared/moduleEntity";
+import type { ModuleKey } from "@/lib/shared/workspaces";
+import { mapDbError } from "@/lib/shared/dbError";
 import { LOGO_PURPOSES, type LogoPurpose } from "@/lib/shared/logo";
 import { uploadLogoFile } from "@/lib/shared/logoStorage";
 
@@ -27,29 +33,65 @@ export async function signOut() {
   for (const c of store.getAll()) if (isSessionCookie(c.name)) store.delete(c.name);
   // D187 — กิจการที่เลือกเป็นของผู้ใช้คนนี้ ไม่ใช่ของเครื่อง (คนถัดไปที่ล็อกอินเครื่องนี้ใช้ค่าของตัวเอง)
   store.delete(ENTITY_COOKIE);
+  store.delete(MODULE_ENTITY_COOKIE);
   redirect("/login");
 }
 
 /**
- * สลับ "กิจการที่เลือกอยู่" ทั้งเบราว์เซอร์ (D187 · ทาง Y)
+ * สลับ "กิจการที่เลือกอยู่" (D187 · ทาง Y) — ขอบเขตตัดสินที่ `switchScope()` (D240)
+ *   · อยู่ในแอปที่เจ้าของตั้งกิจการเริ่มต้นไว้ = สลับเฉพาะแอปนั้น จดใน cookie ของแอป
+ *     🚨 ห้ามจด last_entity_id: Claude ในแชทใช้ค่านั้นกับแอปที่ไม่ได้ตั้ง — สลับบาร์ดูแป๊บเดียว บิลจะไปลงกิจการบาร์
+ *   · นอกนั้น = กิจการกลาง (ทุกแอปที่ไม่ได้ตั้งค่าเริ่มต้น) แบบเดิม
+ * คืน `scope` = แอปที่เปลี่ยน (null = กิจการกลาง) ให้จอบอกแท็บอื่นถูกตัว
+ * ★ แอป = ของหน้าที่กด (header จาก middleware) ไม่รับจากจอ — ปุ่มสลับมี 3 ที่ (แถบบน · ป้ายบาร์/เงินเดือนอยู่กิจการอื่น) ลืมส่งไม่ได้
  *
- * ลำดับสำคัญ: จดใน DB ก่อน (fn_set_last_entity ตรวจ tenant + สิทธิ์ D120 และ error ดัง ๆ ถ้าไม่มีสิทธิ์)
+ * ลำดับสำคัญ (กิจการกลาง): จดใน DB ก่อน (fn_set_last_entity ตรวจ tenant + สิทธิ์ D120 และ error ดัง ๆ ถ้าไม่มีสิทธิ์)
  *   แล้วค่อยตั้ง cookie ด้วย **ค่าที่ DB ยืนยันกลับมา** — ไม่ตั้ง cookie จากค่าที่ client ส่งตรง ๆ
  * 🔒 cookie ไม่ใช่ด่าน (ผู้ใช้แก้เองได้) — my_current_entity() ตรวจซ้ำทุกคำขออยู่แล้ว
  */
 export async function switchEntityAction(
   entityId: string,
-): Promise<{ ok: true; entityId: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; entityId: string; scope: ModuleKey | null } | { ok: false; error: string }> {
   const id = sanitizeEntityId(entityId);
   if (!id) return { ok: false, error: "รหัสกิจการไม่ถูกต้อง" };
 
   const supabase = await createClient();
+  const store = await cookies();
+  const appModule = toModuleKey((await headers()).get(APP_MODULE_HEADER));
+  const others = withoutModules(parseOverrides(store.get(MODULE_ENTITY_COOKIE)?.value), appModule ? [appModule] : []);
+  // ★ ไม่ httpOnly / ไม่ตั้งอายุ — ดูเหตุผลที่ MODULE_ENTITY_COOKIE
+  const saveOverrides = (o: ModuleEntities) => {
+    const v = serializeOverrides(o);
+    if (v) store.set(MODULE_ENTITY_COOKIE, v, { path: "/", sameSite: "lax", secure: process.env.NODE_ENV === "production" });
+    else store.delete(MODULE_ENTITY_COOKIE);
+  };
+
+  if (appModule) {
+    // 🚨 อ่านไม่ได้ ≠ ไม่ได้ตั้ง (D89) — เดาว่าไม่ได้ตั้ง = ไปขยับกิจการของแอปอื่นทั้งหมด
+    const [ents, conf] = await Promise.all([
+      supabase.from("entities").select("entity_id, name"),
+      supabase.from("app_settings").select("kind, value").eq("kind", MODULE_ENTITY_KIND),
+    ]);
+    const bad = ents.error ?? conf.error;
+    if (bad) return { ok: false, error: `สลับกิจการไม่สำเร็จ: ${mapDbError(bad)}` };
+    const list = ents.data ?? [];
+    const defaults = moduleDefaultsFromSettings(conf.data);
+    if (switchScope(list, defaults, appModule)) {
+      if (!list.some((e) => e.entity_id === id)) return { ok: false, error: `ไม่มีสิทธิ์เข้าถึงกิจการ ${id}` };
+      // กลับมาเท่าค่าเริ่มต้น = ไม่ต้องจำอะไร
+      saveOverrides(defaults[appModule] === id ? others : { ...others, [appModule]: id });
+      revalidatePath("/", "layout");
+      return { ok: true, entityId: id, scope: appModule };
+    }
+  }
+
   const { data, error } = await supabase.rpc("fn_set_last_entity", { p_entity: id });
   if (error) return { ok: false, error: error.message };
   const confirmed = sanitizeEntityId(data as string | null);
   if (!confirmed) return { ok: false, error: "ระบบไม่ยืนยันกิจการที่เลือก — ลองใหม่อีกครั้ง" };
 
-  const store = await cookies();
+  // เจ้าของเลิกตั้งค่าเริ่มต้นของแอปนี้แล้วแต่ยังมีค่าที่เคยเลือกเองค้าง — ไม่ล้าง = กดสลับแล้วไม่เปลี่ยน
+  saveOverrides(others);
   store.set(ENTITY_COOKIE, confirmed, {
     path: "/",
     httpOnly: true, // อ่านเฉพาะฝั่ง server (แนบ header) — สคริปต์ในหน้าไม่ต้องรู้
@@ -59,7 +101,7 @@ export async function switchEntityAction(
   });
   // ทุกหน้าต้องโหลดข้อมูลใหม่ของกิจการที่สลับไป
   revalidatePath("/", "layout");
-  return { ok: true, entityId: confirmed };
+  return { ok: true, entityId: confirmed, scope: null };
 }
 
 /**

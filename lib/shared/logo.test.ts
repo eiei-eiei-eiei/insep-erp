@@ -146,6 +146,8 @@ describe("D205 ด่านฝั่ง server (อ่านซอร์ส)", (
   it("แถบเมนูไม่อ่านโลโก้จาก app_settings แล้ว (แหล่งเดียว = entities)", () => {
     const l = src("app/(app)/layout.tsx");
     expect(l).not.toMatch(/"logo_url"/);
-    expect(l).toMatch(/entityLogoOf\(/);
+    // 🔁 D240 — เลือกโลโก้ที่ Nav (layout ไม่ render ใหม่ตอนเปลี่ยนแอป แต่กิจการเปลี่ยนตามแอปได้)
+    expect(l).toMatch(/select\("entity_id, name, logo_url"\)/);
+    expect(src("app/(app)/_components/nav.tsx")).toMatch(/entityLogoOf\(entityNav\.entities, resolveModuleEntity\(/);
   });
 });

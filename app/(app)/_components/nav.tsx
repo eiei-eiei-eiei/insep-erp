@@ -8,6 +8,8 @@ import type { Route } from "next";
 import { signOut } from "../actions";
 import { ROLE_LABEL, type ModuleKey, type Role, type Workspace } from "@/lib/shared/workspaces";
 import type { EntityOption } from "@/lib/shared/entityWorkspace";
+import { moduleOfPath, resolveModuleEntity, type ModuleEntities } from "@/lib/shared/moduleEntity";
+import { entityLogoOf } from "@/lib/shared/logo";
 import { EntitySwitcher } from "./EntitySwitcher";
 import { navSubItems } from "@/lib/shared/tabs";
 import { WORKSPACE_ICON, IconLogout, IconChevronDown, type IconKey } from "@/lib/shared/icons";
@@ -21,7 +23,7 @@ export function Nav({
   role,
   branding,
   processes,
-  entitySwitch,
+  entityNav,
 }: {
   workspaces: Workspace[];
   displayName: string;
@@ -29,10 +31,29 @@ export function Nav({
   branding: Branding;
   /** D78 — ประเภทสุราที่มีสินค้าจริง (ใช้ซ่อนแท็บผลิตของเส้นทางที่โรงนี้ไม่ได้ทำ) */
   processes?: string[];
-  /** D187 — ตัวสลับกิจการ (null = ไม่แสดง · layout ตัดสินด้วย showEntitySwitcher) */
-  entitySwitch?: { entities: EntityOption[]; current: string | null; scoped: readonly ModuleKey[] } | null;
+  /** D187/D240 — กิจการของแต่ละแอป (layout ไม่ render ใหม่ตอนเปลี่ยนหน้า ⇒ ส่งครบทุกแอปแล้วเลือกตาม URL ที่นี่)
+   *  · `show` = แสดงตัวสลับไหม (layout ตัดสินด้วย showEntitySwitcher) */
+  entityNav: {
+    entities: (EntityOption & { logo_url: string | null })[];
+    shared: string | null;
+    defaults: ModuleEntities;
+    overrides: ModuleEntities;
+    scoped: readonly ModuleKey[];
+    show: boolean;
+  };
 }) {
   const pathname = usePathname();
+  const appModule = moduleOfPath(pathname);
+  // D240 — "ที่เลือกเองในแต่ละแอป": ตั้งต้นจาก server · ออกจากแอปแล้วล้างในเบราว์เซอร์ทันที (useModuleVisit)
+  const [fromServer, setFromServer] = useState(entityNav.overrides);
+  const [overrides, setOverrides] = useState(entityNav.overrides);
+  if (fromServer !== entityNav.overrides) {
+    setFromServer(entityNav.overrides);
+    setOverrides(entityNav.overrides);
+  }
+  // D205 — โลโก้ของกิจการที่แอปนี้ใช้อยู่ (D240: เปลี่ยนตามแอป)
+  const logoUrl = entityLogoOf(entityNav.entities, resolveModuleEntity(entityNav.entities, { ...entityNav, overrides, module: appModule }));
+  const [noteSlot, setNoteSlot] = useState<HTMLElement | null>(null);
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
 
   // รายการเมนู = workspace + ตั้งค่า (ถ้า main) — ใช้ทั้ง top (desktop) และ bottom-tab (มือถือ)
@@ -56,9 +77,9 @@ export function Nav({
                    (เมนูจึงอยู่ติดชื่อ ไม่ถูกดันไปขวา) · เหลือน้อยกว่า min-w-[6rem] ⇒ ชื่อหยุดที่ 6rem แล้วเมนูถึงเริ่มตกบรรทัด
                  · 🪤 ห้ามใช้ shrink-[มาก] แทน — เมนูยังโดนหดตามสัดส่วนเศษพิกเซล = ตกบรรทัด 1 ตัวอยู่ดี (เจอตอนเทส) */}
           <Link href="/" title={branding.name} className="flex min-w-[6rem] max-w-max flex-1 items-center gap-2 text-ink pointer-coarse:min-h-[44px]">
-            {branding.logoUrl ? (
+            {logoUrl ? (
               // D205 — สูงคงที่ กว้างตามสัดส่วน (โลโก้แนวนอนเดิมถูกบีบเหลือ 22×11) · เพดานกว้างกันดันชื่อ
-              <Image src={branding.logoUrl} alt="" width={96} height={24} className="h-6 w-auto max-w-[6rem] shrink-0 rounded object-contain" unoptimized />
+              <Image src={logoUrl} alt="" width={96} height={24} className="h-6 w-auto max-w-[6rem] shrink-0 rounded object-contain" unoptimized />
             ) : (
               <span className="grid h-6 w-6 shrink-0 place-items-center rounded bg-brand text-[10px] font-bold text-on-brand">
                 {branding.name.trim().slice(0, 1) || "I"}
@@ -93,7 +114,19 @@ export function Nav({
               · ที่หดคือกล่องเลือกกิจการ (truncate) ปุ่มโหมด/ออกยังเต็มขนาด · md+ คง shrink-0 ตาม D165/D206 (มีที่พอ)
               · 🪤 ห้ามแก้ด้วย overflow-x hidden ทั้งหน้า (D165) */}
           <div className="ml-auto flex min-w-0 shrink items-center gap-2 text-sm md:shrink-0">
-            {entitySwitch && <EntitySwitcher {...entitySwitch} />}
+            {entityNav.show && (
+              <EntitySwitcher
+                entities={entityNav.entities}
+                scoped={entityNav.scoped}
+                module={appModule}
+                shared={entityNav.shared}
+                defaults={entityNav.defaults}
+                overrides={overrides}
+                fromServer={entityNav.overrides}
+                onOverrides={setOverrides}
+                noteSlot={noteSlot}
+              />
+            )}
             {/* D206 — ชื่อผู้ใช้ยาว (เช่น "เจ้าของบริษัท … จำกัด") เดิมไม่มีเพดาน กินที่จนเมนูตกบรรทัด
                 · แถบบนกว้างสุด max-w-6xl (1152px) ทุกจอ: เมนู 6 ตัว ~570 + ตัวสลับกิจการ 192 + ชื่อผู้ใช้ 192 + ปุ่ม = ไม่พอ
                 ⇒ จอที่มีเมนูบน (md+) เหลือแค่อักษรย่อ (ชื่อเต็ม + บทบาทอยู่ใน title) · จอ sm ที่ไม่มีเมนูบนยังโชว์ชื่อ */}
@@ -123,6 +156,8 @@ export function Nav({
           </div>
         </div>
       </header>
+      {/* D240 — แถบ "อยู่นอกกิจการเริ่มต้นของแอป" (EntitySwitcher วาดลงที่นี่) */}
+      <div ref={setNoteSlot} />
 
       {/* Bottom-tab — มือถือเท่านั้น
           ★ ไม่มีดร็อปดาวน์ที่นี่โดยตั้งใจ: เมนูเด้งขึ้นจากขอบล่างจะบังเนื้อหาที่กำลังกรอก

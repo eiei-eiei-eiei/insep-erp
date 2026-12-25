@@ -141,7 +141,8 @@ describe("migration 0115 — อ่านซอร์ส", () => {
 describe("ท่อ cookie → header (อ่านซอร์สจริง)", () => {
   it("lib/supabase/server.ts แนบ header จาก cookie ENTITY_COOKIE", () => {
     const src = stripTs(read("lib/supabase/server.ts"));
-    expect(src).toMatch(/headers:\s*entityHeadersFromCookie\(cookieStore\.get\(ENTITY_COOKIE\)\?\.value\)/);
+    // 🔁 D240 — ประกอบที่ entityRequestHeaders (กิจการกลาง + ที่เลือกเองในแอป + ชื่อแอปจาก middleware)
+    expect(src).toMatch(/headers:\s*entityRequestHeaders\(\s*cookieStore\.get\(ENTITY_COOKIE\)\?\.value,\s*cookieStore\.get\(MODULE_ENTITY_COOKIE\)\?\.value,\s*appModule,\s*\)/);
   });
 
   it("switchEntityAction: จดใน DB ก่อน แล้วตั้ง cookie ด้วยค่าที่ DB ยืนยัน (ไม่ใช่ค่าจาก client)", () => {
@@ -184,9 +185,9 @@ describe("D195 · แท็บอื่นสลับกิจการ → แ
     expect(ENTITY_CHANNEL).toBe("insep-entity");
     expect(src).toMatch(/new BroadcastChannel\(ENTITY_CHANNEL\)/);
     expect((src.match(/new BroadcastChannel\(/g) ?? []).length, "instance เดียว — ส่งเองแล้วไม่กะพริบในแท็บตัวเอง").toBe(1);
-    expect(src).toMatch(/channel\.current\?\.postMessage\(\{ entityId: next \}\)/);
-    // ส่งหลังสลับสำเร็จเท่านั้น (หลังเช็ค r.ok)
-    expect(src.indexOf("postMessage")).toBeGreaterThan(src.indexOf("if (!r.ok)"));
+    expect(src).toMatch(/const post = useCallback\(\(m: EntityMessage\) => channel\.current\?\.postMessage\(m\), \[\]\)/);
+    // ส่งหลังสลับสำเร็จเท่านั้น (หลังเช็ค r.ok) · บอกด้วยว่าเป็นของแอปไหน (D240)
+    expect(src.indexOf("post({ entityId: next, module: r.scope })")).toBeGreaterThan(src.indexOf("if (!r.ok)"));
     expect(src).toMatch(/staleEntityNotice\(entities, current, switchedTo\)/);
     expect(src).toMatch(/window\.location\.reload\(\)/);
   });
@@ -213,7 +214,8 @@ describe("D203 — สลับกิจการ: เร็วขึ้น + �
     expect(fn).toMatch(/revalidatePath\("\/", "layout"\)/);
   });
   it("ระหว่างสลับ: กล่องคลุมทั้งหน้า (role=status) ข้อความจาก lib · กล่องเลือกโชว์ปลายทาง ไม่เด้งกลับค่าเดิม", () => {
-    expect(src).toMatch(/const loading = pending && target \? switchingEntityText\(entities, target\) : null/);
+    expect(src).toMatch(/const goingTo = pending \? target : resetting \? /);
+    expect(src).toMatch(/const loading = goingTo \? switchingEntityText\(entities, goingTo\) : null/);
     expect(src).toMatch(/\{loading && \(/);
     expect(src).toMatch(/role="status"[^>]*className="fixed inset-0/);
     expect(src).toMatch(/const shown = pending && target \? target : current/);

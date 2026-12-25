@@ -39,8 +39,9 @@ export const ORDER_ROW_CAP = 100;
 
 export const SALES_INSTRUCTIONS = (a: ConnectorAccess) => `Sales module (orders, receivables, stock${a.salesWrite ? ", shop sales" : ""}):
 - If you have not yet, call who_am_i once per conversation and tell the user which customer (tenant) you are connected to.
-- Every sales tool works inside ONE business (entity). Omit entity_id = the business the user last selected in the app
-  (who_am_i.current_entity). If the user names another business, pass its entity_id (from who_am_i.entities).
+- Every sales tool works inside ONE business (entity). Omit entity_id = who_am_i.default_entities.sales (the owner's default
+  for the sales app, otherwise the business last selected in the app). If the user names another business, pass its entity_id
+  (from who_am_i.entities).
   Results include "entity": always tell the user which business the numbers or the sale belong to.
 - find_customer looks up customers (and the default walk-in customer for shop sales). sales_menu lists sellable items with
   price and stock left (in selling units). stock_levels lists stock of every product.
@@ -88,7 +89,7 @@ function orderSummary(r: Record<string, unknown>) {
 /** ข้อมูลที่ pos_preview / pos_sell ต้องใช้ — อ่านด้วยสิทธิ์ผู้ใช้ (RLS เห็นแค่เมนู/สต็อกของกิจการที่เลือก · 0118) */
 async function posContext(ctx: Ctx, entityId?: string) {
   // D193 — กิจการล่าสุดในแอป หรือกิจการที่สั่งในแชท (ตรวจสิทธิ์ + ตรวจว่า DB ได้กิจการนั้นจริง)
-  const e = await entityDbFor(ctx, entityId);
+  const e = await entityDbFor(ctx, entityId, "sales");
   if (typeof e === "string") return e;
   const { db, entity: ent } = e;
   const [menu, stockP, wh] = await Promise.all([
@@ -172,7 +173,7 @@ async function buildPosCard(
 }
 
 /** D193 — อาร์กิวเมนต์กิจการของทุกเครื่องมือขาย */
-const ENTITY_ARG = "Business entity_id from who_am_i.entities · omit = who_am_i.current_entity (the business last selected in the app)";
+const ENTITY_ARG = "Business entity_id from who_am_i.entities · omit = who_am_i.default_entities.sales";
 const entityShape = { entity_id: z.string().optional().describe(ENTITY_ARG) };
 
 const posItemShape = z.object({
@@ -199,7 +200,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
       annotations: { readOnlyHint: true },
     },
     async (a) => {
-      const e = await entityDbFor(ctx, a.entity_id);
+      const e = await entityDbFor(ctx, a.entity_id, "sales");
       if (typeof e === "string") return text(e, true);
       const { db } = e;
       // D190 — ลูกค้าขาจรเป็นค่าต่อกิจการ (settings_for ของกิจการที่เลือกอยู่) · คู่ค้าใช้ร่วมทั้ง tenant
@@ -232,7 +233,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
       annotations: { readOnlyHint: true },
     },
     async (a) => {
-      const e = await entityDbFor(ctx, a.entity_id);
+      const e = await entityDbFor(ctx, a.entity_id, "sales");
       if (typeof e === "string") return text(e, true);
       const { db } = e;
       const [menu, stockP, wh] = await Promise.all([
@@ -260,7 +261,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
       annotations: { readOnlyHint: true },
     },
     async (a) => {
-      const e = await entityDbFor(ctx, a.entity_id);
+      const e = await entityDbFor(ctx, a.entity_id, "sales");
       if (typeof e === "string") return text(e, true);
       try {
         const q = String(a.query ?? "").trim().toLowerCase();
@@ -288,7 +289,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
       annotations: { readOnlyHint: true },
     },
     async (a) => {
-      const e = await entityDbFor(ctx, a.entity_id);
+      const e = await entityDbFor(ctx, a.entity_id, "sales");
       if (typeof e === "string") return text(e, true);
       const { db } = e;
       const from = a.from ? dateArg(a.from) : null;
@@ -323,7 +324,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
       annotations: { readOnlyHint: true },
     },
     async (a) => {
-      const e = await entityDbFor(ctx, a.entity_id);
+      const e = await entityDbFor(ctx, a.entity_id, "sales");
       if (typeof e === "string") return text(e, true);
       const { db } = e;
       const quNo = a.qu_no.trim();
@@ -370,7 +371,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
       annotations: { readOnlyHint: true },
     },
     async (a) => {
-      const e = await entityDbFor(ctx, a.entity_id);
+      const e = await entityDbFor(ctx, a.entity_id, "sales");
       if (typeof e === "string") return text(e, true);
       const { db } = e;
       const r = await db.from("sales_orders").select(ORDER_LIST_COLS).gt("outstanding_balance", 0).neq("status", "ยกเลิก").order("created_at");
@@ -452,7 +453,7 @@ export function registerSalesTools(server: McpServer, ctx: Ctx): void {
       // 🔁 D193 (Q14): การ์ด **ผูกกิจการที่เปิด** (ชื่อกิจการตัวใหญ่บนการ์ด) — ขายเข้ากิจการนั้นแม้ผู้ใช้สลับแถบบนในแอปทีหลัง
       //    (เดิม D190 ปฏิเสธเมื่อแอปสลับกิจการ เพราะการ์ดไม่บอกกิจการ · ตอนนี้กิจการที่เห็น = กิจการที่ขาย)
       //    client แนบ header กิจการของการ์ด + entityDbFor ตรวจว่า DB ได้กิจการนั้นจริง (ถูกถอนสิทธิ์ = หยุด)
-      //    การ์ดเก่าที่ไม่มี entity_id = กิจการล่าสุดในแอป (พฤติกรรมเดิม)
+      //    การ์ดเก่าที่ไม่มี entity_id = กิจการเริ่มต้นของแอปขาย (D240) → กิจการล่าสุดในแอป
       const built = await buildPosCard(ctx, a, a.previewed_at);
       if (typeof built === "string") return text(built, true);
       const { card, db } = built;

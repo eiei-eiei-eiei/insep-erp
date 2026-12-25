@@ -2,6 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mapDbError } from "@/lib/shared/dbError";
 import { sanitizeEntityId } from "@/lib/shared/entityWorkspace";
+import { resolveModuleEntity, usableDefault } from "@/lib/shared/moduleEntity";
+import type { ModuleKey } from "@/lib/shared/workspaces";
 import type { ConnectorMe } from "./session";
 
 /**
@@ -18,18 +20,29 @@ export function unknownEntityText(asked: string, me: Pick<ConnectorMe, "entities
   return `ไม่พบกิจการ ${asked} ในสิทธิ์ของบัญชีนี้ — ใช้ได้: ${list}`;
 }
 
+type EntityOwner = Pick<ConnectorMe, "entities" | "currentEntity" | "moduleDefaults">;
+
+/** D240 — กิจการเริ่มต้นที่เจ้าของตั้งให้แอปนี้ (null = ไม่ได้ตั้ง / บัญชีนี้ไม่มีสิทธิ์) */
+export const connectorDefault = (me: EntityOwner, module: ModuleKey): string | null =>
+  usableDefault(me.entities, me.moduleDefaults ?? {}, module);
+
+/** D240 — กิจการที่เครื่องมือของแอปนี้จะใช้เมื่อผู้ใช้ไม่ได้บอก (ไว้บอก Claude ใน who_am_i) */
+export const connectorEntityOf = (me: EntityOwner, module: ModuleKey): string | null =>
+  resolveModuleEntity(me.entities, { module, overrides: {}, defaults: me.moduleDefaults ?? {}, shared: me.currentEntity });
+
 /**
  * client + กิจการที่เครื่องมือฝั่ง "ทำตามกิจการที่เลือก" (ขาย · รับวัตถุดิบ) จะใช้ (ทาง Y Q14 · D193)
  *
- * · ไม่ระบุกิจการ ⇒ กิจการล่าสุดที่ผู้ใช้เลือกบนแถบบนของแอป (my_current_entity ตกชั้น profiles.last_entity_id)
+ * · ไม่ระบุกิจการ ⇒ กิจการเริ่มต้นของแอปนั้น (`module` · D240) ไม่ได้ตั้ง ⇒ กิจการล่าสุดที่ผู้ใช้เลือกบนแถบบนของแอป
+ *   (my_current_entity ตกชั้น profiles.last_entity_id)
  * · ระบุกิจการ (ผู้ใช้สั่งในแชท) ⇒ client ที่แนบ header กิจการนั้น — ต้องอยู่ใน my_entities() (รายชื่อกิจการที่ RLS ให้เห็น)
  *
  * 🚨 header ไม่ใช่ด่าน: กิจการนอกสิทธิ์ถูก my_current_entity() **ข้ามไปชั้นถัดไปเงียบ ๆ** (= กิจการล่าสุด)
  *    ⇒ ถามซ้ำแล้วต้องได้กิจการที่ขอเป๊ะ ไม่งั้นหยุด (ไม่งั้นขาย/ลงของเข้ากิจการที่ผู้ใช้ไม่ได้สั่งเงียบ ๆ)
  * 🚨 D89: อ่านไม่ได้/ไม่มีสิทธิ์กิจการใดเลย = หยุด (ห้ามเดากิจการหลัก)
  */
-export async function entityDbFor(ctx: Ctx, asked?: string | null): Promise<EntityDb | string> {
-  const raw = (asked ?? "").trim();
+export async function entityDbFor(ctx: Ctx, asked?: string | null, module?: ModuleKey): Promise<EntityDb | string> {
+  const raw = (asked ?? "").trim() || (module && connectorDefault(ctx.me, module)) || "";
   let db = ctx.db;
   if (raw) {
     const id = sanitizeEntityId(raw);

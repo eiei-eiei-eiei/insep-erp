@@ -11,6 +11,9 @@ import { readScreenEntity, type ScreenEntity } from "@/lib/shared/screenEntity";
 import type { DocNumberingRow } from "@/lib/shared/docNumbering";
 import { DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND, dateFormatsFromSettings, type DateFormats } from "@/lib/shared/dateFormat";
 import { LINE_GROUP_KIND, LINE_KINDS, LINE_TOKEN_KIND, lineStatusText, type LineRow } from "@/lib/shared/lineTarget";
+import { MODULE_ENTITY_KIND, moduleDefaultsFromSettings, type ModuleEntities } from "@/lib/shared/moduleEntity";
+import { WORKSPACES, hasModule, type ModuleKey } from "@/lib/shared/workspaces";
+import type { EntityOption } from "@/lib/shared/entityWorkspace";
 
 /**
  * ตั้งค่า → เลขเอกสาร (D100)
@@ -145,6 +148,22 @@ export async function getDateFormatSettings(): Promise<DateFormats> {
     "รูปแบบวันที่",
   );
   return dateFormatsFromSettings(rows as { kind: string; value: string }[]);
+}
+
+/** กิจการเริ่มต้นของแต่ละแอป (D240) — 🚨 อ่านไม่ได้ = throw (D89) ไม่ใช่โชว์ "ไม่กำหนด" แล้วบันทึกทับ */
+export async function getModuleEntitySettings(): Promise<{ defaults: ModuleEntities; entities: EntityOption[]; modules: ModuleKey[] }> {
+  const supabase = await createClient();
+  const [conf, ents, ten] = await Promise.all([
+    supabase.from("app_settings").select("kind, value").eq("kind", MODULE_ENTITY_KIND),
+    supabase.from("entities").select("entity_id, name").order("entity_id"),
+    supabase.from("tenants").select("modules_enabled").limit(1),
+  ]);
+  const bought = (mustRead(ten, "โมดูลที่ใช้")[0]?.modules_enabled as string[] | null) ?? null;
+  return {
+    defaults: moduleDefaultsFromSettings(mustRead(conf, "กิจการเริ่มต้นของแต่ละแอป")),
+    entities: mustRead(ents, "กิจการ") as EntityOption[],
+    modules: WORKSPACES.filter((w) => hasModule(bought, w.module)).map((w) => w.key),
+  };
 }
 
 /**

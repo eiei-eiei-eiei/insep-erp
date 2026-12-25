@@ -4,6 +4,7 @@ import { toRole, type Role } from "@/lib/shared/roles";
 import { connectorAccess, hasAnyAccess, noAccessText, type ConnectorAccess } from "./access";
 import { tenantDisplayName } from "./guard";
 import { ENTITY_HEADER, sanitizeEntityId } from "@/lib/shared/entityWorkspace";
+import { MODULE_ENTITY_KIND, moduleDefaultsFromSettings, type ModuleEntities } from "@/lib/shared/moduleEntity";
 
 /**
  * ตัวตนของผู้ที่เรียก /api/mcp (D141)
@@ -29,6 +30,8 @@ export type ConnectorMe = {
    * (connector ไม่มี cookie ⇒ my_current_entity() ตกชั้น profiles.last_entity_id) · null = ไม่มีสิทธิ์กิจการใดเลย
    */
   currentEntity: string | null;
+  /** D240 — กิจการเริ่มต้นของแต่ละแอปที่เจ้าของตั้งไว้ (ชนะ currentEntity ของแอปนั้น) · ไม่มีคีย์ = ไม่ได้ตั้ง */
+  moduleDefaults?: ModuleEntities;
 };
 
 export type AuthResult =
@@ -77,7 +80,7 @@ export async function authenticate(token: string): Promise<AuthResult> {
     };
   }
 
-  const [prof, ten, ents, brand, cur] = await Promise.all([
+  const [prof, ten, ents, brand, cur, modEnt] = await Promise.all([
     db.from("profiles").select("username, display_name, role").eq("id", u.user.id).maybeSingle(),
     // 🪤 tenants ไม่มีคอลัมน์ brand_name แล้ว (แบรนด์ย้ายไป app_settings · D47) — เคยอ่านแล้วล้มทั้งเส้น (D141)
     db.from("tenants").select("slug, name, modules_enabled").maybeSingle(),
@@ -85,9 +88,11 @@ export async function authenticate(token: string): Promise<AuthResult> {
     db.from("app_settings").select("value").eq("kind", "brand_name").limit(1),
     // D193 — ไม่มี header ⇒ กิจการล่าสุดที่เลือกในแอป (profiles.last_entity_id) → กิจการหลัก → กิจการแรก (0115)
     db.rpc("my_current_entity"),
+    // D240 — 🚨 อ่านไม่ได้ = หยุด: เดาว่า "ไม่ได้ตั้ง" = บิล/ของบาร์ไปเข้ากิจการที่เลือกล่าสุดเงียบ ๆ
+    db.from("app_settings").select("kind, value").eq("kind", MODULE_ENTITY_KIND),
   ]);
-  if (prof.error || ten.error || ents.error || cur.error || !prof.data || !ten.data) {
-    const why = [prof.error && `profiles: ${prof.error.message}`, ten.error && `tenants: ${ten.error.message}`, ents.error && `entities: ${ents.error.message}`, cur.error && `my_current_entity: ${cur.error.message}`, !prof.data && "profiles: no row", !ten.data && "tenants: no row"].filter(Boolean).join(" · ");
+  if (prof.error || ten.error || ents.error || cur.error || modEnt.error || !prof.data || !ten.data) {
+    const why = [prof.error && `profiles: ${prof.error.message}`, ten.error && `tenants: ${ten.error.message}`, ents.error && `entities: ${ents.error.message}`, cur.error && `my_current_entity: ${cur.error.message}`, modEnt.error && `module_entity: ${modEnt.error.message}`, !prof.data && "profiles: no row", !ten.data && "tenants: no row"].filter(Boolean).join(" · ");
     return { ok: false, status: 403, message: "อ่านข้อมูลผู้ใช้/กิจการไม่สำเร็จ — ลองใหม่อีกครั้ง", detail: why };
   }
 
@@ -120,6 +125,7 @@ export async function authenticate(token: string): Promise<AuthResult> {
         is_vat: e.is_vat !== false,
       })),
       currentEntity: sanitizeEntityId(cur.data as string | null),
+      moduleDefaults: moduleDefaultsFromSettings(modEnt.data),
     },
   };
 }
