@@ -10,6 +10,8 @@ import { LINE_GROUP_KIND, LINE_KINDS, LINE_TOKEN_KIND } from "@/lib/shared/lineT
 import { IMPORT_KINDS, type ImportKind, type ImportResult } from "@/lib/shared/entityImport";
 import type { DocNumberCfg, DocNumberPreview, DocType } from "@/lib/shared/docNumbering";
 import { DATE_FORMATS, DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND } from "@/lib/shared/dateFormat";
+import { MODULE_ENTITY_KIND, moduleDefaultsFromSettings, moduleEntityValue } from "@/lib/shared/moduleEntity";
+import { MODULES } from "@/lib/shared/workspaces";
 import { logoUrlError } from "@/lib/shared/logo";
 import { toDocLogoPosition, toDocLogoSize } from "@/lib/sales/docLogo";
 import { cleanupLogoFiles } from "@/lib/shared/logoStorage";
@@ -72,6 +74,38 @@ export async function saveDateFormatsAction(input: { screen: string; doc: string
   ]);
   if (error) return fail(mapDbError(error));
   revalidatePath("/", "layout"); // ทุกหน้าอ่านรูปแบบจาก layout
+  return { ok: true };
+}
+
+/**
+ * กิจการเริ่มต้นของแต่ละแอป (D240) · "" = ไม่กำหนด · แอปที่ไม่ได้ส่งมา = คงเดิม
+ * ★ แตะเฉพาะแอปที่เปลี่ยน — ล้มกลางทางไม่พาค่าของแอปอื่นหาย
+ * ★ สิทธิ์: RLS `app_settings_w` + `app_setting_cap()` = admin (เจ้าของ)
+ */
+export async function saveModuleEntitiesAction(input: Record<string, string>): Promise<SaveResult> {
+  const supabase = await createClient();
+  const [conf, ents] = await Promise.all([
+    supabase.from("app_settings").select("kind, value").eq("kind", MODULE_ENTITY_KIND),
+    supabase.from("entities").select("entity_id"),
+  ]);
+  const bad = conf.error ?? ents.error;
+  if (bad) return fail(mapDbError(bad));
+  const before = moduleDefaultsFromSettings(conf.data);
+  const changed = MODULES.filter((m) => typeof input[m] === "string" && input[m] !== (before[m] ?? ""));
+  for (const m of changed) {
+    if (input[m] && !(ents.data ?? []).some((e) => e.entity_id === input[m])) return fail(`ไม่พบกิจการ ${input[m]} — รีเฟรชหน้าแล้วเลือกใหม่`);
+  }
+  const old = changed.filter((m) => before[m]).map((m) => moduleEntityValue(m, before[m]!));
+  if (old.length) {
+    const { error } = await supabase.from("app_settings").delete().eq("kind", MODULE_ENTITY_KIND).in("value", old);
+    if (error) return fail(mapDbError(error));
+  }
+  const rows = changed.filter((m) => input[m]).map((m) => ({ kind: MODULE_ENTITY_KIND, value: moduleEntityValue(m, input[m]) }));
+  if (rows.length) {
+    const { error } = await supabase.from("app_settings").insert(rows);
+    if (error) return fail(mapDbError(error));
+  }
+  revalidatePath("/", "layout"); // แถบบน + การ์ดหน้าแรกอ่านจาก layout
   return { ok: true };
 }
 

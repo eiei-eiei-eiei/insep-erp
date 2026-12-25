@@ -112,7 +112,7 @@ export function registerCardOpen(server: McpServer, ctx: Ctx, uri: string, open:
     if (a.key.trim().length < (a.kind === "bar_bill" ? 1 : 8)) return "การ์ดนี้ไม่มีรหัส — ให้ Claude เปิดการ์ดใหม่";
     if (a.kind === "bill") return billByCardKey(ctx.db, a.key);
     if (a.kind === "pos") {
-      const e = await entityDbFor(ctx, a.entity_id);
+      const e = await entityDbFor(ctx, a.entity_id, "sales");
       if (typeof e === "string") return e;
       return posByCard(e.db, { since: a.key, customerId: String(a.args.customer_id ?? ""), total: Number(a.args.total) });
     }

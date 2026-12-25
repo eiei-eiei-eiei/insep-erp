@@ -5,7 +5,7 @@ import { fetchAllRows, type PageResult } from "@/lib/shared/paginate";
 import { BAR_SETTING_KINDS, readSettings, settingValue } from "@/lib/shared/entitySettings";
 import type { BarGarnish, BarItem, BarMenu, BarRecipeLine, HouseSlot, RecipeRefs, SaleWindow } from "@/lib/bar/types";
 import type { PrepDef } from "@/lib/bar/prep";
-import { entityDbFor, type Ctx, type EntityDb } from "./entityDb";
+import { connectorDefault, entityDbFor, type Ctx, type EntityDb } from "./entityDb";
 import type { BillLine } from "./bar";
 
 /**
@@ -22,11 +22,11 @@ const all = (label: string, q: () => Pageable) =>
   }, { label });
 
 /**
- * กิจการที่เครื่องมือบาร์จะทำ — ผู้ใช้ระบุ = ตามนั้น · ไม่ระบุ = กิจการที่มีบาร์
+ * กิจการที่เครื่องมือบาร์จะทำ — ผู้ใช้ระบุ = ตามนั้น · เจ้าของตั้งกิจการเริ่มต้นของบาร์ไว้ (D240) = ตามนั้น · ไม่ได้ตั้ง = กิจการที่มีบาร์
  * (แถบบนอาจค้างที่กิจการขาย/บัญชี แต่บาร์มีกิจการเดียว ⇒ ไม่ต้องให้สลับก่อน) · มีบาร์หลายกิจการและแถบบนไม่ได้อยู่ที่บาร์ = ถาม
  */
 export async function barEntityFor(ctx: Ctx, asked?: string | null): Promise<EntityDb | string> {
-  if ((asked ?? "").trim()) return entityDbFor(ctx, asked);
+  if ((asked ?? "").trim() || connectorDefault(ctx.me, "bar")) return entityDbFor(ctx, asked, "bar");
   const r = await ctx.db.rpc("fn_bar_data_entities");
   if (r.error) return "อ่านกิจการที่มีบาร์ไม่สำเร็จ: " + mapDbError(r.error);
   const ids = (r.data ?? []) as string[];

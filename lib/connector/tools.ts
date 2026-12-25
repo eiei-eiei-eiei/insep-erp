@@ -20,7 +20,7 @@ import type { ConnectorMe } from "./session";
 import { accessSummary, type ConnectorAccess } from "./access";
 import { registerSalesTools, SALES_INSTRUCTIONS } from "./salesTools";
 import { registerBarTools, BAR_GUIDE, BAR_INSTRUCTIONS } from "./barTools";
-import { entityDbFor, type Ctx } from "./entityDb";
+import { connectorEntityOf, entityDbFor, type Ctx } from "./entityDb";
 import { registerCardOpen, billByCardKey, billCardKey } from "./cardOpen";
 import type { CardStatus } from "./cardStatus";
 
@@ -41,8 +41,8 @@ export const BILL_CARD_URI = "ui://insep-erp/bill-card";
 export const SERVER_INSTRUCTIONS = `This connector records purchase/sales bills into a Thai ERP (accounting module).
 Workflow for every bill image the user sends:
 1. Call who_am_i once per conversation. Tell the user which customer (tenant) and business (entity) you are writing into.
-   With several businesses, the default for a bill is who_am_i.current_entity (the business last selected in the app),
-   unless the bill or the user clearly names another one (its buyer name / tax ID matches another entity) — then use that entity_id.
+   With several businesses, the default for a bill is who_am_i.current_entity (the owner's default for the accounting app,
+   otherwise the business last selected in the app), unless the bill or the user clearly names another one (its buyer name / tax ID matches another entity) — then use that entity_id.
 2. Read the bill carefully. Thai bills often print Buddhist-era years (2569 = 2026): always send dates in Gregorian YYYY-MM-DD.
 3. Call find_contact with the seller's 13-digit tax ID (or name). If the seller is not registered, read its name, tax ID,
    branch ("สำนักงานใหญ่" or the branch number) and address from the bill and pass them as new_contact to preview_bill.
@@ -394,24 +394,30 @@ export function buildServer(ctx: Ctx): McpServer {
       description: "Returns the signed-in user, the customer (tenant) and the businesses (entities) bills can be recorded into. Call first.",
       annotations: { readOnlyHint: true },
     },
-    async () =>
-      json({
+    async () => {
+      // D240 — กิจการเริ่มต้นต่างกันได้ต่อแอป (บัญชี EID01 · บาร์ EID02) ⇒ บอกแยกทุกแอปที่ใช้ได้
+      const apps = (["accounting", "sales", "bar"] as const).filter((m) =>
+        m === "accounting" ? me.access.accounting : m === "sales" ? me.access.salesRead : me.access.barRead);
+      const current = apps.length ? connectorEntityOf(me, apps[0]) : me.currentEntity;
+      return json({
         tenant_slug: me.tenantSlug,
         tenant_name: me.tenantName,
         user: me.username,
         role: me.role,
         entities: me.entities.map((e) => ({ entity_id: e.entity_id, name: e.name, vat_registered: e.is_vat })),
-        // D193 (ทาง Y Q14) — กิจการล่าสุดที่ผู้ใช้เลือกบนแถบบนของแอป = ค่าเริ่มต้นของทุกเครื่องมือ
-        current_entity: me.currentEntity,
-        current_entity_name: me.entities.find((e) => e.entity_id === me.currentEntity)?.name ?? null,
+        // D193 (ทาง Y Q14) — ค่าเริ่มต้นของบิล (บัญชีไม่ได้ใช้ = ของแอปแรกที่ใช้ได้)
+        current_entity: current,
+        current_entity_name: me.entities.find((e) => e.entity_id === current)?.name ?? null,
+        default_entities: Object.fromEntries(apps.map((m) => [m, connectorEntityOf(me, m)])),
         note:
           me.entities.length === 1
             ? "มีกิจการเดียว — ใช้ entity_id นี้ทุกบิล"
-            : "มีหลายกิจการ — ค่าเริ่มต้น = current_entity (กิจการล่าสุดที่เลือกในแอป) · บิล/คำสั่งที่ระบุกิจการอื่นให้ใช้ entity_id นั้น · ไม่แน่ใจให้ถามผู้ใช้",
+            : "มีหลายกิจการ — บิลใช้ current_entity · แอปอื่นดู default_entities (แต่ละแอปเริ่มคนละกิจการได้) · บิล/คำสั่งที่ระบุกิจการอื่นให้ใช้ entity_id นั้น · ไม่แน่ใจให้ถามผู้ใช้",
         // D172 — ทำอะไรได้บ้างในการเชื่อมต่อนี้ (บทบาท × โมดูลที่ลูกค้าซื้อ)
         can_do: accessSummary(me.access),
         ...(me.access.barRead ? { bar_guide: BAR_GUIDE(me.access) } : {}),
-      }),
+      });
+    },
   );
 
   // ★ การ์ด (MCP App) ชุดเดียวใช้ทั้งบิลบัญชี · คู่ค้า · ขายหน้าร้าน (D172) — ลงทะเบียนเมื่อมีเครื่องมือที่ใช้การ์ด

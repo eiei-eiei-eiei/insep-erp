@@ -228,7 +228,7 @@ describe("⑥ Claude connector (Q14)", () => {
     expect(stripTs(read("app/api/mcp/route.ts"))).toMatch(/entityDb: auth\.entityDb/);
   });
   it("ทุกเครื่องมือขายรับ entity_id และตอบกิจการกลับทุกครั้ง", () => {
-    const n = (sales.match(/entityDbFor\(ctx, a\.entity_id\)/g) ?? []).length;
+    const n = (sales.match(/entityDbFor\(ctx, a\.entity_id, "sales"\)/g) ?? []).length;
     expect(n, "find_customer · sales_menu · stock_levels · search_orders · get_order · receivables").toBe(6);
     expect((sales.match(/entity: e\.entity/g) ?? []).length).toBe(6);
     expect(sales).toMatch(/entity_id: z\.string\(\)\.optional\(\)\.describe\(ENTITY_ARG\)/);
@@ -238,8 +238,10 @@ describe("⑥ Claude connector (Q14)", () => {
     expect(sales).toMatch(/const \{ card, db \} = built;/);
     expect(sales).toMatch(/posSaleCore\(\s*db,\s*card\.entity_id,/);
   });
-  it("who_am_i บอกกิจการล่าสุดในแอป · คำสั่งบอก Claude ให้ใช้เป็นค่าเริ่มต้น", () => {
-    expect(tools).toMatch(/current_entity: me\.currentEntity/);
+  it("who_am_i บอกกิจการเริ่มต้นของบิล + ของทุกแอป (D240) · คำสั่งบอก Claude ให้ใช้เป็นค่าเริ่มต้น", () => {
+    expect(tools).toMatch(/current_entity: current,/);
+    expect(tools).toMatch(/default_entities: Object\.fromEntries\(apps\.map\(\(m\) => \[m, connectorEntityOf\(me, m\)\]\)\)/);
+    expect(read("lib/connector/salesTools.ts")).toMatch(/who_am_i\.default_entities\.sales/);
     expect(read("lib/connector/tools.ts")).toMatch(/who_am_i\.current_entity/);
   });
   it("บิลหมวดรับวัตถุดิบบันทึกผ่าน client ของกิจการบิล (fn_receive_material รับเฉพาะกิจการที่เลือกอยู่)", () => {
