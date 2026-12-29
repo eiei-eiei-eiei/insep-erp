@@ -17,14 +17,16 @@ import {
   saveMenuAction, saveCategoryAction, deleteCategoryAction, saveCategoriesAction,
   getMenuUsageAction, setMenuActiveAction, deleteMenuAction,
 } from "../actions";
-import { MenuOrderEditor } from "./MenuOrderEditor";
+import { MenuOrderEditor, SHEET_SAVE } from "./MenuOrderEditor";
 import { menuRemoveState, menuRemoveNotes, deleteBlockedShort, menuDeleteConfirm, menuToggleDoneText, menuDeletedText, inactiveToggleLabel } from "@/lib/bar/menuRemove";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { IconEdit, IconEye, IconEyeOff, IconTrash } from "@/lib/shared/icons";
-import { ListCard } from "@/lib/shared/listCard";
 import { usePhone } from "@/lib/shared/usePhone";
+import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
 import { barMenuRowActions, type BarMenuActionKey } from "@/lib/bar/rowActions";
+import { MenuPhone } from "./MenuPhone";
+import { EditSheet } from "./PhoneBits";
 
 const MODE_LABEL: Record<string, string> = {
   recipe: "มีสูตร",
@@ -91,6 +93,9 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
       await onReload();
       setMsg({ ok: true, text: okText });
       return true;
+    } catch (e) {
+      setMsg({ ok: false, text: thrownText(e, NO_REPLY_TEXT) });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -112,7 +117,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
 
   async function toggleActive(m: BarMenu) {
     const next = m.active === false;
-    await run(() => setMenuActiveAction(entityId, m.menuId, next), menuToggleDoneText(m.name, next));
+    await run(() => setMenuActiveAction(entityId, m.menuId, next), menuToggleDoneText(m.name, next, phone));
   }
 
   async function removeMenu(m: BarMenu) {
@@ -129,6 +134,8 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
       await onReload();
       const d = (r.data ?? {}) as { lab_cards_reset?: number };
       setMsg({ ok: true, text: menuDeletedText(m.name, Number(d.lab_cards_reset ?? 0)) });
+    } catch (e) {
+      setMsg({ ok: false, text: thrownText(e, NO_REPLY_TEXT) });
     } finally {
       setBusy(false);
       void loadUsage();
@@ -137,7 +144,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
 
   if (!data.entityId) return null;
 
-  const removeStateOf = (m: (typeof shown)[number]) =>
+  const removeStateOf = (m: BarMenu) =>
     menuRemoveState(
       {
         name: m.name,
@@ -150,7 +157,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
     );
 
   // D244 — ปุ่ม + สิทธิ์ตัดสินที่ lib/bar/rowActions (จอคอม · ปัด · ⋮ ลิสต์เดียวกัน)
-  const actionsOf = (m: (typeof shown)[number]) => {
+  const actionsOf = (m: BarMenu) => {
     const does: Record<BarMenuActionKey, { icon: React.ReactNode; onClick: () => void; cls: string }> = {
       edit: { icon: <IconEdit size={16} />, onClick: () => setEdit(m.menuId), cls: "text-muted underline" },
       toggle: { icon: m.active === false ? <IconEye size={16} /> : <IconEyeOff size={16} />, onClick: () => void toggleActive(m), cls: "ml-3 text-muted underline disabled:opacity-40" },
@@ -158,10 +165,10 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
     };
     return barMenuRowActions(removeStateOf(m), canWrite).map((a) => ({ ...a, ...does[a.key], disabled: busy && a.key !== "edit" }));
   };
-  const costOf = (m: (typeof shown)[number]) =>
+  const costOf = (m: BarMenu) =>
     lineCost({ menuId: m.menuId, menuName: m.name, qty: 1, price: m.price }, data.menus, data.items, refsOf(data));
   /** ใต้ชื่อเมนู: สูตร · โน้ต · แก้ว · สร้างให้ใคร */
-  const notesOf = (m: (typeof shown)[number]) => (
+  const notesOf = (m: BarMenu) => (
     <>
       {/* D127 — ผู้ใช้ขอ: แสดงทั้งชื่อช่องเหล้าประจำบ้านและขวดที่ช่องชี้อยู่ตอนนี้ */}
       {m.recipe.length > 0 && (
@@ -174,12 +181,49 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
     </>
   );
 
+  const modal = edit && (
+    <MenuModal
+      boot={data}
+      menuId={edit === "new" ? null : edit}
+      busy={busy}
+      onClose={() => setEdit(null)}
+      onSave={async (input) => {
+        if (await run(() => saveMenuAction(entityId, input), "บันทึกเมนูแล้ว")) setEdit(null);
+      }}
+    />
+  );
+
   return (
-    <div className="space-y-4">
+    <div className={phone ? undefined : "space-y-4"}>
       {confirmNode}
+      {phone && (
+        <>
+          <MenuPhone
+            boot={data}
+            unset={unset.length}
+            ownerOf={ownerOf}
+            costOf={costOf}
+            actionsOf={actionsOf}
+            onNew={() => setEdit("new")}
+            onEdit={setEdit}
+            onCats={() => setShowCats(true)}
+            onOrder={() => setShowOrder(true)}
+          />
+          {showCats && canWrite && (
+            <EditSheet title="จัดการหมวดเมนู" busy={busy} onClose={() => setShowCats(false)}>
+              {(onDirty) => <CategoryEditor boot={data} busy={busy} onRun={run} onDirty={onDirty} />}
+            </EditSheet>
+          )}
+          {showOrder && canWrite && (
+            <EditSheet title="เรียงเมนูบนหน้าขาย" busy={busy} onClose={() => setShowOrder(false)}>
+              {(onDirty) => <MenuOrderEditor boot={data} busy={busy} onRun={run} onDirty={onDirty} />}
+            </EditSheet>
+          )}
+        </>
+      )}
 
       {/* 🚨 แถบตามเก็บ — ต้องบอกจำนวนและกดเข้าไปดูได้ ไม่ใช่แค่เตือนลอย ๆ */}
-      {unset.length > 0 && (
+      {!phone && unset.length > 0 && (
         <TextBtn tone="inherit"
           type="button"
           onClick={() => {
@@ -193,7 +237,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
         </TextBtn>
       )}
 
-      <Card title="เมนู">
+      {!phone && <Card title="เมนู">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SearchInput value={q} onChange={setQ} placeholder="ค้นชื่อ · โน้ต · แก้ว · ลูกค้า" className="max-w-xs" />
           <div className="w-44">
@@ -242,36 +286,6 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
         {menuRemoveNotes(shown.map(removeStateOf)).map((n) => (
           <p key={n} className="mb-2 text-xs text-faint">{n}</p>
         ))}
-        {phone ? (
-          <div>
-            {shown.map((m, i) => {
-              const mode = menuMode(m);
-              const warn = menuWarning(m);
-              return (
-                <ListCard
-                  key={m.menuId}
-                  flat
-                  hint={i === 0}
-                  title={m.name}
-                  amount={fmt(m.price)}
-                  sub={catName(m.categoryId)}
-                  meta={data.canSeeCost ? `ทุน ${fmt(costOf(m))}${m.price > 0 ? ` · กำไร ${fmt(m.price - costOf(m))}` : ""}` : undefined}
-                  faded={m.active === false}
-                  onOpen={canWrite ? () => setEdit(m.menuId) : undefined}
-                  openLabel={`แก้เมนู ${m.name}`}
-                  actions={actionsOf(m)}
-                >
-                  {notesOf(m)}
-                  <span className="mt-1 flex flex-wrap gap-1">
-                    <Badge tone={mode === "unset" ? "warn" : "neutral"}>{MODE_LABEL[mode]}</Badge>
-                    {m.active === false && <Badge tone="neutral">ปิดใช้ · ไม่ขึ้นหน้าขาย</Badge>}
-                  </span>
-                  {warn && mode !== "unset" && <div className="text-xs text-warn">{warn}</div>}
-                </ListCard>
-              );
-            })}
-          </div>
-        ) : (
         <div className="overflow-x-auto">
           <table className="tbl">
             <thead>
@@ -328,21 +342,10 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
             </tbody>
           </table>
         </div>
-        )}
         {shown.length === 0 && <Empty>— ไม่พบเมนู —</Empty>}
-      </Card>
+      </Card>}
 
-      {edit && (
-        <MenuModal
-          boot={data}
-          menuId={edit === "new" ? null : edit}
-          busy={busy}
-          onClose={() => setEdit(null)}
-          onSave={async (input) => {
-            if (await run(() => saveMenuAction(entityId, input), "บันทึกเมนูแล้ว")) setEdit(null);
-          }}
-        />
-      )}
+      {modal}
     </div>
   );
 }
@@ -358,12 +361,15 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
  * ★ ช่องชื่อเป็น <TextInput> ตรง ๆ ในคอมโพเนนต์นี้ ห้ามประกาศคอมโพเนนต์ซ้อนข้างใน (โฟกัสหลุดทุกตัวอักษร · D71)
  */
 function CategoryEditor({
-  boot, busy, onRun,
+  boot, busy, onRun, onDirty,
 }: {
   boot: BarBoot;
   busy: boolean;
   onRun: (fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) => Promise<boolean>;
+  /** อยู่ในแผ่นบนมือถือ (D249) — บอกว่ามีของแก้ค้าง ปิดแผ่นแล้วต้องถาม */
+  onDirty?: (key: string, dirty: boolean) => void;
 }) {
+  const sheet = Boolean(onDirty);
   // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
   const { entityId } = useScreenEntity();
   const { confirmNode, ask } = useConfirm();
@@ -379,6 +385,8 @@ function CategoryEditor({
   const blank = Object.values(names).some((n) => !n.trim());
   const dirty = ids.join("|") !== baseIds.join("|") || renamed.length > 0 || blank;
   useUnsaved(dirty, "ลำดับ/ชื่อหมวดเมนู");
+  const held = dirty || newName.trim() !== "";
+  useEffect(() => onDirty?.("cats", held), [onDirty, held]);
   const problem = dirty ? categoryEditsError(ids, names, baseIds) : "";
   const reset = () => {
     setOrder(null);
@@ -406,10 +414,10 @@ function CategoryEditor({
     "grid h-7 w-7 place-items-center rounded text-muted hover:bg-card hover:text-ink disabled:opacity-30";
 
   return (
-    <div className="mb-3 rounded-lg bg-raised p-3">
+    <div className={sheet ? "flex flex-col" : "mb-3 rounded-lg bg-raised p-3"}>
       {confirmNode}
-      <div className="mb-2 flex items-center gap-1.5 text-sm font-medium text-ink">
-        หมวดเมนู (เรียงตามลำดับที่โชว์ในหน้าขาย)
+      <div className={`mb-2 flex items-center gap-1.5 text-sm ${sheet ? "text-muted" : "font-medium text-ink"}`}>
+        {sheet ? "เรียงตามลำดับที่โชว์ในหน้าขาย" : "หมวดเมนู (เรียงตามลำดับที่โชว์ในหน้าขาย)"}
         <Help>
           ▲▼ เลื่อนลำดับ · แก้ชื่อในช่อง · เสร็จแล้วกด <b>บันทึก</b> ทีเดียว
         </Help>
@@ -419,7 +427,7 @@ function CategoryEditor({
         if (!c) return null;
         const n = count(id);
         return (
-          <div key={id} className="flex flex-wrap items-center gap-2 py-0.5 text-sm">
+          <div key={id} className={`flex flex-wrap items-center gap-2 text-sm ${sheet ? "border-t border-line-soft py-2" : "py-0.5"}`}>
             <TextBtn tone="inherit"
               type="button"
               aria-label="เลื่อนขึ้น"
@@ -438,7 +446,7 @@ function CategoryEditor({
             >
               ▼
             </TextBtn>
-            <div className="w-48">
+            <div className={sheet ? "min-w-0 flex-1" : "w-48"}>
               <TextInput
                 value={nameOf(id)}
                 onChange={(e) => setNames((p) => ({ ...p, [id]: e.target.value }))}
@@ -446,6 +454,7 @@ function CategoryEditor({
                 aria-label={`ชื่อหมวด ${c.name}`}
               />
             </div>
+            {sheet && <span className="basis-full" />}
             <span className="text-muted">{n} เมนู</span>
             {c.isSystem ? (
               // ★ หมวด custom เป็นที่ลงจอดของเมนูใหม่จากหน้าขาย → ลบไม่ได้ (บอกเหตุผล ดีกว่าซ่อน · D86/D96)
@@ -474,8 +483,8 @@ function CategoryEditor({
         );
       })}
 
-      <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button type="button" disabled={!canSave} onClick={saveAll} tone="primary">
+      <div className={sheet ? `${SHEET_SAVE} -mb-4 order-last` : "mt-2 flex flex-wrap items-center gap-2"}>
+        <Button type="button" disabled={!canSave} onClick={saveAll} tone="primary" className={sheet ? "min-h-[48px] w-full text-base" : ""}>
           บันทึก
         </Button>
         {dirty && (
@@ -489,7 +498,7 @@ function CategoryEditor({
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-        <div className="w-48">
+        <div className={sheet ? "min-w-0 flex-1" : "w-48"}>
           <TextInput
             value={newName}
             onChange={(e) => setNewName(e.target.value)}

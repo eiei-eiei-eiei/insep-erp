@@ -73,6 +73,8 @@ const touchesBar = (b: string) => BAR_TABLES.some((t) => new RegExp(`\\b(from|in
  */
 const EXEMPT: Record<string, string> = {
   bar_apply_move: "internal (ปิดจาก authenticated · D99) · ผู้เรียกคือ fn_bar_* ที่ผ่าน bar_guard แล้ว",
+  bar_count_move: "internal (ปิดจาก authenticated · 0145) · ผู้เรียกคือ fn_bar_count / fn_bar_adjust / fn_bar_count_card ที่ผ่าน bar_guard แล้ว",
+  fn_bar_count_plan: "invoker อ่านอย่างเดียว (RLS กรองกิจการ) · action ถาม reader() ก่อนเรียก (0145)",
   bar_house_slot_unit_guard: "trigger ตรวจหน่วย · ทำงานในจังหวะเขียนที่ผ่านด่านแล้ว",
   bar_lab_cut_garnish: "helper ของ fn_bar_lab_* ที่ผ่าน bar_guard แล้ว",
   bar_lab_cut_line: "helper ของ fn_bar_lab_* ที่ผ่าน bar_guard แล้ว",

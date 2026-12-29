@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  BAR_SIZES, DEFAULT_ORDER, NAV_KEYS, barLayout, barRoom, currentPage, moveTo, navPages, orderPages, parseBarPref, sizeTooBig, swapIds,
+  BAR_SIZES, DEFAULT_ORDER, NAV_KEYS, barLayout, barRoom, currentPage, litId, moveTo, navPages, orderPages, parseBarPref, sizeTooBig, swapIds,
   type NavKey,
 } from "./navBar";
 import { ROLES } from "./roles";
@@ -132,6 +132,22 @@ describe("currentPage — ปุ่มไหนติดสว่าง", () => 
     expect(currentPage(st, "/settings", null, null)).toBeNull();
     expect(currentPage(bar, "/bar", null, null)).toBeNull();
     expect(currentPage(bar, "/bar", "ไม่มีจริง", null)).toBeNull();
+  });
+});
+
+describe("litId — หัวข้อย่อยที่ไม่ได้อยู่บนแถบ (D248)", () => {
+  const all = navPages("bar", "main");
+  const at = (id: string) => all.find((p) => p.id === id)!;
+  it("แท็บแม่อยู่บนแถบ = สว่างที่แท็บแม่ · อยู่บนแถบเอง = ตัวเอง", () => {
+    expect(litId([at("pos"), at("stock")], at("stock-count"))).toBe("stock");
+    expect(litId([at("stock"), at("stock-count")], at("stock-count"))).toBe("stock-count");
+  });
+  it("ไม่มีทั้งคู่ = ตัวเอง (ปุ่มเพิ่มเติมสว่าง) · ไม่รู้หน้า = ไม่เน้น", () => {
+    expect(litId([at("pos")], at("stock-count"))).toBe("stock-count");
+    expect(litId([at("pos")], at("menu"))).toBe("menu");
+    expect(litId([at("pos")], null)).toBeNull();
+    const st = navPages("settings", "main");
+    expect(litId([st[0]], st[1])).toBe(st[1].id);
   });
 });
 

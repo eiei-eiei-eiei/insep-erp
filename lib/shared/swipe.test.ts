@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { swallowTap } from "./hold";
-import { SWIPE_BTN_W, SWIPE_MAX_BTNS, sheetDragCloses, sheetDraggable, sheetSettle, swipeIntent, swipeOffset, swipeOpens } from "./swipe";
+import { SWIPE_BTN_W, SWIPE_MAX_BTNS, sheetDragCloses, sheetDraggable, sheetSettle, swipeIntent, swipeLead, swipeOffset, swipeOpens, SWIPE_LEAD_W } from "./swipe";
 
 /** D244 — กติกาการปัดการ์ด / ลากแผ่นล่าง */
 describe("swipeIntent — ปัด หรือ เลื่อนหน้า", () => {
@@ -26,6 +26,27 @@ describe("swipeOffset — เลยขอบแล้วหนืด", () => {
   it("ลากเกินไม่วิ่งตามนิ้ว", () => {
     expect(swipeOffset(0, 60, 152)).toBe(10);
     expect(swipeOffset(0, -252, 152)).toBe(-172);
+  });
+});
+
+describe("ปัดขวา = เปิดงานที่ทำบ่อย (D248)", () => {
+  it("รายการที่ไม่มีงานฝั่งขวา ปัดขวายังหนืดเหมือนเดิม · ที่มี = ตามนิ้วจนสุดป้าย", () => {
+    expect(swipeOffset(0, 60, 152, 0)).toBe(10);
+    expect(swipeOffset(0, 60, 152, 104)).toBe(60);
+    expect(swipeOffset(0, 154, 152, 104)).toBe(114);
+  });
+  it("🚨 ปุ่มฝั่งซ้ายเปิดค้างอยู่ ปัดขวาแรง ๆ = ปิด ไม่ใช่ทะลุไปเปิดฟอร์ม", () => {
+    expect(swipeOffset(-152, 300, 152, 104)).toBeLessThan(26);
+    expect(swipeLead({ x: swipeOffset(-152, 260, 152, 104), v: 0.1, lead: 104 })).toBe(false);
+  });
+  it("เลยครึ่งป้าย หรือสะบัดขวา = เปิด · ขยับนิด/ลากกลับ/ไม่มีงาน = ไม่เปิด", () => {
+    expect(swipeLead({ x: 60, v: 0, lead: 104 })).toBe(true);
+    expect(swipeLead({ x: 30, v: 0.9, lead: 104 })).toBe(true);
+    expect(swipeLead({ x: 30, v: 0, lead: 104 })).toBe(false);
+    expect(swipeLead({ x: 10, v: 2, lead: 104 })).toBe(false);
+    expect(swipeLead({ x: 90, v: -0.5, lead: 104 })).toBe(false);
+    expect(swipeLead({ x: 200, v: 1, lead: 0 })).toBe(false);
+    expect(SWIPE_LEAD_W).toBeGreaterThanOrEqual(76);
   });
 });
 

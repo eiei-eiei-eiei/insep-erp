@@ -3,6 +3,8 @@
  *
  *  · การ์ดรายการบนมือถือ (`listCard.tsx`): ปัดซ้าย = **เผยปุ่ม** ไม่ใช่สั่งงาน
  *    🚨 ห้ามทำ "ปัดสุดแล้วทำทันที" — ทุกแถวคือเงิน/ภาษี/สต็อก · ปุ่มที่เผยออกมายังถามยืนยันตามเดิม
+ *  · ปัดขวา (D248 · เฉพาะรายการที่ส่ง `lead`) = เปิดงานที่ทำบ่อยสุดของรายการนั้น
+ *    🚨 เปิดได้แค่ **ฟอร์ม/เอกสาร** — ห้ามผูกกับสิ่งที่บันทึก/ลบทันที (ปัดพลาดต้องไม่เสียหาย)
  *  · ป๊อปอัพแผ่นล่างบนมือถือ (`modal.tsx`): ลากหัวแผ่นลง = ปิด
  */
 
@@ -25,10 +27,16 @@ export function swipeIntent(dx: number, dy: number): SwipeIntent {
   return "wait";
 }
 
-/** ตำแหน่งการ์ดระหว่างลาก — เลยขอบแล้วหนืด (รู้สึกว่าสุดแล้ว) · `base` = 0 (ปิด) หรือ -width (เปิดอยู่) */
-export function swipeOffset(base: number, dx: number, width: number): number {
+/** ป้ายงานที่เปิดด้วยการปัดขวา (px) — พอสำหรับ "รับของเข้า" + ไอคอน */
+export const SWIPE_LEAD_W = 104;
+
+/**
+ * ตำแหน่งการ์ดระหว่างลาก — เลยขอบแล้วหนืด (รู้สึกว่าสุดแล้ว) · `base` = 0 (ปิด) หรือ -width (เปิดอยู่)
+ * · `lead` = ความกว้างป้ายฝั่งขวา (0 = ปัดขวาไม่ได้) · ปุ่มซ้ายเปิดค้างอยู่ = ปัดขวาแค่ปิด ไม่ทะลุไปเปิดงาน
+ */
+export function swipeOffset(base: number, dx: number, width: number, lead = 0): number {
   const x = base + dx;
-  if (x > 0) return x / 6;
+  if (x > 0) return lead > 0 && base === 0 ? (x <= lead ? x : lead + (x - lead) / 5) : x / 6;
   if (x < -width) return -width + (x + width) / 5;
   return x;
 }
@@ -38,6 +46,12 @@ export function swipeOpens(p: { x: number; v: number; width: number }): boolean 
   if (p.v < -0.4) return true; // สะบัดซ้าย
   if (p.v > 0.4) return false; // สะบัดกลับ
   return p.x < -p.width * 0.4;
+}
+
+/** ปัดขวาแล้วปล่อย = เปิดงานไหม — เลยครึ่งป้าย หรือสะบัดขวา (แต่ต้องขยับจริง กันนิ้วสั่น) */
+export function swipeLead(p: { x: number; v: number; lead: number }): boolean {
+  if (p.lead <= 0 || p.v < -0.2) return false;
+  return p.x > p.lead * 0.55 || (p.v > 0.4 && p.x > 24);
 }
 
 /** ลากหัวแผ่นล่างลงเท่านี้แล้วปล่อย = ปิดไหม · สะบัดลงเร็ว ๆ สั้น ๆ ก็ปิด แต่ต้องขยับจริง (กันนิ้วสั่น) */

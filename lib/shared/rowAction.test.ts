@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { menuNotes, quickActions, swipeKeys, type RowAction } from "./rowAction";
+import { CUSTOMER_LEAD, LAB_LEAD, MENU_LEAD, SALE_LEAD, STOCK_LEAD } from "@/lib/bar/rowActions";
 
 const A: RowAction[] = [
   { key: "edit", label: "แก้ไข", reason: "ล็อก" },
@@ -27,13 +28,30 @@ describe("ปุ่มของการ์ด (D244)", () => {
     expect(menuNotes(A)).toEqual([null, null, "ล็อก"]);
     expect(menuNotes([{ key: "a", label: "a", reason: "1" }, { key: "b", label: "b", reason: "2" }])).toEqual(["1", "2"]);
   });
-  it("🚨 การ์ด: ปัด = เผยปุ่มเท่านั้น (อ่านซอร์ส) — ตอนปล่อยนิ้วต้องไม่เรียกคำสั่งของแถว", () => {
+  it("🚨 การ์ด: ปัดซ้าย = เผยปุ่มเท่านั้น · ปัดขวาเปิดได้เฉพาะงาน `lead` (อ่านซอร์ส)", () => {
     const src = readFileSync("lib/shared/listCard.tsx", "utf8").replace(/\r\n/g, "\n");
-    const up = src.slice(src.indexOf("function onUp()"), src.indexOf("function onClickCapture"));
+    const up = src.slice(src.indexOf("function onUp("), src.indexOf("function onClickCapture"));
     expect(up).toContain("settle(");
-    expect(up).not.toMatch(/fire\(|onClick|onOpen/);
+    // คำสั่งเดียวที่ปล่อยนิ้วแล้วเรียกได้ = lead และต้องผ่าน swipeLead (นิ้วหลุดกลางทางไม่นับ)
+    expect(up).toMatch(/if \(first && e\.type === "pointerup" && g\.now > 0 && swipeLead\(/);
+    expect(up.match(/onClick/g)).toHaveLength(1);
+    expect(up).toContain("first.onClick()");
+    expect(up).not.toMatch(/fire\(|onOpen/);
     // ⋮ โชว์ครบทุกปุ่ม รวมปุ่มเทา + เหตุผล
     expect(src).toMatch(/disabled=\{a\.disabled \|\| Boolean\(a\.reason\)\}/);
     expect(src).toMatch(/notes\[i\] && <p/);
+  });
+  it("🚨 งานที่ปัดขวาแล้วเปิดเลย ต้องแค่เปิดฟอร์ม/เอกสาร (D248) — เพิ่มงานใหม่ต้องมาเติมที่นี่พร้อมเหตุผล", () => {
+    const OPENS_ONLY = [
+      "{SALE_LEAD}", // หน้าต่างพิมพ์ซ้ำ
+      "{canWrite ? STOCK_LEAD : undefined}", // ฟอร์มรับของเข้า
+      "{canWrite ? MENU_LEAD : undefined}", // ฟอร์มแก้เมนู (D249)
+      "{boot.canWrite ? CUSTOMER_LEAD : undefined}", // ฟอร์มแก้ลูกค้า (D249)
+      "{boot.canWrite ? LAB_LEAD : undefined}", // ฟอร์มลองรอบใหม่ — ตัดสต็อกตอนกดบันทึกในฟอร์ม (D249)
+    ];
+    const files = (readdirSync("app", { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx"));
+    const used = files.flatMap((f) => readFileSync(`app/${f}`, "utf8").match(/(?<=\slead=)(\{[^}]*\}|"[^"]*")/g) ?? []);
+    expect([...new Set(used)].sort()).toEqual([...OPENS_ONLY].sort());
+    expect([SALE_LEAD, STOCK_LEAD, MENU_LEAD, CUSTOMER_LEAD, LAB_LEAD]).toEqual(["reprint", "receive", "edit", "edit", "retry"]);
   });
 });

@@ -170,6 +170,15 @@ export function currentPage(pages: readonly NavPage[], pathname: string, tab: st
   return same.find((p) => (p.view ?? null) === view) ?? same.find((p) => p.id === tab) ?? null;
 }
 
+/**
+ * ปุ่มที่ติดสว่างบนแถบล่าง (D248) — หัวข้อย่อยที่ไม่ได้อยู่บนแถบ แต่แท็บแม่อยู่ ⇒ สว่างที่แท็บแม่
+ * (กด "สต็อก" แล้วสลับไป "นับ" ในหน้าเดียวกัน ปุ่มสต็อกต้องไม่ดับ) · แท็บแม่ก็ไม่อยู่ = คืนตัวเอง ⇒ "เพิ่มเติม" สว่าง
+ */
+export function litId(onBar: readonly NavPage[], here: NavPage | null): string | null {
+  if (!here) return null;
+  return onBar.some((p) => p.id === here.id) || !here.tab || !onBar.some((p) => p.id === here.tab) ? here.id : here.tab;
+}
+
 // ── หน้ารวมแอป ───────────────────────────────────────────────────────────────
 /** ยกแอป `id` ไปวางตรงที่ `over` อยู่ — ตัวอื่นขยับหลีก (ต่างจากแถบล่างที่ "สลับกัน") */
 export function moveTo(order: readonly string[], id: string, over: string): string[] {

@@ -28,7 +28,7 @@ import {
 } from "@/lib/bar/lab";
 import {
   TextBtn, Card, TextInput, NumBox, Select, Field, Badge, Empty, Modal, ModalCancel, Combobox, SuggestInput, LoadError,
-  fmt, useSaver, useRead, useConfirm, SearchInput,
+  SegmentedToggle, fmt, useSaver, useRead, useConfirm, SearchInput,
 } from "@/lib/shared/ui";
 import { SettingsCard } from "@/lib/shared/settings";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
@@ -44,7 +44,10 @@ import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { IconTrash } from "@/lib/shared/icons";
 import { ListCard } from "@/lib/shared/listCard";
 import { usePhone } from "@/lib/shared/usePhone";
-import { labUseRowActions } from "@/lib/bar/rowActions";
+import { labRecipeActions, labUseRowActions, type LabRecipeActionKey } from "@/lib/bar/rowActions";
+import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
+import { RecipesPhone } from "./LabPhone";
+import { Row } from "./PhoneBits";
 
 export type LabData = {
   me: string | null;
@@ -56,8 +59,11 @@ export type LabData = {
 
 type View = "recipes" | "use" | "summary";
 const VIEW_LABEL: Record<View, string> = { recipes: "สูตรที่กำลังลอง", use: "ใช้เมนูที่มี", summary: "สรุปต้นทุน" };
+/** ป้ายสั้นบนมือถือ — 3 ช่องต่อแถวที่จอ 320 (ชื่อเต็มตกเป็นสองบรรทัด) */
+const VIEW_SHORT: Record<View, string> = { recipes: "สูตรที่ลอง", use: "ใช้ของ", summary: "สรุปทุน" };
 
 type Res = { ok: boolean; error?: string; data?: unknown };
+type Run = (fn: () => Promise<Res>, ok: string | ((d: unknown) => string)) => Promise<boolean>;
 
 async function loadLab(entityId: string): Promise<LabData> {
   const r = await labDataAction(entityId);
@@ -73,6 +79,7 @@ export function LabTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
   const { confirmNode, ask } = useConfirm();
   const [busy, setBusy] = useState(false);
   const [view, setView] = useState<View>("recipes");
+  const phone = usePhone();
 
   if (!boot.entityId) return null;
   const data = lab.data;
@@ -92,6 +99,9 @@ export function LabTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
       await onReload();
       setMsg({ ok: true, text: typeof okText === "function" ? okText(r.data) : okText });
       return true;
+    } catch (e) {
+      setMsg({ ok: false, text: thrownText(e, NO_REPLY_TEXT) });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -112,9 +122,15 @@ export function LabTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
   return (
     <div className="space-y-4">
       {confirmNode}
-      <p className="text-xs text-faint">
-        ของที่ใช้ที่นี่<b>ตัดสต็อก</b>และ<b>จำทุน ณ ตอนนั้น</b>ไว้ — ไม่เป็นบิล ไม่เข้ายอดขาย ไม่ลงบัญชี
-        (ตอนซื้อวัตถุดิบเข้าบาร์ลงค่าใช้จ่ายไปแล้ว)
+      <p className={phone ? "text-sm text-muted" : "text-xs text-faint"}>
+        {phone ? (
+          <><b>ตัดสต็อกจริง</b>และจำทุนไว้ · ไม่เป็นบิล ไม่ลงบัญชี</>
+        ) : (
+          <>
+            ของที่ใช้ที่นี่<b>ตัดสต็อก</b>และ<b>จำทุน ณ ตอนนั้น</b>ไว้ — ไม่เป็นบิล ไม่เข้ายอดขาย ไม่ลงบัญชี
+            (ตอนซื้อวัตถุดิบเข้าบาร์ลงค่าใช้จ่ายไปแล้ว)
+          </>
+        )}
       </p>
 
       <div
@@ -132,7 +148,7 @@ export function LabTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
               view === v ? "bg-brand-soft font-semibold text-brand" : "text-muted hover:bg-raised"
             }`}
           >
-            {VIEW_LABEL[v]}
+            {(phone ? VIEW_SHORT : VIEW_LABEL)[v]}
           </TextBtn>
         ))}
       </div>
@@ -166,7 +182,7 @@ function RecipesView({
   boot: BarBoot;
   data: LabData;
   busy: boolean;
-  run: (fn: () => Promise<Res>, ok: string | ((d: unknown) => string)) => Promise<boolean>;
+  run: Run;
   onDelete: (u: LabUse) => void;
 }) {
   // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
@@ -175,16 +191,41 @@ function RecipesView({
   const [filter, setFilter] = useState<RecipeFilter>("กำลังลอง");
   const [round, setRound] = useState<RoundTarget | null>(null);
   const [promote, setPromote] = useState<{ recipe: LabRecipe; rows: RecipeDraftRow[] } | null>(null);
+  const phone = usePhone();
   const shown = filterRecipes(data.recipes, query, filter);
   const now = Date.now();
 
+  const onNew = () => setRound({ recipeId: null, name: "", rows: [blankRecipeRow(), blankRecipeRow(), blankRecipeRow()] });
+  const promoteRound = (recipe: LabRecipe, u: LabUse) => setPromote({ recipe, rows: roundToDraft(u, refsOf(boot)) });
+  const save = (r: LabRecipe, name: string, status: LabStatus, ok: string) =>
+    run(() => labUpdateRecipeAction(entityId, { recipeId: r.recipeId, name, status }), ok);
+  const rename = (r: LabRecipe, name: string) => save(r, name, r.status, "เปลี่ยนชื่อแล้ว");
+  const saveNote = (u: LabUse, note: string) =>
+    run(() => labUpdateUseAction(entityId, { useId: u.useId, note, eventName: u.eventName }), "บันทึกโน้ตแล้ว");
+  /** ปุ่มของการ์ดสูตร (จอคอม + มือถือ) — "เปลี่ยนชื่อ" แต่ละจอเปิดช่องกรอกเอง */
+  async function act(key: Exclude<LabRecipeActionKey, "rename">, r: LabRecipe) {
+    const latest = roundsOf(r.recipeId, data.uses)[0];
+    if (key === "retry" && latest) setRound({ recipeId: r.recipeId, name: r.name, rows: roundToDraft(latest, refsOf(boot)) });
+    if (key === "promote" && latest) promoteRound(r, latest);
+    if (key === "drop" || key === "resume") {
+      const status: LabStatus = key === "drop" ? "เลิกลอง" : "กำลังลอง";
+      // เปลี่ยนสถานะแล้วสลับตัวกรองตาม — ไม่งั้นการ์ดหายจากจอทันที
+      if (await save(r, r.name, status, `ย้ายไปที่ "${status}" แล้ว`)) setFilter((f) => (f === "all" ? f : status));
+    }
+  }
+
   return (
     <>
+      {phone ? (
+        <RecipesPhone boot={boot} data={data} busy={busy} now={now} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter}
+          onNew={onNew} act={act} onRename={rename} onNote={saveNote} onPromoteRound={promoteRound} onDelete={onDelete} />
+      ) : (
+      <>
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
           disabled={busy || !boot.canWrite}
-          onClick={() => setRound({ recipeId: null, name: "", rows: [blankRecipeRow(), blankRecipeRow(), blankRecipeRow()] })}
+          onClick={onNew}
           tone="primary"
         >
           ＋ ลองสูตรใหม่
@@ -224,13 +265,15 @@ function RecipesView({
           recipe={r}
           busy={busy}
           now={now}
-          run={run}
-          onRetry={(rows) => setRound({ recipeId: r.recipeId, name: r.name, rows })}
-          onStatusChanged={(st) => setFilter((f) => (f === "all" ? f : st))}
-          onPromote={(rows) => setPromote({ recipe: r, rows })}
+          act={act}
+          onRename={rename}
+          onNote={saveNote}
+          onPromoteRound={promoteRound}
           onDelete={onDelete}
         />
       ))}
+      </>
+      )}
 
       {round && (
         <RoundModal
@@ -279,39 +322,32 @@ function RecipesView({
   );
 }
 
-const STATUS_TONE: Record<LabStatus, "neutral" | "ok" | "warn"> = {
+export const STATUS_TONE: Record<LabStatus, "neutral" | "ok" | "warn"> = {
   "กำลังลอง": "warn",
   "ขึ้นเมนูแล้ว": "ok",
   "เลิกลอง": "neutral",
 };
 
 function RecipeCard({
-  boot, data, recipe, busy, now, run, onRetry, onPromote, onDelete, onStatusChanged,
+  boot, data, recipe, busy, now, act, onRename, onNote, onPromoteRound, onDelete,
 }: {
-  /** เปลี่ยนสถานะแล้วสลับตัวกรองตาม — ไม่งั้นการ์ดหายจากจอทันที */
-  onStatusChanged: (status: LabStatus) => void;
   boot: BarBoot;
   data: LabData;
   recipe: LabRecipe;
   busy: boolean;
   now: number;
-  run: (fn: () => Promise<Res>, ok: string) => Promise<boolean>;
-  onRetry: (rows: RecipeDraftRow[]) => void;
-  onPromote: (rows: RecipeDraftRow[]) => void;
+  act: (key: Exclude<LabRecipeActionKey, "rename">, r: LabRecipe) => void;
+  onRename: (r: LabRecipe, name: string) => Promise<boolean>;
+  onNote: (u: LabUse, note: string) => Promise<boolean>;
+  onPromoteRound: (r: LabRecipe, u: LabUse) => void;
   onDelete: (u: LabUse) => void;
 }) {
-  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
-  const { entityId } = useScreenEntity();
   const rounds = roundsOf(recipe.recipeId, data.uses);
   const spent = recipeSpent(recipe.recipeId, data.uses);
-  const latest = rounds[0];
+  const actions = labRecipeActions({ status: recipe.status, rounds: rounds.length }, boot.canWrite);
   const block = roundBlock(recipe.status);
   const [renaming, setRenaming] = useState<string | null>(null);
   const menuName = recipe.menuId ? boot.menus.find((m) => m.menuId === recipe.menuId)?.name : null;
-  const setStatus = async (status: LabStatus) => {
-    if (await run(() => labUpdateRecipeAction(entityId, { recipeId: recipe.recipeId, name: recipe.name, status }), `ย้ายไปที่ "${status}" แล้ว`))
-      onStatusChanged(status);
-  };
 
   return (
     <Card>
@@ -325,13 +361,7 @@ function RecipeCard({
               type="button"
               disabled={busy || !renaming.trim()}
               onClick={async () => {
-                if (
-                  await run(
-                    () => labUpdateRecipeAction(entityId, { recipeId: recipe.recipeId, name: renaming, status: recipe.status }),
-                    "เปลี่ยนชื่อแล้ว",
-                  )
-                )
-                  setRenaming(null);
+                if (await onRename(recipe, renaming)) setRenaming(null);
               }}
               tone="primary" size="sm"
             >
@@ -377,8 +407,8 @@ function RecipeCard({
             boot={boot}
             busy={busy}
             now={now}
-            run={run}
-            onPromote={() => onPromote(roundToDraft(u, refsOf(boot)))}
+            onNote={onNote}
+            onPromote={() => onPromoteRound(recipe, u)}
             onDelete={() => onDelete(u)}
           />
         ))}
@@ -386,33 +416,19 @@ function RecipeCard({
 
       {boot.canWrite && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            disabled={busy || !!block || !latest}
-            onClick={() => latest && onRetry(roundToDraft(latest, refsOf(boot)))}
-            tone="primary"
-          >
-            ลองรอบใหม่
-          </Button>
-          {latest && recipe.status !== "เลิกลอง" && (
-            <Button tone="secondary"
-              type="button"
-              disabled={busy}
-              onClick={() => onPromote(roundToDraft(latest, refsOf(boot)))}>
-              {recipe.status === "ขึ้นเมนูแล้ว" ? "ส่งขึ้นเมนูอีกตัว" : "ส่งขึ้นเมนูขาย (รอบล่าสุด)"}
-            </Button>
-          )}
-          {recipe.status === "เลิกลอง" ? (
-            <TextBtn tone="inherit" type="button" disabled={busy} onClick={() => setStatus("กำลังลอง")} className="text-sm text-muted underline">
-              กลับมาลองต่อ
-            </TextBtn>
-          ) : (
-            recipe.status === "กำลังลอง" && (
-              <TextBtn tone="inherit" type="button" disabled={busy} onClick={() => setStatus("เลิกลอง")} className="text-sm text-muted underline">
-                เลิกลองสูตรนี้
+          {actions.map((x) => {
+            const { key } = x;
+            if (key === "rename") return null; // อยู่ข้างชื่อสูตร
+            return key === "retry" || key === "promote" ? (
+              <Button key={key} type="button" tone={x.tone === "primary" ? "primary" : "secondary"} disabled={busy || !!x.reason} onClick={() => act(key, recipe)}>
+                {x.label}
+              </Button>
+            ) : (
+              <TextBtn tone="inherit" key={key} type="button" disabled={busy} onClick={() => act(key, recipe)} className="text-sm text-muted underline">
+                {x.label}
               </TextBtn>
-            )
-          )}
+            );
+          })}
           {block && <span className="text-xs text-faint">{block}</span>}
         </div>
       )}
@@ -422,19 +438,17 @@ function RecipeCard({
 
 /** 1 รอบบนการ์ด — โน้ตแก้ได้ตลอด (ชิมแล้วค่อยเขียน) · ใช้สูตรรอบนี้ขึ้นเมนู · ลบรอบ */
 function RoundRow({
-  use, data, boot, busy, now, run, onPromote, onDelete,
+  use, data, boot, busy, now, onNote, onPromote, onDelete,
 }: {
   use: LabUse;
   data: LabData;
   boot: BarBoot;
   busy: boolean;
   now: number;
-  run: (fn: () => Promise<Res>, ok: string) => Promise<boolean>;
+  onNote: (u: LabUse, note: string) => Promise<boolean>;
   onPromote: () => void;
   onDelete: () => void;
 }) {
-  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
-  const { entityId } = useScreenEntity();
   const df = useDateFmt();
   const [note, setNote] = useState(use.note ?? "");
   const dirty = note.trim() !== (use.note ?? "");
@@ -479,7 +493,7 @@ function RoundRow({
           <Button
             type="button"
             disabled={busy || !boot.canWrite}
-            onClick={() => run(() => labUpdateUseAction(entityId, { useId: use.useId, note, eventName: use.eventName }), "บันทึกโน้ตแล้ว")}
+            onClick={() => void onNote(use, note)}
             tone="primary" size="sm"
           >
             บันทึกโน้ต
@@ -583,7 +597,7 @@ function UseView({
   boot: BarBoot;
   data: LabData;
   busy: boolean;
-  run: (fn: () => Promise<Res>, ok: string | ((d: unknown) => string)) => Promise<boolean>;
+  run: Run;
   onDelete: (u: LabUse) => void;
 }) {
   // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
@@ -608,7 +622,7 @@ function UseView({
   async function addCat() {
     const name = (newCat ?? "").trim();
     if (busy || !name) return;
-    const r = await labAddCategoryAction(entityId, name);
+    const r = await labAddCategoryAction(entityId, name).catch((e) => ({ ok: false as const, error: thrownText(e, NO_REPLY_TEXT), data: undefined }));
     if (r.ok) {
       await run(async () => ({ ok: true }), `เพิ่มหมวด ${name} แล้ว`);
       setCategoryId((r.data as { category_id: string }).category_id);
@@ -694,11 +708,12 @@ function UseView({
         <div className="mt-3 space-y-2">
           {rows.map((r, i) => {
             const unit = r.kind === "item" ? boot.items.find((x) => x.itemId === r.id)?.unit : "แก้ว";
+            // มือถือ: ช่องเลือกเต็มแถว + ✕ · บรรทัดล่าง ชนิด/จำนวน/หน่วย (ลำดับด้วย order — ช่องที่กรอกค้างต้องไม่ถูกสร้างใหม่ตอนย่อขยายจอ)
             return (
               <div key={r.k} className="flex flex-wrap items-start gap-2 border-b border-line-soft pb-2">
-                <span className="w-6 pt-2 text-sm text-faint">{i + 1}</span>
-                <div className="w-32">
-                  <Select value={r.kind} onChange={(e) => set(i, { kind: e.target.value as UseDraft["kind"], id: "" })}>
+                <span className="w-6 pt-2 text-sm text-faint max-md:hidden">{i + 1}</span>
+                <div className="w-32 max-md:order-3">
+                  <Select aria-label={`ชนิดของแถว ${i + 1}`} value={r.kind} onChange={(e) => set(i, { kind: e.target.value as UseDraft["kind"], id: "" })}>
                     {(Object.keys(KIND_LABEL) as UseDraft["kind"][]).map((k) => (
                       <option key={k} value={k}>
                         {KIND_LABEL[k]}
@@ -706,7 +721,7 @@ function UseView({
                     ))}
                   </Select>
                 </div>
-                <div className="min-w-48 flex-1">
+                <div className="min-w-48 flex-1 max-md:order-1">
                   <Combobox
                     value={r.id}
                     onChange={(v) => set(i, { id: v })}
@@ -714,15 +729,16 @@ function UseView({
                     placeholder={`พิมพ์ค้น${KIND_LABEL[r.kind]} แล้วกดเลือก…`}
                   />
                 </div>
-                <div className="w-24">
+                <div className="w-24 max-md:order-4 max-md:min-w-0 max-md:flex-1">
                   <NumBox value={r.qty} onChange={(v) => set(i, { qty: v })} blankZero placeholder="จำนวน" />
                 </div>
-                <span className="w-10 pt-2 text-xs text-faint">{r.id ? unit : ""}</span>
+                <span className="w-10 pt-2 text-xs text-faint max-md:order-5 max-md:pt-3">{r.id ? unit : ""}</span>
+                <span className="basis-full max-md:order-2 md:hidden" />
                 <TextBtn tone="inherit"
                   type="button"
                   aria-label="ลบแถว"
                   onClick={() => setRows((p) => (p.length > 1 ? p.filter((_, j) => j !== i) : [newRow()]))}
-                  className="grid h-8 w-8 place-items-center rounded text-muted hover:text-crit"
+                  className="grid h-8 w-8 place-items-center rounded text-muted hover:text-crit max-md:order-1"
                 >
                   ✕
                 </TextBtn>
@@ -744,6 +760,8 @@ function UseView({
             ทุนโดยประมาณ <b className="text-ink">{fmt(preview)}</b> บาท (ตัวจริงคิดตอนกด จากต้นทุน ณ ตอนนั้น)
           </p>
         )}
+        {/* มือถือ: ปุ่มค้างเหนือแถบล่าง ไม่ต้องเลื่อนหาหลังกรอกหลายแถว */}
+        <div className="max-md:sticky max-md:bottom-(--tabbar) max-md:z-20 max-md:-mx-4 max-md:mt-3 max-md:border-t max-md:border-line max-md:bg-card max-md:px-4 max-md:py-2">
         <Button
           type="button"
           disabled={busy || pending === 0 || plan.errors.length > 0 || !boot.canWrite}
@@ -765,10 +783,11 @@ function UseView({
               setNote("");
             }
           }}
-          tone="primary" className="mt-3"
+          tone="primary" className="mt-3 max-md:mt-0 max-md:min-h-[48px] max-md:w-full"
         >
           {pending > 0 ? `ตัดสต็อก ${pending} รายการ` : "ตัดสต็อก"}
         </Button>
+        </div>
       </Card>
 
       <Card title="รายการล่าสุด">
@@ -835,6 +854,10 @@ function UseRow({
 
 // ── ส่วนที่ 3: สรุปต้นทุน (bar.config) ─────────────────────────────────────────
 
+type SumBy = "category" | "recipe" | "event";
+const SUM_BY: readonly SumBy[] = ["category", "recipe", "event"];
+const SUM_LABEL: Record<SumBy, string> = { category: "ตามหมวด", recipe: "ตามสูตรที่ลอง", event: "ตามชื่องาน" };
+
 function SummaryView({
   boot, data, busy, onDelete,
 }: {
@@ -855,22 +878,32 @@ function SummaryView({
   const catName = new Map(labCategories(data.categories).map((c) => [c.categoryId, c.name]));
   const recName = new Map(data.recipes.map((r) => [r.recipeId, r.name]));
   const now = Date.now();
+  const phone = usePhone();
+  const [by, setBy] = useState<SumBy>("category");
+  const tables: Record<SumBy, { key: string; name: string; cost: number; count: string }[]> = {
+    category: s.byCategory.map((x) => ({ key: x.id, name: x.name, cost: x.cost, count: `${x.count} รายการ` })),
+    recipe: s.byRecipe.map((x) => ({ key: x.id, name: x.name, cost: x.cost, count: `${x.count} รอบ` })),
+    event: s.byEvent.map((x) => ({ key: x.name, name: x.name, cost: x.cost, count: `${x.count} รายการ` })),
+  };
 
   return (
     <>
       <Card>
-        <PeriodPicker value={period.value} onChange={period.setValue} today={period.today} withDay clampToToday dateLabel="วันขาย" />
+        <PeriodPicker strip={phone} value={period.value} onChange={period.setValue} today={period.today} withDay clampToToday dateLabel="วันขาย" />
         <p className="mt-3 text-lg text-ink">
           ทุนที่ใช้ไป <b>{fmt(s.total)}</b> บาท <span className="text-sm text-muted">({s.count} รายการ)</span>
         </p>
         <p className="text-xs text-faint">ไม่ได้หักจากกำไรขั้นต้นในแดชบอร์ด · ไม่ได้ลงบัญชี</p>
       </Card>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <SumTable title="ตามหมวด" rows={s.byCategory.map((x) => ({ key: x.id, name: x.name, cost: x.cost, count: `${x.count} รายการ` }))} />
-        <SumTable title="ตามสูตรที่ลอง" rows={s.byRecipe.map((x) => ({ key: x.id, name: x.name, cost: x.cost, count: `${x.count} รอบ` }))} />
-        <SumTable title="ตามชื่องาน" rows={s.byEvent.map((x) => ({ key: x.name, name: x.name, cost: x.cost, count: `${x.count} รายการ` }))} />
-      </div>
+      {phone ? (
+        // มือถือ: ตารางเดียว เลือกว่าจะดูตามอะไร — สามตารางต่อกันยาวเกินเลื่อน
+        <SumTable head={<SegmentedToggle label="ดูทุนตาม" options={SUM_BY.map((k) => ({ value: k, label: SUM_LABEL[k] }))} value={by} onChange={setBy} />} rows={tables[by]} />
+      ) : (
+        <div className="grid gap-4 lg:grid-cols-3">
+          {SUM_BY.map((k) => <SumTable key={k} title={SUM_LABEL[k]} rows={tables[k]} />)}
+        </div>
+      )}
 
       <Card title="ทุกรายการในช่วงนี้">
         {list.length === 0 && <Empty>— ไม่มีรายการในช่วงนี้ —</Empty>}
@@ -892,11 +925,15 @@ function SummaryView({
   );
 }
 
-function SumTable({ title, rows }: { title: string; rows: { key: string; name: string; cost: number; count: string }[] }) {
+function SumTable({ title, head, rows }: { title?: string; head?: React.ReactNode; rows: { key: string; name: string; cost: number; count: string }[] }) {
+  const phone = usePhone();
   return (
     <Card title={title}>
+      {head}
       {rows.length === 0 ? (
         <Empty>—</Empty>
+      ) : phone ? (
+        rows.map((r) => <Row key={r.key} title={r.name} amount={fmt(r.cost)} sub={r.count} />)
       ) : (
         <div className="overflow-x-auto">
           <table className="tbl">

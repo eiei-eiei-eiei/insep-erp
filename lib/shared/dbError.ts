@@ -43,6 +43,9 @@ export function thrownText(e: unknown, fallback = "โหลดข้อมู�
   return !m || /Server Components render|Failed to fetch|Load failed|NetworkError/i.test(m) ? fallback : m;
 }
 
+/** ส่งคำสั่งบันทึกไปแล้วไม่ได้คำตอบ — 🚨 ไม่ใช่ "ไม่สำเร็จ" (อาจเข้าไปแล้ว) ⇒ ต้องให้ดูก่อนกดซ้ำ (D247) */
+export const NO_REPLY_TEXT = "ไม่ได้คำตอบจากระบบ — รีเฟรชดูก่อนว่าบันทึกเข้าแล้วหรือยัง";
+
 /** ผลลัพธ์ของ query จาก supabase-js เท่าที่ `mustRead` ต้องใช้ */
 export type ReadResult<T> = { data: T | null; error: { code?: string | null; message?: string | null } | null };
 

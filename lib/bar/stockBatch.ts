@@ -17,6 +17,7 @@
 import type { BarItem, BarMenu, RecipeRefs } from "./types";
 import { itemUses } from "./houseSlot";
 import { packToBase, numText } from "./units";
+import { cleanPlace } from "./places";
 
 export type RowError = { row: number; text: string };
 type Result<T> = { rows: T[]; errors: RowError[]; skipped: number };
@@ -159,10 +160,11 @@ export function countPreview(d: CountDraft, item: BarItem): { after: number; dif
  * · ว่าง = ข้ามเงียบ (ใช้ค่าในระบบ) — นี่คือสภาพปกติของตารางที่แสดงครบทุกรายการ
  * · 🚨 เปลี่ยนเหตุผล/ใส่หมายเหตุ แต่ไม่กรอกยอด = error ไม่ใช่ข้ามเงียบ
  *   (ผู้ใช้ตั้งใจบันทึกบางอย่างในแถวนั้น — ข้ามแล้วของที่ตั้งใจบันทึกหายโดยไม่มีอะไรบอก)
- * · ยอดเท่าเดิม = ข้าม (นับจำนวนไว้บอกบนจอ) — RPC ตัวเดี่ยวตอบ error เมื่อเท่าเดิม
+ * · ยอดเท่าเดิม = แยกไว้ใน `equal` (ยอดไม่เปลี่ยน แต่จดว่านับแล้ว · D248 — ไม่งั้นไม่มีทางรู้ว่าตัวไหนนับล่าสุดเมื่อไร)
  */
-export function planCount(drafts: readonly CountDraft[], items: readonly BarItem[]): Result<AdjustRow> & { same: number } {
+export function planCount(drafts: readonly CountDraft[], items: readonly BarItem[]): Result<AdjustRow> & { same: number; equal: AdjustRow[] } {
   const rows: AdjustRow[] = [];
+  const equal: AdjustRow[] = [];
   const errors: RowError[] = [];
   let skipped = 0;
   let same = 0;
@@ -180,13 +182,15 @@ export function planCount(drafts: readonly CountDraft[], items: readonly BarItem
     if (!(ADJUST_REASONS as readonly string[]).includes(d.reason))
       return void errors.push({ row, text: `${item.name}: เหตุผลไม่ถูกต้อง` });
     const after = toBase(d.value, d.unit, item.packSize);
+    const out = { row, itemId: item.itemId, qtyAfter: after, reason: d.reason, note: d.note.trim() };
     if (after === item.qty) {
       same++;
+      equal.push(out);
       return;
     }
-    rows.push({ row, itemId: item.itemId, qtyAfter: after, reason: d.reason, note: d.note.trim() });
+    rows.push(out);
   });
-  return { rows, errors, skipped, same };
+  return { rows, errors, skipped, same, equal };
 }
 
 /* ── ค่าเตือนของใกล้หมด — กรอกเป็นหน่วยซื้อได้ (D104) ────────────────────── */
@@ -223,6 +227,8 @@ export type NewItemDraft = {
   packLabel: string;
   lowQty: number | "";
   lowUnit: QtyUnit;
+  /** D248 — จุดเก็บ (ว่างได้) */
+  place: string;
 };
 export type NewItemRow = {
   name: string;
@@ -230,9 +236,10 @@ export type NewItemRow = {
   packSize: number | null;
   packLabel: string | null;
   lowQty: number | null;
+  place: string | null;
 };
 
-export const blankNewItem = (): NewItemDraft => ({ name: "", unit: "ml", packSize: "", packLabel: "", lowQty: "", lowUnit: "pack" });
+export const blankNewItem = (): NewItemDraft => ({ name: "", unit: "ml", packSize: "", packLabel: "", lowQty: "", lowUnit: "pack", place: "" });
 
 /**
  * แถวที่มีแค่หน่วยปริยาย (ml) ไม่มีชื่อ = แถวว่าง
@@ -249,7 +256,7 @@ export function planNewItems(drafts: readonly NewItemDraft[], items: readonly Ba
   drafts.forEach((d, i) => {
     const row = i + 1;
     const name = d.name.trim();
-    const touched = name || d.packSize !== "" || d.packLabel.trim() || d.lowQty !== "";
+    const touched = name || d.packSize !== "" || d.packLabel.trim() || d.lowQty !== "" || d.place.trim();
     if (!touched) {
       skipped++;
       return;
@@ -265,6 +272,7 @@ export function planNewItems(drafts: readonly NewItemDraft[], items: readonly Ba
       packSize: d.packSize !== "" && d.packSize > 0 ? d.packSize : null,
       packLabel: d.packLabel.trim() || null,
       lowQty: lowToBase(d.lowQty, d.lowUnit, d.packSize),
+      place: cleanPlace(d.place),
     });
   });
   return { rows, errors, skipped };
@@ -280,6 +288,7 @@ export type ItemEditDraft = {
   packLabel: string;
   lowQty: number | "";
   lowUnit: QtyUnit;
+  place: string;
   active: boolean;
 };
 export type ItemEditRow = {
@@ -289,6 +298,7 @@ export type ItemEditRow = {
   packSize: number | null;
   packLabel: string | null;
   lowQty: number | null;
+  place: string | null;
   active: boolean;
 };
 
@@ -300,6 +310,7 @@ export function editDrafts(items: readonly BarItem[]): ItemEditDraft[] {
     packSize: i.packSize ?? "",
     packLabel: i.packLabel ?? "",
     ...lowToDraft(i.lowQty, i.packSize),
+    place: i.place ?? "",
     active: i.active !== false,
   }));
 }
@@ -380,6 +391,7 @@ export function planItemEdits(
       packSize,
       packLabel: d.packLabel.trim() || null,
       lowQty: lowToBase(d.lowQty, d.lowUnit, packSize),
+      place: cleanPlace(d.place),
       active: d.active,
     };
     const changed =
@@ -388,6 +400,7 @@ export function planItemEdits(
       next.packSize !== (item.packSize ?? null) ||
       next.packLabel !== (item.packLabel?.trim() || null) ||
       (next.lowQty === null ? item.lowQty != null : item.lowQty == null || r4(item.lowQty) !== next.lowQty) ||
+      next.place !== (item.place ?? null) ||
       next.active !== (item.active !== false);
     if (changed) rows.push(next);
   });

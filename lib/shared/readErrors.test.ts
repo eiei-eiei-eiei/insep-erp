@@ -107,8 +107,8 @@ describe("D245 — อ่านจาก Supabase แล้วทิ้ง error
 
   it("จอไม่แสดงประโยคอังกฤษของ Next.js: catch ในหน้าจอใช้ thrownText() ไม่ใช่ e.message ตรง ๆ", () => {
     const raw = files.filter((f) => f.rel.startsWith("app/") && f.rel.endsWith(".tsx") && /e instanceof Error \? e\.message/.test(f.code)).map((f) => f.rel);
-    // 2 ไฟล์นี้จับ error ของการสร้างไฟล์ Excel ในเครื่อง ไม่ใช่ของ server action
-    expect(raw.sort()).toEqual(["app/(app)/bar/_components/CustomerTab.tsx", "app/(app)/settings/data/_components/data-manager.tsx"]);
+    // ไฟล์นี้จับ error ของการสร้างไฟล์ Excel ในเครื่อง ไม่ใช่ของ server action
+    expect(raw.sort()).toEqual(["app/(app)/settings/data/_components/data-manager.tsx"]);
   });
 });
 

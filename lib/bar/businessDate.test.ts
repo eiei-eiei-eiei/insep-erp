@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   businessDate,
+  businessDayStart,
   isInSaleWindow,
   hasSaleWindow,
   minutesOfClock,
@@ -126,5 +127,22 @@ describe("เลื่อนวันที่", () => {
     expect(shiftDateISO("2026-03-01", -1)).toBe("2026-02-28");
     expect(shiftDateISO("2028-03-01", -1)).toBe("2028-02-29");
     expect(shiftDateISO("2026-12-31", 1)).toBe("2027-01-01");
+  });
+});
+
+describe("businessDayStart — วันขายนี้เริ่มเมื่อไร (D248)", () => {
+  it("🚩 ไล่ทุก 17 นาที 2 วัน × ทุกแบบของรอบ: อยู่วันขายเดียวกัน และก่อนหน้า 1 มิลลิวินาทีคือวันก่อน", () => {
+    for (const win of [NIGHT, DAY, UNSET, null, { start: "20:30", end: "05:15" }, { start: "18:00", end: "00:00" }]) {
+      for (let m = 0; m < 2 * 1440; m += 17) {
+        const at = new Date(bkk("2026-12-30T00:00:00").getTime() + m * 60_000);
+        const start = businessDayStart(at, win);
+        expect(start.getTime(), at.toISOString()).toBeLessThanOrEqual(at.getTime());
+        expect(businessDate(start, win)).toBe(businessDate(at, win));
+        expect(businessDate(new Date(start.getTime() - 1), win)).toBe(shiftDateISO(businessDate(at, win), -1));
+      }
+    }
+  });
+  it("ตี 1 ของรอบ 18:00–03:00 = เริ่มตี 3 เมื่อวาน", () => {
+    expect(businessDayStart(bkk("2026-12-31T01:00:00"), NIGHT)).toEqual(bkk("2026-12-30T03:00:00"));
   });
 });

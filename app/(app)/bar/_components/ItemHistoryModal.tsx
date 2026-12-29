@@ -7,7 +7,7 @@ import { receiveHistory, changeText, type ReceiveRecord } from "@/lib/bar/receiv
 import { Empty, Help, LoadError, Modal, ModalCancel, fmt, useRead } from "@/lib/shared/ui";
 import { itemMovesAction, itemReceivesAction } from "../actions";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
-import { SkeletonTable } from "@/lib/shared/page";
+import { Button, SkeletonTable } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { LoadMore, useLoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
@@ -20,6 +20,8 @@ type MoveRow = {
   reason: string;
   ref_no: string | null;
   note: string | null;
+  /** D248 — แถวที่มาจากการนับ: เวลาที่นับจริง */
+  counted_at?: string | null;
 };
 
 type HistoryView = "price" | "moves";
@@ -41,10 +43,12 @@ async function readOrThrow<T>(p: Promise<{ ok: boolean; error?: string; data?: u
  * 🚨 พนักงานบาร์ไม่ได้แม้แต่ปุ่มสลับ และไม่มีการยิง action ราคาเลยสักครั้ง (`skip`)
  */
 export function ItemHistoryModal({
-  item, canSeeCost, onClose,
+  item, canSeeCost, onReceive, onClose,
 }: {
   item: BarItem | null;
   canSeeCost: boolean;
+  /** มือถือ: ปุ่มลัดไปฟอร์มรับของเข้า */
+  onReceive?: () => void;
   onClose: () => void;
 }) {
   // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
@@ -78,7 +82,12 @@ export function ItemHistoryModal({
       }
       onClose={onClose}
       size="lg"
-      footer={<ModalCancel onClick={onClose}>ปิด</ModalCancel>}
+      footer={
+        <>
+          <ModalCancel onClick={onClose}>ปิด</ModalCancel>
+          {onReceive && item?.active !== false && <Button tone="primary" onClick={onReceive}>รับของเข้า</Button>}
+        </>
+      }
     >
       <div>
 
@@ -193,8 +202,8 @@ export function ItemHistoryModal({
                     {moveRows.map((m) => (
                       <tr key={m.id}>
                         <td className="c-s text-sm">{df.dateTime(m.moved_at)}</td>
-                        <td className="c-t text-sm">{m.reason}</td>
-                        <td className={`c-a text-right ${Number(m.delta) < 0 ? "text-crit" : "text-ok"}`}>
+                        <td className="c-t text-sm">{Number(m.delta) === 0 && m.counted_at ? "นับแล้วตรง" : m.reason}</td>
+                        <td className={`c-a text-right ${Number(m.delta) < 0 ? "text-crit" : Number(m.delta) > 0 ? "text-ok" : "text-faint"}`}>
                           {Number(m.delta) > 0 ? "+" : ""}
                           {numText(Number(m.delta))}
                         </td>

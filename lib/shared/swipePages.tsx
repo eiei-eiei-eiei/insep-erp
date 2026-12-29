@@ -17,7 +17,7 @@ import { useNoFling } from "./noFling";
 const GAP = 16;
 type Drag = { id: number; x: number; y: number; on: boolean; dx: number; lx: number; lt: number; v: number };
 
-export function SwipePages({ keys, active, onPick, page, edge, on = true }: {
+export function SwipePages({ keys, active, onPick, page, edge, on = true, className = "min-h-[50dvh]" }: {
   keys: readonly string[];
   active: string;
   onPick: (key: string) => void;
@@ -25,6 +25,8 @@ export function SwipePages({ keys, active, onPick, page, edge, on = true }: {
   /** ขอบล่างของแถบที่ค้างบนจอ (px จากบนจอ) */
   edge: () => number;
   on?: boolean;
+  /** ความสูงของพื้นที่ปัด */
+  className?: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const track = useRef<HTMLDivElement>(null);
@@ -91,7 +93,7 @@ export function SwipePages({ keys, active, onPick, page, edge, on = true }: {
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
-      className="-mx-4 min-h-[50dvh] touch-pan-y overflow-x-clip px-4"
+      className={`-mx-4 touch-pan-y overflow-x-clip px-4 ${className}`}
     >
       <div ref={track} className="relative">
         {top !== null && has.prev && side(prev, `calc(-100% - ${GAP}px)`)}

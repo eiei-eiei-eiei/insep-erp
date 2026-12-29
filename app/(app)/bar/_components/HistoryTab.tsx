@@ -10,7 +10,10 @@ import { TextBtn, Card, Field, Badge, Empty, Modal, fmt, useSaver, useConfirm, S
 import { IconDoc, IconEdit, IconPrint, IconTrash } from "@/lib/shared/icons";
 import { ListCard } from "@/lib/shared/listCard";
 import { usePhone } from "@/lib/shared/usePhone";
-import { BAR_MANAGER_ONLY, saleRowActions, saleSwipeKeys, voidLineConfirm, type SaleActionKey } from "@/lib/bar/rowActions";
+import { dayTotals, groupByDay, type DayTotal } from "@/lib/bar/historyDays";
+import { thrownText } from "@/lib/shared/dbError";
+import { HistoryPhone } from "./HistoryPhone";
+import { BAR_MANAGER_ONLY, SALE_LEAD, saleRowActions, saleSwipeKeys, voidLineConfirm, type SaleActionKey } from "@/lib/bar/rowActions";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction, voidTaxInvoiceAction, vatFiledMonthsAction, voidCreditNoteAction } from "../actions";
 import {
@@ -108,6 +111,10 @@ export function HistoryTab({
   const [total, setTotal] = useState(0);
   const [sales, setSales] = useState<SaleRow[]>([]);
   const [lines, setLines] = useState<LineRow[]>([]);
+  /** D248 — ยอดรวมทั้งวันจาก server (หัววันบนมือถือ) */
+  const [days, setDays] = useState<ReadonlyMap<string, DayTotal>>(new Map());
+  /** เบราว์เซอร์ไม่ยอมเปิดหน้าต่างพิมพ์จากการปัด (iPhone) — ให้แตะยืนยันอีกครั้ง */
+  const [printBlocked, setPrintBlocked] = useState<{ sale: SaleRow; receipt: boolean } | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   // D163 — แก้วันขาย/วิธีรับเงิน · วันที่ลงบัญชีแล้วมากับผลค้น
@@ -147,7 +154,7 @@ export function HistoryTab({
     setBusy(true);
     setMsg(null);
     try {
-      const r = await searchSalesAction(entityId, { from, to, q: text, limit: lim });
+      const r = await searchSalesAction(entityId, { from, to, q: text, limit: lim, days: phone });
       if (seq !== searchSeq.current) return;
       if (!r.ok) {
         setMsg({ ok: false, text: r.error ?? "ค้นไม่สำเร็จ" });
@@ -156,14 +163,19 @@ export function HistoryTab({
       const d = r.data as {
         sales: SaleRow[]; lines: LineRow[]; postedDates?: string[]; total?: number;
         taxInvoices?: Record<string, unknown>[]; creditNotes?: Record<string, unknown>[];
+        days?: [string, DayTotal][];
       };
       setSales(d.sales);
       setTotal(d.total ?? d.sales.length);
+      // ไม่ได้ขอยอดรายวันมา: คิดเองได้เฉพาะตอนโหลดบิลมาครบ ไม่ครบ = ไม่โชว์ยอด (ห้ามเดา)
+      setDays(d.days ? new Map(d.days) : (d.total ?? 0) > d.sales.length ? new Map() : dayTotals(d.sales));
       setLines(d.lines);
       setPosted(new Set(d.postedDates ?? []));
       setTaxInvoices((d.taxInvoices ?? []).map(taxInvoiceFromRow));
       setCreditNotes((d.creditNotes ?? []).map(barCnFromRow));
       setLoaded(true);
+    } catch (e) {
+      if (seq === searchSeq.current) setMsg({ ok: false, text: thrownText(e, "ค้นบิลไม่สำเร็จ — ตรวจอินเทอร์เน็ตแล้วลองใหม่") });
     } finally {
       if (seq === searchSeq.current) setBusy(false);
     }
@@ -190,6 +202,9 @@ export function HistoryTab({
       await Promise.all([search(limit), onReload()]);
       setMsg({ ok: true, text: okText });
       return r;
+    } catch (e) {
+      setMsg({ ok: false, text: thrownText(e, "ไม่ได้คำตอบจากระบบ — โหลดหน้าใหม่ดูก่อนว่าทำไปแล้วหรือยัง") });
+      return null;
     } finally {
       setBusy(false);
     }
@@ -283,14 +298,15 @@ export function HistoryTab({
         paper: doc.layout.paper,
       })
     ) {
-      setMsg({ ok: false, text: "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาต pop-up ให้เว็บนี้ก่อน" });
+      if (phone && !printBlocked) setPrintBlocked({ sale: s, receipt: wantReceipt });
+      else setMsg({ ok: false, text: "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — อนุญาต pop-up ให้เว็บนี้ก่อน" });
     }
   }
 
   /** บรรทัดรองของการ์ดบิล: วันขาย · ช่องทาง · ลูกค้า · วิธีรับเงิน */
-  const saleSubText = (s: SaleRow) =>
+  const saleSubText = (s: SaleRow, withDay = true) =>
     [
-      s.business_date && df.date(s.business_date), s.channel,
+      withDay && s.business_date && df.date(s.business_date), s.channel,
       customerLabel(boot.customers.find((c) => c.customerId === s.customer_id)), s.method,
       s.rcpt_no && `ใบเสร็จ ${s.rcpt_no}`,
     ].filter(Boolean).join(" · ");
@@ -503,6 +519,36 @@ export function HistoryTab({
     );
   }
 
+  /** การ์ดบิลหนึ่งใบบนมือถือ (วันขายอยู่ที่หัววันแล้ว) */
+  function saleCard(s: SaleRow, first: boolean) {
+    const v = saleView(s);
+    return (
+      <ListCard
+        key={s.sale_no}
+        flat
+        hint={first}
+        title={s.tab_name || s.sale_no}
+        amount={fmt(Number(s.grand_total))}
+        sub={<>{s.tab_name && <>{s.sale_no}<br /></>}{saleSubText(s, false)}</>}
+        meta={s.status === "ปกติ" ? undefined : <Badge tone={s.status === "ยกเลิก" ? "crit" : "warn"}>{s.status}</Badge>}
+        faded={s.status === "ยกเลิก"}
+        onOpen={() => setOpen(s.sale_no)}
+        openLabel={`ดูบิล ${s.sale_no}`}
+        menuTitle={`บิล ${s.tab_name || s.sale_no}`}
+        actions={v.acts.map((a) => ({ ...a, disabled: busy }))}
+        swipe={saleSwipeKeys(v.acts)}
+        lead={SALE_LEAD}
+      >
+        {(v.liveInv || v.badge) && (
+          <span className="flex flex-wrap gap-1">
+            {v.liveInv && <Badge tone="ok">เต็มรูป {v.liveInv.taxNo}</Badge>}
+            {v.badge && <Badge tone="warn">{v.badge}</Badge>}
+          </span>
+        )}
+      </ListCard>
+    );
+  }
+
   if (!boot.entityId) return null;
 
   const viewed = phone && active ? sales.find((s) => s.sale_no === open) : undefined;
@@ -520,6 +566,23 @@ export function HistoryTab({
         </Modal>
       )}
       {confirmNode}
+      {printBlocked && (
+        <Modal
+          title={`พิมพ์บิล ${printBlocked.sale.tab_name || printBlocked.sale.sale_no}`}
+          onClose={() => setPrintBlocked(null)}
+          footer={
+            <Button
+              tone="primary"
+              className="min-h-[48px] w-full text-base"
+              onClick={() => { const p = printBlocked; setPrintBlocked(null); void reprint(p.sale, p.receipt); }}
+            >
+              <IconPrint size={18} /> เปิดหน้าต่างพิมพ์
+            </Button>
+          }
+        >
+          <p className="text-sm text-muted">เบราว์เซอร์ขอให้แตะยืนยันก่อนเปิดหน้าต่างใหม่</p>
+        </Modal>
+      )}
       {issuing && (
         <TaxInvoiceDialog
           entityId={entityId}
@@ -607,7 +670,22 @@ export function HistoryTab({
         />
       )}
 
-      <Card
+      {phone && (
+        <HistoryPhone
+          period={period}
+          today={businessDate(new Date(), boot.settings.window)}
+          yesterday={businessDate(new Date(Date.now() - 86_400_000), boot.settings.window)}
+          q={q}
+          onQuery={(v) => { setQ(v); if (v === "" && q !== "") void search(SALE_STEP, ""); }}
+          onSearch={() => void search()}
+          busy={busy}
+          loaded={loaded}
+          groups={groupByDay(sales, days)}
+          card={saleCard}
+          more={<LoadMore shown={sales.length} total={total} hasMore={total > sales.length} step={SALE_STEP} onMore={() => void search(limit + SALE_STEP)} pending={busy} unit="บิล" />}
+        />
+      )}
+      {!phone && <Card
         title="ค้นบิล"
         help={
           <>
@@ -640,42 +718,11 @@ export function HistoryTab({
               ไม่บอกไว้ = ผู้ใช้จะสรุปว่าบิลหาย แล้วไปเปิดใหม่จนได้บิลซ้ำ (ตระกูล D86 ข้อ 2) */}
           บิลที่ <b>ยังเปิดอยู่</b> จะยังไม่มีวันขาย จึงไม่อยู่ในลิสต์นี้ — ดูได้ที่แท็บ <b>ขาย</b>
         </p>
-      </Card>
+      </Card>}
 
-      <Card title={total > sales.length ? `บิล ${total.toLocaleString("en-US")} ใบ · แสดง ${sales.length} ใบล่าสุด` : `บิล ${sales.length} ใบ`}>
+      {!phone && <Card title={total > sales.length ? `บิล ${total.toLocaleString("en-US")} ใบ · แสดง ${sales.length} ใบล่าสุด` : `บิล ${sales.length} ใบ`}>
         {total > sales.length && <p className="mb-2 text-xs text-warn">แสดง {sales.length} ใบล่าสุดจากทั้งหมด {total.toLocaleString("en-US")} ใบ — ดูต่อได้ที่ปุ่ม &quot;โหลดเพิ่ม&quot; ท้ายตาราง หรือพิมพ์ค้น</p>}
         {loaded && sales.length === 0 && <Empty>— ไม่พบบิลในช่วงนี้ —</Empty>}
-        {phone ? (
-          <div>
-            {sales.map((s, i) => {
-              const v = saleView(s);
-              return (
-                <ListCard
-                  key={s.sale_no}
-                  flat
-                  hint={i === 0}
-                  title={s.tab_name || s.sale_no}
-                  amount={fmt(Number(s.grand_total))}
-                  sub={<>{s.tab_name && <>{s.sale_no}<br /></>}{saleSubText(s)}</>}
-                  meta={s.status === "ปกติ" ? undefined : <Badge tone={s.status === "ยกเลิก" ? "crit" : "warn"}>{s.status}</Badge>}
-                  faded={s.status === "ยกเลิก"}
-                  onOpen={() => setOpen(s.sale_no)}
-                  openLabel={`ดูบิล ${s.sale_no}`}
-                  menuTitle={`บิล ${s.tab_name || s.sale_no}`}
-                  actions={v.acts.map((a) => ({ ...a, disabled: busy }))}
-                  swipe={saleSwipeKeys(v.acts)}
-                >
-                  {(v.liveInv || v.badge) && (
-                    <span className="flex flex-wrap gap-1">
-                      {v.liveInv && <Badge tone="ok">เต็มรูป {v.liveInv.taxNo}</Badge>}
-                      {v.badge && <Badge tone="warn">{v.badge}</Badge>}
-                    </span>
-                  )}
-                </ListCard>
-              );
-            })}
-          </div>
-        ) : (
         <div className="overflow-x-auto">
           <table className="tbl">
             <thead>
@@ -752,9 +799,8 @@ export function HistoryTab({
             </tbody>
           </table>
         </div>
-        )}
         <LoadMore shown={sales.length} total={total} hasMore={total > sales.length} step={SALE_STEP} onMore={() => void search(limit + SALE_STEP)} pending={busy} unit="บิล" />
-      </Card>
+      </Card>}
     </div>
   );
 }

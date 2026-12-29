@@ -3,7 +3,7 @@
 /**
  * การ์ดรายการบนมือถือ (D244) — ตัวกลางเดียวของทั้งแอป
  *
- *   แตะการ์ด = ดูรายละเอียด · ปัดซ้าย = เผยปุ่ม · ⋮ = ปุ่มเดียวกันทั้งหมด (คนที่ปัดไม่ได้/ไม่รู้ว่าปัดได้ + ปุ่มเทาพร้อมเหตุผล)
+ *   แตะการ์ด = ดูรายละเอียด · ปัดซ้าย = เผยปุ่ม · ปัดขวา = เปิดงานที่ทำบ่อย (`lead` · D248) · ⋮ = ปุ่มเดียวกันทั้งหมด (คนที่ปัดไม่ได้/ไม่รู้ว่าปัดได้ + ปุ่มเทาพร้อมเหตุผล)
  *
  *   <ListCard title="ร้าน ก" amount="−1,200.00" sub="28/12/2026 · รายจ่าย" meta="ปกติ"
  *             onOpen={() => view(id)} openLabel="ดูบิล TX-1" actions={actions} />
@@ -21,7 +21,8 @@ import { Modal } from "./modal";
 import { IconMore } from "./icons";
 import { useNoFling } from "./noFling";
 import { menuNotes, quickActions, type RowAction } from "./rowAction";
-import { SWIPE_BTN_W, SWIPE_MAX_BTNS, swipeIntent, swipeOffset, swipeOpens } from "./swipe";
+import { SWIPE_BTN_W, SWIPE_LEAD_W, SWIPE_MAX_BTNS, swipeIntent, swipeLead, swipeOffset, swipeOpens } from "./swipe";
+import { swallowTap } from "./hold";
 
 export type CardAction = RowAction & {
   icon?: React.ReactNode;
@@ -37,7 +38,7 @@ const CLICK_AFTER_SWIPE_MS = 80;
 type Drag = { id: number; x: number; y: number; base: number; on: boolean; now: number; lx: number; lt: number; v: number };
 
 export function ListCard({
-  title, amount, sub, meta, onOpen, openLabel, actions = [], swipe, menuTitle, flat, faded, hint, children, below,
+  title, amount, sub, meta, onOpen, openLabel, actions = [], swipe, lead, menuTitle, flat, faded, hint, children, below,
 }: {
   title: React.ReactNode;
   amount?: React.ReactNode;
@@ -51,6 +52,8 @@ export function ListCard({
   actions?: CardAction[];
   /** key ของปุ่มหลังการปัด เรียงตามนี้ (รายการที่มีปุ่มเกิน 3) · ไม่ส่ง = 3 ปุ่มแรกที่กดได้ · ⋮ มีครบทุกปุ่มเสมอ */
   swipe?: readonly string[];
+  /** key ของงานที่เปิดเมื่อปัดขวา — 🚨 ต้องเป็นปุ่มที่แค่เปิดฟอร์ม/เอกสาร (ห้ามบันทึก/ลบทันที) · อยู่ใน ⋮ ด้วยเสมอ */
+  lead?: string;
   /** หัวแผ่น ⋮ · ไม่ส่ง = ใช้ title */
   menuTitle?: React.ReactNode;
   /** true = แถวเรียบมีเส้นคั่น (รายการยาวใน statement) · ปกติ = การ์ดมีกรอบ */
@@ -74,16 +77,25 @@ export function ListCard({
   const [menu, setMenu] = useState(false);
   const quick = quickActions(actions, SWIPE_MAX_BTNS, swipe);
   const width = quick.length * SWIPE_BTN_W;
+  const first = lead ? actions.find((a) => a.key === lead && !a.reason) : undefined;
+  const leadW = first ? SWIPE_LEAD_W : 0;
+  const leadBox = useRef<HTMLDivElement>(null);
 
   const move = useCallback((x: number, animate: boolean) => {
     const f = face.current;
     const a = acts.current;
-    if (!f || !a) return;
+    const l = leadBox.current;
+    if (!f || (!a && !l)) return;
     f.style.transition = animate ? "transform .22s cubic-bezier(.2,.8,.2,1)" : "none";
     f.style.transform = x ? `translateX(${x}px)` : "";
-    if (x) a.style.visibility = "visible";
+    if (a && x < 0) a.style.visibility = "visible";
+    if (l && x > 0) l.style.visibility = "visible";
     // ปิดแล้วค่อยซ่อนปุ่ม (ซ่อนด้วย visibility ⇒ Tab/screen reader ไม่เจอปุ่มที่มองไม่เห็น)
-    else setTimeout(() => { if (!openRef.current && !drag.current?.on) a.style.visibility = "hidden"; }, 230);
+    if (!x) setTimeout(() => {
+      if (openRef.current || drag.current?.on) return;
+      if (a) a.style.visibility = "hidden";
+      if (l) l.style.visibility = "hidden";
+    }, 230);
   }, []);
   const settle = useCallback((next: boolean, w: number) => {
     openRef.current = next;
@@ -92,7 +104,7 @@ export function ListCard({
   }, [move]);
 
   // ปัดแล้วกดปุ่มที่เผยออกมาต้องติดตั้งแต่ครั้งแรก
-  useNoFling(face, () => Boolean(drag.current?.on), width > 0);
+  useNoFling(face, () => Boolean(drag.current?.on), width + leadW > 0);
 
   // แตะที่อื่น = ปิด (เปิดค้างได้ทีละใบ)
   useEffect(() => {
@@ -121,7 +133,7 @@ export function ListCard({
   }, [canHint, move]);
 
   function onDown(e: React.PointerEvent) {
-    if (!width || e.button !== 0) return;
+    if (width + leadW === 0 || e.button !== 0) return;
     if ((e.target as Element).closest("input,select,textarea")) return;
     drag.current = {
       id: e.pointerId, x: e.clientX, y: e.clientY, base: openRef.current ? -width : 0,
@@ -142,14 +154,23 @@ export function ListCard({
     g.v = (e.clientX - g.lx) / Math.max(1, e.timeStamp - g.lt);
     g.lx = e.clientX;
     g.lt = e.timeStamp;
-    g.now = swipeOffset(g.base, dx, width);
+    g.now = swipeOffset(g.base, dx, width, leadW);
     move(g.now, false);
+    if (leadW && leadBox.current) leadBox.current.dataset.go = String(g.now > leadW * 0.55);
   }
-  function onUp() {
+  function onUp(e: React.PointerEvent) {
     const g = drag.current;
     drag.current = null;
     if (!g?.on) return;
     swipedAt.current = Date.now();
+    if (first && e.type === "pointerup" && g.now > 0 && swipeLead({ x: g.now, v: g.v, lead: leadW })) {
+      settle(false, 0);
+      if (first.disabled) return;
+      navigator.vibrate?.(8);
+      swallowTap(); // แผ่นที่กำลังเปิดต้องไม่โดนแตะจากนิ้วเดียวกัน
+      first.onClick();
+      return;
+    }
     settle(swipeOpens({ x: g.now, v: g.v, width }), width);
   }
   function onClickCapture(e: React.MouseEvent) {
@@ -169,6 +190,17 @@ export function ListCard({
         className={flat ? "border-t border-line-soft first:border-t-0" : "overflow-hidden rounded-lg border border-line"}
       >
         <div className="relative overflow-hidden bg-raised">
+          {first && (
+            <div
+              ref={leadBox}
+              aria-hidden
+              style={{ visibility: "hidden", width: SWIPE_LEAD_W }}
+              className="absolute inset-y-0 left-0 flex flex-col items-center justify-center gap-1 bg-brand-soft px-2 text-center text-xs font-semibold leading-tight text-brand data-[go=true]:bg-brand data-[go=true]:text-on-brand"
+            >
+              {first.icon}
+              {first.label}
+            </div>
+          )}
           {width > 0 && (
             <div ref={acts} style={{ visibility: "hidden" }} className="absolute inset-y-0 right-0 flex">
               {quick.map((a) => (
@@ -193,7 +225,7 @@ export function ListCard({
             onPointerUp={onUp}
             onPointerCancel={onUp}
             onClickCapture={onClickCapture}
-            className={`relative bg-card ${width > 0 ? "touch-pan-y select-none" : ""} ${flat ? "py-2.5" : "p-3"}`}
+            className={`relative bg-card ${width + leadW > 0 ? "touch-pan-y select-none" : ""} ${flat ? "py-2.5" : "p-3"}`}
           >
             {onOpen && (
               <button

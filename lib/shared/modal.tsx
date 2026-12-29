@@ -30,8 +30,8 @@
  *    (ลากคลุมข้อความในช่องแล้วปล่อยเมาส์นอกกล่อง เบราว์เซอร์ยิง click ไปที่พื้นหลัง = ปิดเองกลางคัน · D73)
  */
 
-import { useEffect, useId, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { addBackLayer } from "./backClose";
 import { IconClose } from "./icons";
 import { enterSubmits, trapTab, FOCUSABLE, TYPEABLE } from "./keyboard";
@@ -93,14 +93,9 @@ export type ModalProps = {
   children: React.ReactNode;
 };
 
-export function Modal({ title, onClose, onSubmit, busy = false, size = "md", footer, dismissable = true, backdropClose = true, top = false, children }: ModalProps) {
-  const panel = useRef<HTMLDivElement>(null);
-  const back = useRef<HTMLDivElement>(null);
-  const titleId = useId();
-  // เก็บค่าล่าสุดไว้ใน ref — listener ผูกครั้งเดียวตอนเปิด ไม่ผูกใหม่ทุก render
-  const live = useRef({ onClose, dismissable, busy });
-  live.current = { onClose, dismissable, busy };
-
+type LayerState = { onClose: () => void; dismissable: boolean; busy: boolean };
+/** กติกาของทุกอย่างที่คลุมหน้า (ป๊อปอัพ · หน้าเต็มจอ): ลำดับชั้น · ล็อกหน้าหลัง · Esc/Tab/ปุ่มย้อนกลับ · โฟกัสเข้าและคืน */
+function useLayer(panel: RefObject<HTMLDivElement | null>, live: RefObject<LayerState>) {
   useEffect(() => {
     const id = Symbol("modal");
     const prev = document.activeElement as HTMLElement | null;
@@ -179,7 +174,50 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
       // คืนโฟกัสให้ปุ่มที่เปิดป๊อปอัพ — คนใช้คีย์บอร์ดทำงานต่อจากจุดเดิมได้
       if (prev && document.contains(prev)) prev.focus({ preventScroll: true });
     };
-  }, []);
+    // panel/live เป็น ref — ผูกครั้งเดียวตอนเปิด
+  }, [panel, live]);
+}
+
+/**
+ * หน้าเต็มจอบนมือถือ (D248) — งานที่ต้องใช้ทั้งจอ เช่น นับสต็อกทีละตัว · ไม่มีฉากหลังให้กดปิด
+ * ได้กติกาเดียวกับ Modal: Esc · ปุ่มย้อนกลับ · Tab วนข้างใน · ล็อกหน้าหลัง · ป๊อปอัพที่เปิดซ้อนขึ้นอยู่ข้างบน
+ */
+export function FullPage({ label, onClose, busy = false, onKeyDown, children }: {
+  label: string;
+  onClose: () => void;
+  busy?: boolean;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
+  children: React.ReactNode;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const live = useRef<LayerState>({ onClose, dismissable: true, busy });
+  live.current = { onClose, dismissable: true, busy };
+  useLayer(panel, live);
+  return createPortal(
+    <div
+      ref={panel}
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      tabIndex={-1}
+      onKeyDown={(e) => { e.stopPropagation(); onKeyDown?.(e); }}
+      className="fixed inset-0 z-50 flex h-dvh flex-col bg-page pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] text-ink outline-none"
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+export function Modal({ title, onClose, onSubmit, busy = false, size = "md", footer, dismissable = true, backdropClose = true, top = false, children }: ModalProps) {
+  const panel = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  // เก็บค่าล่าสุดไว้ใน ref — listener ผูกครั้งเดียวตอนเปิด ไม่ผูกใหม่ทุก render
+  const live = useRef({ onClose, dismissable, busy });
+  live.current = { onClose, dismissable, busy };
+
+  useLayer(panel, live);
 
   function onPanelKey(e: React.KeyboardEvent) {
     // ป๊อปอัพไม่ได้ย้ายออกจากต้นไม้ของหน้า — ปุ่มที่กดในนี้ต้องไม่ไหลขึ้นไปถึงคีย์ลัดของหน้าหลัง
@@ -304,10 +342,11 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
     if (e.target === e.currentTarget && dismissable && backdropClose && !busy) onClose();
   }
 
+  // 🪤 m-0: ป๊อปอัพที่วางใน `space-y-*` ได้ระยะห่างติดมาด้วย (Tailwind 4 ใส่ margin ล่างให้ลูกทุกตัว) ⇒ ฉากหลังลอยเหนือขอบล่าง 16px
   return (
     <div
       ref={back}
-      className={`fixed inset-0 overflow-y-auto overscroll-contain bg-overlay/50 max-sm:overflow-hidden ${top ? "z-[60]" : "z-50"}`}
+      className={`fixed inset-0 m-0 overflow-y-auto overscroll-contain bg-overlay/50 max-sm:overflow-hidden ${top ? "z-[60]" : "z-50"}`}
       onMouseDown={onBackdrop}
     >
       <div className="flex min-h-full items-end justify-center max-sm:h-full sm:items-center sm:p-4" onMouseDown={onBackdrop}>

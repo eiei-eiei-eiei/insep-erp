@@ -11,6 +11,7 @@ import { hasModule } from "@/lib/shared/workspaces";
 import type { BarCategory, BarGarnish, BarItem, BarMenu, BarRecipeLine, HouseSlot, SaleWindow } from "@/lib/bar/types";
 import type { PromptPayType } from "@/lib/bar/promptpay";
 import { BAR_SETTING_KINDS, readSettings } from "@/lib/shared/entitySettings";
+import { fetchAllRows } from "@/lib/shared/paginate";
 
 /**
  * ชั้นอ่านข้อมูลของโมดูลบาร์ (D96)
@@ -89,6 +90,8 @@ export type BarSeller = {
 export type BarBoot = {
   role: string;
   userName: string;
+  /** D248 — เวลาก่อนอ่านยอดวัตถุดิบ (นาฬิกา server) · การนับที่แตะ "ตรงกับระบบ" ยืนยันยอด ณ เวลานี้ */
+  readAt: string;
   /**
    * กิจการของจอ (ทาง Y เฟส 4 · D191) = กิจการที่เลือกบนแถบบนตอนเปิดหน้า (page.tsx → readScreenEntity)
    * 🚨 ทุก action บันทึกส่งค่านี้กลับไป — DB บล็อกถ้าอีกแท็บสลับกิจการไปแล้ว (ไม่บันทึกผิดกิจการเงียบ ๆ)
@@ -154,6 +157,18 @@ function readLayout(raw: string): ReceiptLayout {
   } catch {
     return defaultLayout();
   }
+}
+
+/**
+ * D248 — อ่านครบทุกแถว (PostgREST ตัดที่ 1,000 แถวเงียบ ๆ · D212) สำหรับตารางที่โตได้เรื่อย ๆ
+ * 🚨 ต้องมี .order ปิดท้ายด้วยคอลัมน์ที่ไม่ซ้ำ ไม่งั้นแบ่งก้อนแล้วแถวซ้ำ/หล่น · อ่านพลาด = throw พร้อมชื่อของที่อ่าน (D89)
+ */
+type Page = PromiseLike<{ data: unknown; error: { message: string } | null }>;
+function allRows(what: string, q: (from: number, to: number) => Page): Promise<Record<string, unknown>[]> {
+  return fetchAllRows(async (from, to) => {
+    const { data, error } = await q(from, to);
+    return { data: mustRead({ data: data as Record<string, unknown>[] | null, error }, what) };
+  }, { label: what });
 }
 
 export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
@@ -228,6 +243,7 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
   const base: BarBoot = {
     role,
     userName,
+    readAt: new Date().toISOString(),
     entityId,
     barElsewhere,
     seller,
@@ -259,18 +275,22 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
       .from("bar_menu")
       .select("menu_id, name, price, fixed_cost, category_id, method, glass, note, created_for, active, sort, sort_all")
       .eq("entity_id", entityId),
-    supabase.from("bar_recipe").select("menu_id, item_id, qty").eq("entity_id", entityId),
-    supabase
-      .from("bar_item")
-      .select("item_id, name, unit, qty, cost_per_unit, pack_size, pack_label, low_qty, active, pin_sort")
-      .eq("entity_id", entityId)
-      .order("name"),
-    supabase
-      .from("bar_customer")
-      .select("customer_id, name, nickname, phone, tax_id, branch, address, note")
-      .eq("entity_id", entityId)
-      .eq("active", true)
-      .order("name"),
+    allRows("สูตรเมนู", (from, to) =>
+      supabase.from("bar_recipe").select("menu_id, item_id, qty").eq("entity_id", entityId)
+        .order("menu_id").order("item_id").range(from, to)),
+    allRows("วัตถุดิบบาร์", (from, to) =>
+      supabase
+        .from("bar_item")
+        .select("item_id, name, unit, qty, cost_per_unit, pack_size, pack_label, low_qty, active, pin_sort, place")
+        .eq("entity_id", entityId)
+        .order("name").order("item_id").range(from, to)),
+    allRows("ลูกค้าบาร์", (from, to) =>
+      supabase
+        .from("bar_customer")
+        .select("customer_id, name, nickname, phone, tax_id, branch, address, note")
+        .eq("entity_id", entityId)
+        .eq("active", true)
+        .order("name").order("customer_id").range(from, to)),
     supabase
       .from("bar_sale")
       .select("sale_no, tab_name, customer_id, channel, opened_at")
@@ -295,19 +315,24 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
   let bankAccounts: BarBoot["bankAccounts"] = [];
   let unposted: UnpostedDay[] = [];
   if (hasAccounting) {
+    // 🐛 D248 — เดิมอ่านครั้งเดียว: ร้านที่ปิดบิลเกิน 1,000 ใบ รายการ "วันที่ยังไม่ลงบัญชี" ขาดเงียบ ๆ (D212)
     const [banks, closed, posts] = await Promise.all([
       supabase.from("bank_accounts").select("account_name, entity_ids, active").order("account_name"),
-      supabase
-        .from("bar_sale")
-        .select("business_date, grand_total")
-        .eq("entity_id", entityId)
-        .eq("status", "ปกติ")
-        .not("business_date", "is", null),
-      supabase
-        .from("bar_post")
-        .select("post_date")
-        .eq("entity_id", entityId)
-        .eq("status", "ปกติ"),
+      allRows("บิลที่ปิดแล้ว", (from, to) =>
+        supabase
+          .from("bar_sale")
+          .select("sale_no, business_date, grand_total")
+          .eq("entity_id", entityId)
+          .eq("status", "ปกติ")
+          .not("business_date", "is", null)
+          .order("sale_no").range(from, to)),
+      allRows("การลงบัญชี", (from, to) =>
+        supabase
+          .from("bar_post")
+          .select("post_date")
+          .eq("entity_id", entityId)
+          .eq("status", "ปกติ")
+          .order("post_date").range(from, to)),
     ]);
 
     const bankRows = mustRead({ data: banks.data, error: banks.error }, "บัญชีเงิน");
@@ -319,16 +344,15 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
     bankAccounts = forBar.map((b) => ({ name: b.account_name }));
 
     unposted = unpostedDays(
-      mustRead({ data: closed.data, error: closed.error }, "บิลที่ปิดแล้ว").map((x) => ({
+      closed.map((x) => ({
         businessDate: (x.business_date as string) ?? "",
         grandTotal: Number(x.grand_total) || 0,
       })),
-      mustRead({ data: posts.data, error: posts.error }, "การลงบัญชี").map((x) => x.post_date as string),
+      posts.map((x) => x.post_date as string),
       businessDate(new Date(), settings.window),
     );
   }
 
-  const recipeRows = mustRead({ data: recipes.data, error: recipes.error }, "สูตรเมนู");
   const byMenu = new Map<string, BarRecipeLine[]>();
   const pushLine = (k: string, line: BarRecipeLine) => {
     const list = byMenu.get(k);
@@ -341,7 +365,7 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
   for (const x of mustRead({ data: slotRecipes.data, error: slotRecipes.error }, "สูตรเมนู (เหล้าประจำบ้าน)")) {
     pushLine(x.menu_id as string, { slotId: x.slot_id as string, qty: Number(x.qty) });
   }
-  for (const x of recipeRows) pushLine(x.menu_id as string, { itemId: x.item_id as string, qty: Number(x.qty) });
+  for (const x of recipes) pushLine(x.menu_id as string, { itemId: x.item_id as string, qty: Number(x.qty) });
   // ★ D131: บรรทัดชุดตกแต่งอยู่ท้ายสูตร (ของแต่งแก้ว) · อ่านไม่ได้ ≠ ไม่มี (D89)
   for (const x of mustRead({ data: garnishRecipes.data, error: garnishRecipes.error }, "สูตรเมนู (ชุดตกแต่ง)")) {
     pushLine(x.menu_id as string, { garnishId: x.garnish_id as string, qty: Number(x.qty) });
@@ -382,8 +406,6 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
     }));
   }
 
-  const itemRows = mustRead({ data: items.data, error: items.error }, "วัตถุดิบบาร์");
-
   return {
     ...base,
     bankAccounts,
@@ -411,7 +433,7 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
       sortAll: m.sort_all === null || m.sort_all === undefined ? null : Number(m.sort_all),
     })),
     items: stripCost(
-      itemRows.map((i) => ({
+      items.map((i) => ({
         itemId: i.item_id as string,
         name: i.name as string,
         unit: i.unit as string,
@@ -422,6 +444,7 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
         lowQty: i.low_qty === null ? null : Number(i.low_qty),
         active: i.active !== false,
         pinSort: i.pin_sort === null || i.pin_sort === undefined ? null : Number(i.pin_sort),
+        place: (i.place as string | null) ?? null,
       })),
       base.canSeeCost,
     ),
@@ -440,7 +463,7 @@ export async function getBarBootstrap(entityId: string): Promise<BarBoot> {
       qtyText: (x.qty_text as string | null) ?? null,
       sort: Number(x.sort),
     })),
-    customers: mustRead({ data: customers.data, error: customers.error }, "ลูกค้าบาร์").map((c) => ({
+    customers: customers.map((c) => ({
       customerId: c.customer_id as string,
       name: c.name as string,
       nickname: (c.nickname as string) ?? null,

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { BarBoot, BarCustomerRow } from "../data";
-import { TextBtn, Card, Badge, Empty, fmt, useSaver, useConfirm, SearchInput } from "@/lib/shared/ui";
+import { TextBtn, Card, Badge, Empty, LoadError, fmt, useSaver, useConfirm, SearchInput } from "@/lib/shared/ui";
 import {
   saveCustomerAction, deleteCustomerAction, toggleFavAction,
   customerCardAction, exportConsentedAction,
@@ -18,12 +18,13 @@ import { SkeletonText, Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
-import { IconEdit } from "@/lib/shared/icons";
-import { ListCard } from "@/lib/shared/listCard";
 import { usePhone } from "@/lib/shared/usePhone";
+import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
 import { barCustomerRowActions } from "@/lib/bar/rowActions";
+import { orderedMenus } from "@/lib/bar/customerCard";
+import { CustomerPhone, CustomerSheet } from "./CustomerPhone";
 
-type CardData = {
+export type CardData = {
   favMenuIds: string[];
   sales: { sale_no: string; business_date: string | null; grand_total: number }[];
   lines: { sale_no: string; menu_id: string | null; menu_name: string; qty: number; voided_at: string | null }[];
@@ -69,6 +70,9 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
       await onReload();
       setMsg({ ok: true, text: okText });
       return true;
+    } catch (e) {
+      setMsg({ ok: false, text: thrownText(e, NO_REPLY_TEXT) });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -77,23 +81,41 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
   // D202 — การ์ดลูกค้าโหลดบิลทีละ 50 + ปุ่มโหลดเพิ่ม · โหลดซ้ำหลังปักหมุด = คงจำนวนเดิม (เดิมเรียก openCard ซ้ำ = การ์ดปิดเอง)
   const [cardLimit, setCardLimit] = useState<number>(LIST_STEP.barCustomerSales);
   const [cardBusy, setCardBusy] = useState(false);
+  // อ่านการ์ดไม่ได้ = บอก + ลองใหม่ (เดิมโครงร่างค้างตลอดไป) · ปิดแล้วเปิดคนอื่น ของเก่าที่มาช้าต้องไม่ทับ
+  const [cardErr, setCardErr] = useState("");
+  const want = useRef<string | null>(null);
   async function loadCard(id: string, lim: number) {
+    want.current = id;
     setCardBusy(true);
+    setCardErr("");
     try {
       const r = await customerCardAction(entityId, id, lim);
+      if (want.current !== id) return;
       if (!r.ok) {
-        setMsg({ ok: false, text: r.error ?? "โหลดการ์ดลูกค้าไม่สำเร็จ" });
+        setCardErr(r.error ?? "โหลดการ์ดลูกค้าไม่สำเร็จ");
         return;
       }
       setCardLimit(lim);
       setCard(r.data as CardData);
+    } catch (e) {
+      if (want.current === id) setCardErr(thrownText(e));
     } finally {
-      setCardBusy(false);
+      if (want.current === id) setCardBusy(false);
     }
+  }
+  function closeCard() {
+    want.current = null;
+    setCardBusy(false);
+    setCardErr("");
+    setOpenId(null);
+  }
+  async function toggleFav(customerId: string, menuId: string, on: boolean) {
+    await run(() => toggleFavAction(entityId, { customerId, menuId, on }), on ? "ปักหมุดแล้ว" : "ถอนหมุดแล้ว");
+    await loadCard(customerId, cardLimit);
   }
   async function openCard(id: string) {
     if (openId === id) {
-      setOpenId(null);
+      closeCard();
       return;
     }
     setOpenId(id);
@@ -108,33 +130,77 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
   });
 
   async function exportConsented() {
-    const r = await exportConsentedAction(entityId);
-    if (!r.ok) {
-      setMsg({ ok: false, text: r.error ?? "ส่งออกไม่สำเร็จ" });
-      return;
-    }
-    const rows = r.data as Record<string, unknown>[];
-    if (!rows.length) {
-      setMsg({ ok: false, text: "ยังไม่มีลูกค้าที่ยินยอมให้โรงกลั่นติดต่อ" });
-      return;
-    }
     // D219 เฟส 4 — Excel ผ่านตัวช่วยกลาง (เดิม CSV ทำมือ: เบอร์โทรหายเลข 0 เมื่อเปิดใน Excel ·
     //   revokeObjectURL ทันทีหลัง click ทำให้บางเบราว์เซอร์ยกเลิกการดาวน์โหลด)
     try {
+      const r = await exportConsentedAction(entityId);
+      if (!r.ok) {
+        setMsg({ ok: false, text: r.error ?? "ส่งออกไม่สำเร็จ" });
+        return;
+      }
+      const rows = r.data as Record<string, unknown>[];
+      if (!rows.length) {
+        setMsg({ ok: false, text: "ยังไม่มีลูกค้าที่ยินยอมให้โรงกลั่นติดต่อ" });
+        return;
+      }
       await downloadXlsx(consentTable(rows), consentFileName(bangkokDateISO()), { sheetName: "ลูกค้าที่ยินยอม" });
       setMsg({ ok: true, text: `ดาวน์โหลด Excel แล้ว ${rows.length} รายชื่อ` });
     } catch (e) {
-      setMsg({ ok: false, text: e instanceof Error ? e.message : "สร้างไฟล์ Excel ไม่สำเร็จ" });
+      setMsg({ ok: false, text: thrownText(e, "สร้างไฟล์ Excel ไม่สำเร็จ") });
     }
   }
 
   if (!data.entityId) return null;
 
-  return (
-    <div className="space-y-4">
-      {confirmNode}
+  const modal = edit && (
+    <CustomerModal
+      boot={data}
+      customerId={edit === "new" ? null : edit}
+      busy={busy}
+      onClose={() => setEdit(null)}
+      onSave={async (input) => {
+        if (await run(() => saveCustomerAction(entityId, input), "บันทึกลูกค้าแล้ว")) setEdit(null);
+      }}
+      onDelete={async (id) => {
+        const ok = await ask({
+          title: "ลบลูกค้ารายนี้?",
+          detail: "ข้อมูลส่วนตัวจะถูกลบจริง · บิลเก่ายังอยู่แต่จะไม่ผูกกับใคร",
+          confirmText: "ลบลูกค้า",
+          danger: true,
+        });
+        if (!ok) return;
+        if (await run(() => deleteCustomerAction(entityId, id), "ลบลูกค้าแล้ว")) setEdit(null);
+      }}
+    />
+  );
 
-      <Card title="ลูกค้าบาร์">
+  const open = phone && openId !== null ? data.customers.find((c) => c.customerId === openId) : undefined;
+
+  return (
+    <div className={phone ? undefined : "space-y-4"}>
+      {confirmNode}
+      {phone && (
+        <>
+          <CustomerPhone boot={data} shown={shown} q={q} onQuery={setQ} onNew={() => setEdit("new")} onOpen={(id) => void openCard(id)} onEdit={setEdit} onExport={() => void exportConsented()} />
+          {open && (
+            <CustomerSheet
+              boot={data}
+              customer={open}
+              card={card}
+              err={cardErr}
+              busy={busy}
+              moreBusy={cardBusy}
+              onRetry={() => void loadCard(open.customerId, cardLimit)}
+              onMore={() => void loadCard(open.customerId, cardLimit + LIST_STEP.barCustomerSales)}
+              onFav={(menuId, on) => void toggleFav(open.customerId, menuId, on)}
+              onEdit={() => { closeCard(); setEdit(open.customerId); }}
+              onClose={closeCard}
+            />
+          )}
+        </>
+      )}
+
+      {!phone && <Card title="ลูกค้าบาร์">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <SearchInput value={q} onChange={setQ} placeholder="ค้นชื่อ · ชื่อเล่น · เบอร์ · โน้ต" className="max-w-xs" />
           {canWrite && (
@@ -160,25 +226,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
         {shown.length === 0 && <Empty>— ยังไม่มีลูกค้า —</Empty>}
 
         <div className="space-y-2">
-          {phone && shown.map((c, i) => (
-            <ListCard
-              key={c.customerId}
-              hint={i === 0}
-              title={<>{customerNameParts(c).head}{customerNameParts(c).paren && <span className="font-normal text-muted"> ({customerNameParts(c).paren})</span>}</>}
-              sub={c.note && <span className="text-warn">⚠ {c.note}</span>}
-              meta={c.taxId ? <Badge tone="neutral">มีเลขภาษี</Badge> : undefined}
-              onOpen={() => void openCard(c.customerId)}
-              openLabel={`${openId === c.customerId ? "ปิด" : "เปิด"}การ์ดลูกค้า ${customerNameParts(c).head}`}
-              actions={barCustomerRowActions(canWrite).map((a) => ({ ...a, icon: <IconEdit size={16} />, onClick: () => setEdit(c.customerId) }))}
-              below={openId === c.customerId && (
-                <div className="border-t border-line-soft px-3 pb-3">
-                  <CustomerCard boot={data} customer={c} card={card} busy={busy} onRun={run} onReload={() => loadCard(c.customerId, cardLimit)}
-                    onMore={() => loadCard(c.customerId, cardLimit + LIST_STEP.barCustomerSales)} moreBusy={cardBusy} />
-                </div>
-              )}
-            />
-          ))}
-          {!phone && shown.map((c) => (
+          {shown.map((c) => (
             <div key={c.customerId} className="rounded-lg border border-line p-3">
               <div className="flex flex-wrap items-center gap-2">
                 {/* ★ ลำดับเดียวกับทุกหน้าจอ: ชื่อเล่นเป็นตัวเด่น ชื่อจริงอยู่ในวงเล็บ
@@ -204,69 +252,40 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
               </div>
 
               {openId === c.customerId && (
-                <CustomerCard boot={data} customer={c} card={card} busy={busy} onRun={run} onReload={() => loadCard(c.customerId, cardLimit)}
-                  onMore={() => loadCard(c.customerId, cardLimit + LIST_STEP.barCustomerSales)} moreBusy={cardBusy} />
+                <>
+                  {cardErr && <div className="mt-3"><LoadError err onRetry={() => void loadCard(c.customerId, cardLimit)} what="การ์ดลูกค้า" /><p className="text-sm text-muted">{cardErr}</p></div>}
+                  {(card || !cardErr) && (
+                    <CustomerCard boot={data} customer={c} card={card} busy={busy} onFav={(menuId, on) => void toggleFav(c.customerId, menuId, on)}
+                      onMore={() => loadCard(c.customerId, cardLimit + LIST_STEP.barCustomerSales)} moreBusy={cardBusy} />
+                  )}
+                </>
               )}
             </div>
           ))}
         </div>
-      </Card>
+      </Card>}
 
-      {edit && (
-        <CustomerModal
-          boot={data}
-          customerId={edit === "new" ? null : edit}
-          busy={busy}
-          onClose={() => setEdit(null)}
-          onSave={async (input) => {
-            if (await run(() => saveCustomerAction(entityId, input), "บันทึกลูกค้าแล้ว")) setEdit(null);
-          }}
-          onDelete={async (id) => {
-            const ok = await ask({
-              title: "ลบลูกค้ารายนี้?",
-              detail: "ข้อมูลส่วนตัวจะถูกลบจริง · บิลเก่ายังอยู่แต่จะไม่ผูกกับใคร",
-              confirmText: "ลบลูกค้า",
-              danger: true,
-            });
-            if (!ok) return;
-            if (await run(() => deleteCustomerAction(entityId, id), "ลบลูกค้าแล้ว")) setEdit(null);
-          }}
-        />
-      )}
+      {modal}
     </div>
   );
 }
 
 /** การ์ดลูกค้า — 🎯 โจทย์ตั้งต้น: "เผื่อลูกค้ามาสั่งซ้ำจะได้เปิดดูสูตรได้ ให้จำเองคงไม่หมด" */
 function CustomerCard({
-  boot, customer, card, busy, onRun, onReload, onMore, moreBusy,
+  boot, customer, card, busy, onFav, onMore, moreBusy,
 }: {
   boot: BarBoot;
   customer: BarCustomerRow;
   card: CardData | null;
   busy: boolean;
-  onRun: (fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) => Promise<boolean>;
-  onReload: () => void;
+  onFav: (menuId: string, on: boolean) => void;
   onMore: () => void;
   moreBusy: boolean;
 }) {
-  // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
-  const { entityId } = useScreenEntity();
   const df = useDateFmt();
   if (!card) return <div className="mt-3"><SkeletonText lines={4} what="ข้อมูลลูกค้า" /></div>;
 
-  const live = card.lines.filter((l) => !l.voided_at);
-  const byMenu = new Map<string, { name: string; qty: number; last: string | null }>();
-  for (const l of live) {
-    const key = l.menu_id ?? `name:${l.menu_name}`;
-    const sale = card.sales.find((s) => s.sale_no === l.sale_no);
-    const cur = byMenu.get(key) ?? { name: l.menu_name, qty: 0, last: null };
-    cur.qty += Number(l.qty);
-    cur.name = l.menu_name;
-    if (!cur.last || (sale?.business_date ?? "") > cur.last) cur.last = sale?.business_date ?? cur.last;
-    byMenu.set(key, cur);
-  }
-  const ordered = [...byMenu.entries()].sort((a, b) => b[1].qty - a[1].qty);
+  const ordered = orderedMenus(card.lines, card.sales);
   const favs = new Set(card.favMenuIds);
   // D202 — ยอดสะสมจากทุกบิล (server) ไม่ใช่รวมเฉพาะบิลที่โหลดมา
   const spend = card.spend;
@@ -293,8 +312,8 @@ function CustomerCard({
           เคยสั่ง{card.hasMore && <span className="font-normal text-faint"> (จาก {card.sales.length} บิลล่าสุด)</span>}
         </div>
         {ordered.length === 0 && <Empty>— ยังไม่เคยสั่งอะไร —</Empty>}
-        {ordered.map(([key, v]) => {
-          const menuId = key.startsWith("name:") ? null : key;
+        {ordered.map((v) => {
+          const { key, menuId } = v;
           const menu = menuId ? boot.menus.find((m) => m.menuId === menuId) : null;
           return (
             <div key={key} className="flex flex-wrap items-center gap-2 py-1 text-sm">
@@ -306,13 +325,7 @@ function CustomerCard({
                 <TextBtn tone="inherit"
                   type="button"
                   disabled={busy || !boot.canWrite}
-                  onClick={async () => {
-                    await onRun(
-                      () => toggleFavAction(entityId, { customerId: customer.customerId, menuId, on: !favs.has(menuId) }),
-                      favs.has(menuId) ? "ถอนหมุดแล้ว" : "ปักหมุดแล้ว",
-                    );
-                    onReload();
-                  }}
+                  onClick={() => onFav(menuId, !favs.has(menuId))}
                   className="text-xs text-muted underline disabled:opacity-50"
                 >
                   {favs.has(menuId) ? "★ เลิกปักหมุด" : "☆ ปักหมุด"}

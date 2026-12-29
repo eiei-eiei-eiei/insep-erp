@@ -30,6 +30,9 @@ export const STOCK_VIEW_LABEL: Record<StockView, string> = {
   prep: "ของทำเอง",
 };
 
+/** ป้ายสั้นของแถบส่วนบนมือถือ — 4 ส่วนต้องอยู่แถวเดียวที่จอกว้าง 320 (D248) */
+export const STOCK_VIEW_SHORT: Record<StockView, string> = { items: "วัตถุดิบ", receive: "รับของ", count: "นับ", prep: "ทำเอง" };
+
 /** ค่าจาก URL → ส่วนที่แสดง · ค่าที่ไม่รู้จัก/ว่าง = วัตถุดิบ (ไม่ error · ลิงก์เก่าต้องยังเปิดได้) */
 export function parseStockView(v: string | null | undefined): StockView {
   return (STOCK_VIEWS as readonly string[]).includes(v ?? "") ? (v as StockView) : "items";

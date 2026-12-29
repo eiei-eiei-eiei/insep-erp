@@ -78,11 +78,11 @@ export function menuDeleteConfirm(name: string, hasRecipe: boolean): { title: st
   };
 }
 
-/** ป้ายผลหลังปิด/เปิดใช้ */
-export function menuToggleDoneText(name: string, nowActive: boolean): string {
+/** ป้ายผลหลังปิด/เปิดใช้ — บอกทางเปิดคืนตามจอที่ใช้ (มือถือเป็นชิป "ปิดใช้" · จอคอมเป็นปุ่ม "แสดงเมนูที่ปิดใช้") */
+export function menuToggleDoneText(name: string, nowActive: boolean, phone = false): string {
   return nowActive
     ? `เปิดใช้ "${name}" แล้ว — กลับมาขึ้นหน้าขาย`
-    : `ปิดใช้ "${name}" แล้ว — ซ่อนจากหน้าขาย (เปิดคืนได้ที่ แสดงเมนูที่ปิดใช้)`;
+    : `ปิดใช้ "${name}" แล้ว — ซ่อนจากหน้าขาย (เปิดคืนได้ที่ ${phone ? "ชิป ปิดใช้" : "แสดงเมนูที่ปิดใช้"})`;
 }
 
 /** ป้ายผลหลังลบ */

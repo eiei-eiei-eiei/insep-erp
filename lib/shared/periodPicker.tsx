@@ -47,6 +47,7 @@ export function PeriodPicker({
   showRange = true,
   dateLabel,
   clampToToday = false,
+  strip = false,
 }: {
   value: PeriodValue;
   onChange: (v: PeriodValue) => void;
@@ -60,6 +61,8 @@ export function PeriodPicker({
   dateLabel?: string;
   /** ให้ป้าย "ช่วงที่ดู" ตรงกับ `usePeriod({ clampToToday })` */
   clampToToday?: boolean;
+  /** มือถือ (D248): ชิปแถวเดียวเลื่อนข้างได้ · เดือนที่ดูอยู่แถวถัดไป — ไม่ตกบรรทัดกินครึ่งจอ */
+  strip?: boolean;
 }) {
   const d = useDateFmt();
   const f = { fmt: d.fmt, date: d.date, month: d.month };
@@ -72,10 +75,8 @@ export function PeriodPicker({
   const chip = (on: boolean) => toggleCls("chip", on);
   const arrow = `rounded border border-line px-2.5 py-1 text-muted hover:bg-raised ${TOUCH_44}`;
 
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        {label && <span className="text-faint">{label}</span>}
+  const chips = (
+    <>
         {kinds.map((k) => {
           const on = value.kind === k && (k === "all" || current);
           return (
@@ -92,7 +93,10 @@ export function PeriodPicker({
         >
           เลือกเอง
         </button>
-
+    </>
+  );
+  const rest = (
+    <>
         {canStep(value) && (
           <span className="flex items-center gap-1">
             <button type="button" onClick={() => onChange(stepPeriod(value, -1))} aria-label={`${STEP_UNIT[value.kind as "day"]}ก่อน`} className={arrow}>‹</button>
@@ -111,7 +115,23 @@ export function PeriodPicker({
             <div className="w-40"><TextInput type="date" aria-label="วันสุดท้าย" value={value.to} onChange={(e) => onChange({ ...value, to: e.target.value })} className="py-1" /></div>
           </span>
         )}
-      </div>
+    </>
+  );
+
+  return (
+    <div>
+      {strip ? (
+        <>
+          <div role="group" aria-label="ช่วงเวลา" className="tabbar flex gap-1.5 overflow-x-auto overscroll-x-contain text-sm [&>*]:shrink-0 [&>*]:whitespace-nowrap">{chips}</div>
+          {value.kind !== "all" && <div className="mt-1.5 text-sm">{rest}</div>}
+        </>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {label && <span className="text-faint">{label}</span>}
+          {chips}
+          {rest}
+        </div>
+      )}
       {showRange && !err && (
         <p className="mt-1 text-xs text-faint">
           ช่วงที่ดู: {rangeText(range, f)}

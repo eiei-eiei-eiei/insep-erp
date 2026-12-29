@@ -12,7 +12,7 @@ import {
   TOP_SORT_LABEL, type TopSort, type DayRow,
 } from "@/lib/bar/dashDays";
 import { businessDate } from "@/lib/bar/businessDate";
-import { TextBtn, Card, Badge, Empty, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
+import { TextBtn, Card, Badge, Empty, LoadError, fmt, useSaver, useConfirm } from "@/lib/shared/ui";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { dashboardAction, postDayAction, unpostDayAction, vatFiledMonthsAction } from "../actions";
 import { unpostBlockReason, unpostConfirmDetail, postDayConfirmDetail, postAllFiledWarn } from "@/lib/bar/creditNote";
@@ -25,7 +25,20 @@ import { customerLabel } from "@/lib/bar/customerName";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { weekdayShort } from "@/lib/shared/dateFormat";
 import { Button, SkeletonTable } from "@/lib/shared/page";
+import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
+import { barDayActions, type BarDayActionKey } from "@/lib/bar/rowActions";
+import type { RowAction } from "@/lib/shared/rowAction";
+import { usePhone } from "@/lib/shared/usePhone";
+import { DashPhone } from "./DashPhone";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+
+/** วันขายหนึ่งแถว + ทุกอย่างที่ต้องบอกของวันนั้น (จอคอม + มือถือใช้ชุดเดียวกัน) */
+export type DayView = DayRow & {
+  action: RowAction<BarDayActionKey> & { onClick: () => void };
+  txIds: string[];
+  taxText: string | null;
+  cnText: string | null;
+};
 
 type PostRow = { post_date: string; status: string; tx_ids: string[]; totals: Record<string, unknown>; posted_at: string };
 type CustRow = { customer_id: string; name: string; last_seen: string | null; visits: number; spend_total: number };
@@ -89,6 +102,10 @@ export function DashboardTab({
   const [filedMonths, setFiledMonths] = useState<string[] | null>(null);
   const [filedErr, setFiledErr] = useState<string | null>(null);
   const [labText, setLabText] = useState("");
+  // อ่านยอดไม่ได้ = บอก + ลองใหม่ (เดิมค้างที่โครงร่าง ดูเหมือนยังโหลดอยู่ · D89)
+  const [loadErr, setLoadErr] = useState("");
+  const [saving, setSaving] = useState(false);
+  const phone = usePhone();
   /**
    * ช่วงของข้อมูลที่โหลดมาแล้ว
    * 🪤 ของเดิมคิดตัวเลขจากช่องวันที่สดแต่ข้อมูลเป็นของช่วงเดิมจนกว่าจะกด "ดูยอด"
@@ -104,6 +121,7 @@ export function DashboardTab({
   async function load(r = range) {
     setBusy(true);
     setMsg(null);
+    setLoadErr("");
     try {
       const [res, fm] = await Promise.all([
         dashboardAction(entityId, { from: r.from, to: r.to, prev: r.from && r.to ? comparisonRange(kind, r.from, r.to) : undefined }),
@@ -117,6 +135,7 @@ export function DashboardTab({
         setFiledErr(fm.error ?? "อ่านไม่สำเร็จ");
       }
       if (!res.ok) {
+        setLoadErr(res.error ?? "โหลดข้อมูลไม่สำเร็จ");
         setMsg({ ok: false, text: res.error ?? "โหลดข้อมูลไม่สำเร็จ" });
         return;
       }
@@ -173,6 +192,9 @@ export function DashboardTab({
         ),
       );
       setLoadedKey(`${kind}|${r.from ?? ""}|${r.to ?? ""}`);
+    } catch (e) {
+      setLoadErr(thrownText(e));
+      setMsg({ ok: false, text: thrownText(e) });
     } finally {
       setBusy(false);
     }
@@ -191,15 +213,18 @@ export function DashboardTab({
 
   async function run(fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) {
     setBusy(true);
+    setSaving(true);
     setMsg(null);
     try {
-      const r = await fn();
+      const r = await fn().finally(() => setSaving(false));
       if (!r.ok) {
         setMsg({ ok: false, text: r.error ?? "ทำรายการไม่สำเร็จ" });
         return;
       }
       await Promise.all([load(), onReload()]);
       setMsg({ ok: true, text: okText });
+    } catch (e) {
+      setMsg({ ok: false, text: thrownText(e, NO_REPLY_TEXT) });
     } finally {
       setBusy(false);
     }
@@ -230,6 +255,8 @@ export function DashboardTab({
       // 🚨 สำเร็จบางส่วน ≠ สำเร็จ (บทเรียน D79/D86)
       if (failed.length === 0) setMsg({ ok: true, text: `ลงบัญชีแล้ว ${done} วัน` });
       else setMsg({ ok: false, text: `ลงบัญชีสำเร็จ ${done} วัน · ไม่สำเร็จ: ${failed.join(" · ")}` });
+    } catch (e) {
+      setMsg({ ok: false, text: thrownText(e, NO_REPLY_TEXT) });
     } finally {
       setBusy(false);
     }
@@ -265,19 +292,61 @@ export function DashboardTab({
   const channels = byChannel(ranged);
   const tops = sortTopMenus(topMenus(ranged, items, Number.POSITIVE_INFINITY), topSort);
   const postMap = new Map(posts.map((x) => [x.post_date, x]));
-  const days = dailyRows(ranged, posts.map((x) => x.post_date), today);
   const lapsed = lapsedCustomers(
     customers.map((c) => ({ ...c, lastSeen: c.last_seen })),
     today,
     90,
   );
   const canPost = Boolean(boot.settings.revenueAccount);
+  const cnDays = cnByDay(cnRows);
+  const days: DayView[] = dailyRows(ranged, posts.map((x) => x.post_date), today).map((d) => {
+    // D228 ส่วน ค — เดือนที่ยื่น ภพ.30 แล้ว ถอนไม่ได้ (เหตุผลบนจอ · D83)
+    // + ใบกำกับของวันนั้นมีใบลดหนี้ปกติ = ถอนไม่ได้ (ฝาแฝด fn_bar_unpost_day 0134)
+    const refCns = cnRefMap.get(d.date);
+    const [action] = barDayActions(d, { canPost, unpostBlock: refCns ? cnUnpostLockText(d.date, refCns, df.date) : unpostBlockReason(d.date, filedMonths, df.month) });
+    return {
+      ...d,
+      action: { ...action, onClick: () => void (action.key === "post" ? postDay(d) : unpostDay(d.date)) },
+      txIds: postMap.get(d.date)?.tx_ids ?? [],
+      taxText: taxFullDayText(taxFull.get(d.date) ?? 0, d.state === "posted"),
+      cnText: cnDayText(cnDays.get(d.date), fmt),
+    };
+  });
+  const compareText = range.from && range.to
+    ? `▲▼ เทียบกับ ${prevNote(comparisonRange(kind, range.from, range.to), p, df.date)}`
+    : "ไม่มี ▲▼ เพราะไม่มีช่วงก่อนหน้าให้เทียบ";
+  const cnText = cnPeriodText(cnRows, fmt);
+  const custName = (c: CustRow) => customerLabel(boot.customers.find((x) => x.customerId === c.customer_id)) || c.name;
 
   if (!boot.entityId) return null;
 
   return (
-    <div className="space-y-4">
+    <div className={phone ? undefined : "space-y-4"}>
       {confirmNode}
+      {phone && (
+        <DashPhone
+          boot={boot}
+          busy={busy}
+          saving={saving}
+          period={period}
+          ready={ready}
+          loadErr={loadErr}
+          onRetry={() => void load(range)}
+          canPost={canPost}
+          onPostAll={() => void postAll()}
+          openBills={openBills}
+          sum={s}
+          delta={{ revenue: delta(s.revenue, p.revenue), profit: delta(s.profit, p.profit), bills: delta(s.bills, p.bills) }}
+          notes={{ compare: compareText, lab: labText, cn: cnText, filedErr }}
+          days={days}
+          channels={channels}
+          tops={tops}
+          topSort={topSort}
+          onTopSort={setTopSort}
+          lapsed={lapsed.map((c) => ({ id: c.customer_id, name: custName(c), last: c.last_seen }))}
+        />
+      )}
+      {!phone && <>
 
       {/* ── แถบวันค้าง (ย้ายขึ้นบนสุดใน D115 — เดิมอยู่ล่างสุดของหน้า) ── */}
       {boot.unposted.length > 0 && (
@@ -330,12 +399,12 @@ export function DashboardTab({
           </div>
           <p className="-mt-2 text-xs text-faint">
             ต้นทุน {fmt(s.cost)} · เฉลี่ยต่อบิล {s.avgPerBill === null ? "—" : fmt(s.avgPerBill)}
-            {range.from && range.to ? <> · ▲▼ เทียบกับ {prevNote(comparisonRange(kind, range.from, range.to), p, df.date)}</> : " · ไม่มี ▲▼ เพราะไม่มีช่วงก่อนหน้าให้เทียบ"}
+            {" · "}{compareText}
           </p>
           {/* D129 — ทุนห้องทดลอง แยกบรรทัด (ไม่ได้หักจากกำไรขั้นต้นข้างบน · ประโยคตัดสินใน lib) */}
           {labText && <p className="-mt-2 text-xs text-muted">{labText}</p>}
           {/* D228 — ใบลดหนี้แยกบรรทัด ไม่ซ่อนในยอดขาย (ประโยคตัดสินใน lib) */}
-          {cnPeriodText(cnRows, fmt) && <p className="-mt-2 text-xs text-warn">{cnPeriodText(cnRows, fmt)}</p>}
+          {cnText && <p className="-mt-2 text-xs text-warn">{cnText}</p>}
 
           <Card title="ยอดรายวัน และการลงบัญชี">
             <p className="mb-2 text-sm text-muted">
@@ -378,11 +447,7 @@ export function DashboardTab({
                   </thead>
                   <tbody>
                     {days.map((d) => {
-                      const post = postMap.get(d.date);
-                      // D228 ส่วน ค — เดือนที่ยื่น ภพ.30 แล้ว ถอนไม่ได้ (เหตุผลบนจอ · D83)
-                      // + ใบกำกับของวันนั้นมีใบลดหนี้ปกติ = ถอนไม่ได้ (ฝาแฝด fn_bar_unpost_day 0134)
-                      const refCns = cnRefMap.get(d.date);
-                      const unpostBlock = refCns ? cnUnpostLockText(d.date, refCns, df.date) : unpostBlockReason(d.date, filedMonths, df.month);
+                      const x = d.action;
                       return (
                         <tr key={d.date}>
                           <td className="c-t whitespace-nowrap text-ink">
@@ -397,12 +462,8 @@ export function DashboardTab({
                                 {m.method} {fmt(m.revenue)} <span className="text-faint">({m.bills})</span>
                               </div>
                             ))}
-                            {taxFullDayText(taxFull.get(d.date) ?? 0, d.state === "posted") && (
-                              <div className="whitespace-nowrap text-brand">{taxFullDayText(taxFull.get(d.date) ?? 0, d.state === "posted")}</div>
-                            )}
-                            {cnDayText(cnByDay(cnRows).get(d.date), fmt) && (
-                              <div className="whitespace-nowrap text-warn">{cnDayText(cnByDay(cnRows).get(d.date), fmt)}</div>
-                            )}
+                            {d.taxText && <div className="whitespace-nowrap text-brand">{d.taxText}</div>}
+                            {d.cnText && <div className="whitespace-nowrap text-warn">{d.cnText}</div>}
                           </td>
                           <td className={`c-k md:text-right ${d.profit >= 0 ? "" : "text-crit"}`} data-l="กำไร">
                             {fmt(d.profit)}
@@ -415,16 +476,16 @@ export function DashboardTab({
                                   <Badge tone="ok">ลงแล้ว</Badge>
                                   <TextBtn tone="inherit"
                                     type="button"
-                                    disabled={busy || Boolean(unpostBlock)}
-                                    onClick={() => void unpostDay(d.date)}
-                                    title={post ? `บิลบัญชี: ${post.tx_ids.join(" · ")}` : undefined}
+                                    disabled={busy || Boolean(x.reason)}
+                                    onClick={x.onClick}
+                                    title={d.txIds.length > 0 ? `บิลบัญชี: ${d.txIds.join(" · ")}` : undefined}
                                     className="text-xs text-crit hover:underline disabled:opacity-50 disabled:no-underline"
                                   >
-                                    ถอน
+                                    {x.label}
                                   </TextBtn>
                                 </div>
-                                {unpostBlock && (
-                                  <div className="mt-1 whitespace-normal text-xs text-muted md:max-w-[18rem]">{unpostBlock}</div>
+                                {x.reason && (
+                                  <div className="mt-1 whitespace-normal text-xs text-muted md:max-w-[18rem]">{x.reason}</div>
                                 )}
                               </div>
                             ) : (
@@ -432,16 +493,16 @@ export function DashboardTab({
                                 {d.state === "selling" && <Badge tone="brand">วันขายปัจจุบัน</Badge>}
                                 <TextBtn tone="inherit"
                                   type="button"
-                                  disabled={busy || !canPost}
-                                  title={canPost ? undefined : "ยังไม่ได้ตั้งบัญชีที่รายได้บาร์เข้า"}
-                                  onClick={() => void postDay(d)}
+                                  disabled={busy || Boolean(x.reason)}
+                                  title={x.reason ?? undefined}
+                                  onClick={x.onClick}
                                   className={`rounded-md px-3 py-1 text-xs disabled:opacity-50 ${
                                     d.state === "selling"
                                       ? "border border-line bg-card text-ink"
                                       : "bg-brand text-on-brand"
                                   }`}
                                 >
-                                  ลงบัญชี
+                                  {x.label}
                                 </TextBtn>
                               </div>
                             )}
@@ -539,8 +600,8 @@ export function DashboardTab({
                 {lapsed.map((c) => (
                   <Badge key={c.customer_id} tone="neutral">
                     {/* ★ RPC คืนมาแค่ชื่อจริง — ชื่อเล่นมาจากทะเบียนที่โหลดไว้แล้วใน boot */}
-                    {customerLabel(boot.customers.find((x) => x.customerId === c.customer_id)) || c.name} ·{" "}
-                    {c.last_seen}
+                    {custName(c)} ·{" "}
+                    {c.last_seen && df.date(c.last_seen)}
                   </Badge>
                 ))}
               </div>
@@ -548,8 +609,9 @@ export function DashboardTab({
           )}
         </>
       ) : (
-        period.error ? <Empty>— แก้ช่วงเวลาก่อน —</Empty> : <SkeletonTable rows={5} cols={6} what="ยอด" />
+        period.error ? <Empty>— แก้ช่วงเวลาก่อน —</Empty> : loadErr ? <LoadError err onRetry={() => void load(range)} what="ยอด" /> : <SkeletonTable rows={5} cols={6} what="ยอด" />
       )}
+      </>}
     </div>
   );
 }

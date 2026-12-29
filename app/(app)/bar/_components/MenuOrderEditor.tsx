@@ -23,21 +23,28 @@ import {
 } from "@/lib/bar/menuOrder";
 import { TextBtn, Help, Select } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
+import { thrownText } from "@/lib/shared/dbError";
 import { getMenuSalesAction, reorderMenusAction } from "../actions";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
 const DAYS = 30;
+/** ปุ่มบันทึกค้างท้ายแผ่น — รายการยาวเป็นร้อยเมนูไม่ต้องเลื่อนไปหา */
+export const SHEET_SAVE = "sticky bottom-0 z-10 -mx-4 mt-2 flex flex-wrap items-center gap-2 border-t border-line bg-card px-4 py-2";
 
 export function MenuOrderEditor({
   boot,
   busy,
   onRun,
+  onDirty,
 }: {
   boot: BarBoot;
   busy: boolean;
   onRun: (fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) => Promise<boolean>;
+  /** อยู่ในแผ่นบนมือถือ (D249) — บอกว่ามีของแก้ค้าง ปิดแผ่นแล้วต้องถาม */
+  onDirty?: (key: string, dirty: boolean) => void;
 }) {
+  const sheet = Boolean(onDirty);
   // ทาง Y (D191) — กิจการของจอ ส่งไปกับทุก action (แท็บค้างจอกิจการเก่า = DB บล็อก ไม่บันทึกผิดกิจการ)
   const { entityId } = useScreenEntity();
   const [view, setView] = useState<OrderView>(ALL_VIEW);
@@ -47,11 +54,13 @@ export function MenuOrderEditor({
 
   useEffect(() => {
     let alive = true;
-    void getMenuSalesAction(entityId, DAYS).then((r) => {
-      if (!alive) return;
-      if (r.ok) setSales(r.data ?? {});
-      else setSalesErr(r.error ?? "");
-    });
+    getMenuSalesAction(entityId, DAYS)
+      .then((r) => {
+        if (!alive) return;
+        if (r.ok) setSales(r.data ?? {});
+        else setSalesErr(r.error ?? "");
+      })
+      .catch((e) => { if (alive) { setSales(null); setSalesErr(thrownText(e, "อ่านยอดขาย 30 วันไม่สำเร็จ — จัดลำดับได้ตามปกติ")); } });
     return () => {
       alive = false;
     };
@@ -63,6 +72,7 @@ export function MenuOrderEditor({
   const byId = new Map(boot.menus.map((m) => [m.menuId, m]));
   const dirty = draft !== null && draft.join("|") !== baseIds.join("|");
   useUnsaved(dirty, "ลำดับเมนูบนหน้าขาย");
+  useEffect(() => onDirty?.("order", dirty), [onDirty, dirty]);
   const locked = orderLockedReason(view);
   const catName = (id: string) => boot.categories.find((c) => c.categoryId === id)?.name ?? id;
 
@@ -70,16 +80,16 @@ export function MenuOrderEditor({
     "grid h-7 w-7 place-items-center rounded text-muted hover:bg-card hover:text-ink disabled:opacity-30";
 
   return (
-    <div className="mb-3 rounded-lg bg-raised p-3">
-      <div className="mb-2 flex items-center gap-1.5 text-sm font-medium text-ink">
-        จัดลำดับเมนูบนหน้าขาย
+    <div className={sheet ? undefined : "mb-3 rounded-lg bg-raised p-3"}>
+      <div className={`mb-2 flex items-center gap-1.5 text-sm ${sheet ? "text-muted" : "font-medium text-ink"}`}>
+        {sheet ? "แต่ละหน้าตั้งแยกกัน" : "จัดลำดับเมนูบนหน้าขาย"}
         <Help>
           เลือกหน้า แล้วใช้ ▲▼ หรือ ⤒ (ขึ้นบนสุด) · กด <b>บันทึกลำดับ</b> เมื่อเสร็จ ·{" "}
           <b>แต่ละหน้าตั้งแยกกัน</b> — จัดหน้า &quot;ทั้งหมด&quot; ไม่มีผลกับหน้าหมวด · เมนูใหม่จะต่อท้ายเอง
         </Help>
       </div>
 
-      <div className="mb-2 w-60">
+      <div className={sheet ? "mb-2" : "mb-2 w-60"}>
         {/* 🪤 เปลี่ยนหน้าระหว่างแก้ = ลำดับที่จัดไว้หายเงียบ ๆ → ล็อกจนกว่าจะบันทึก/เลิกแก้ */}
         <Select
           value={view}
@@ -164,7 +174,7 @@ export function MenuOrderEditor({
               เมนูที่คิดหน้าบาร์ (หมวด {catName(CUSTOM_CATEGORY_ID)}) อยู่ท้ายหน้านี้เสมอ เรียงตามที่สั่งล่าสุด
             </div>
           )}
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className={sheet ? SHEET_SAVE : "mt-2 flex flex-wrap items-center gap-2"}>
             <Button
               type="button"
               disabled={busy || !dirty}
@@ -172,6 +182,7 @@ export function MenuOrderEditor({
                 if (await onRun(() => reorderMenusAction(entityId, view, ids), "บันทึกลำดับเมนูแล้ว")) setDraft(null);
               }}
               tone="primary"
+              className={sheet ? "min-h-[48px] w-full text-base" : ""}
             >
               บันทึกลำดับ
             </Button>

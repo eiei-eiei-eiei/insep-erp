@@ -114,7 +114,7 @@ export const IMPORT_KIND_ORDER: readonly ImportKind[] = ["bar", "payroll_rules"]
  * 🚫 คอลัมน์ต้องห้าม (สเปก 8.1) — สต็อก/ทุน/ลำดับหน้าขาย/ผูกลูกค้า/บัญชีเงิน · เทสตรวจว่าไม่อยู่ในคำสั่ง insert ใด
  */
 export const FORBIDDEN_COLUMNS: Record<string, readonly string[]> = {
-  bar_item: ["qty", "cost_per_unit", "pin_sort"],
+  bar_item: ["qty", "cost_per_unit", "pin_sort", "place"],
   bar_menu: ["fixed_cost", "created_for", "sort", "sort_all"],
   pay_post_legs: ["account_name"],
 };

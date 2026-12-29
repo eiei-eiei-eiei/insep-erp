@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import { ROLES, can } from "@/lib/shared/roles";
 import { menuRemoveState, MENU_USED_REASON } from "./menuRemove";
 import {
-  BAR_MANAGER_ONLY, barCustomerRowActions, barMenuRowActions, billedLineActions, labUseRowActions, lineKeys, prepRowActions,
-  saleRowActions, saleSwipeKeys, soakingRowActions, trayRowActions, voidLineConfirm,
+  BAR_MANAGER_ONLY, barCustomerRowActions, barDayActions, barMenuRowActions, billedLineActions, labRecipeActions, labUseRowActions, lineKeys, prepRowActions,
+  CUSTOMER_LEAD, LAB_LEAD, LAB_SWIPE, MENU_LEAD, MENU_SWIPE, NO_REVENUE_ACCOUNT, SALE_LEAD, STOCK_LEAD, STOCK_SWIPE, saleRowActions, saleSwipeKeys, soakingRowActions, stockItemActions, trayRowActions, voidLineConfirm,
 } from "./rowActions";
 
 /** D244 รอบ 2 — ปุ่มต่อรายการของบาร์: ตัดสินที่เดียว ใช้ทั้งตารางจอคอม · ปัด · ⋮ */
@@ -19,6 +19,7 @@ describe("สิทธิ์ของคนที่ล็อกอิน — �
     expect(billedLineActions({}, w).length > 0).toBe(w);
     expect(soakingRowActions(w).length > 0).toBe(w);
     expect(barCustomerRowActions(w).length > 0).toBe(w);
+    expect(labRecipeActions({ status: "กำลังลอง", rounds: 1 }, w).length > 0).toBe(w);
     expect(prepRowActions({ canWrite: w, batches: 0, historyOpen: false }).some((a) => a.key !== "history")).toBe(w);
     const menu = barMenuRowActions(menuRemoveState({ name: "x", active: true, used: false, canWrite: w, canConfig: m }), w).map((a) => a.key);
     expect(menu).toEqual([...(w ? ["edit", "toggle"] : []), ...(m ? ["delete"] : [])]);
@@ -71,10 +72,27 @@ describe("บิลในประวัติ", () => {
     expect(l.find((a) => a.key === "void")!.reason).toBe("มีใบเต็มรูป");
     expect(saleRowActions(SALE, ctx({ hasLiveInvoice: true })).find((a) => a.key === "void")!.reason).toBeTruthy();
   });
-  it("ปัด: หัวหน้า = พิมพ์ซ้ำ · แก้ไขบิล · ยกเลิก · พนักงานไม่มีปุ่มที่กดไม่ได้", () => {
-    expect(saleSwipeKeys(saleRowActions(SALE, ctx()))).toEqual(["reprint", "edit", "void"]);
-    expect(saleSwipeKeys(saleRowActions(SALE, ctx({ canConfig: false })))).toEqual(["reprint", "receipt", "taxInvoice"]);
-    expect(saleSwipeKeys(saleRowActions(SALE, ctx({ canWrite: false, canConfig: false })))).toEqual(["reprint"]);
+  it("ปัดซ้าย: หัวหน้า = แก้ไขบิล · ใบเสร็จ · ยกเลิก · พนักงานไม่มีปุ่มที่กดไม่ได้ · ปัดขวา = พิมพ์ซ้ำ (D248)", () => {
+    expect(saleSwipeKeys(saleRowActions(SALE, ctx()))).toEqual(["edit", "receipt", "void"]);
+    expect(saleSwipeKeys(saleRowActions(SALE, ctx({ canConfig: false })))).toEqual(["receipt", "taxInvoice"]);
+    expect(saleSwipeKeys(saleRowActions(SALE, ctx({ canWrite: false, canConfig: false })))).toEqual([]);
+    expect(SALE_LEAD).toBe("reprint");
+  });
+});
+
+describe("วัตถุดิบในหน้าสต็อก (D248)", () => {
+  const why = (i: Parameters<typeof stockItemActions>[0], k: string) => stockItemActions(i, true).find((a) => a.key === k)!.reason;
+  it("ปัดขวา = รับของเข้า · ปัดซ้าย = ของเสีย/ประวัติ · ดูอย่างเดียว = ประวัติอย่างเดียว", () => {
+    expect(stockItemActions({ qty: 5 }, true).map((a) => a.key)).toEqual(["receive", "waste", "history", "place"]);
+    expect(stockItemActions({ qty: 5 }, false).map((a) => a.key)).toEqual(["history"]);
+    expect([STOCK_LEAD, ...STOCK_SWIPE]).toEqual(["receive", "waste", "history"]);
+    expect([why({ qty: 5 }, "receive"), why({ qty: 5 }, "waste")]).toEqual([null, null]);
+  });
+  it("เลิกใช้แล้ว = รับเข้าไม่ได้ แต่ตัดยอดค้างได้ · ไม่มียอด = ไม่มีของให้เสีย", () => {
+    expect(why({ qty: 5, active: false }, "receive")).toMatch(/เลิกใช้/);
+    expect(why({ qty: 5, active: false }, "waste")).toBeNull();
+    expect(why({ qty: 0 }, "waste")).toMatch(/ไม่มียอด/);
+    expect(why({ qty: -2 }, "waste")).toBeTruthy();
   });
 });
 
@@ -90,6 +108,45 @@ describe("เมนู · ของทำเอง · ห้องทดลอ�
   it("ห้องทดลอง: ลบไม่ได้ = เทา + เหตุผล", () => {
     expect(labUseRowActions(null)[0].reason).toBeFalsy();
     expect(labUseRowActions("คนอื่นบันทึก")[0].reason).toBe("ลบไม่ได้ — คนอื่นบันทึก");
+  });
+});
+
+describe("หน้าบาร์ที่เหลือบนมือถือ (D249)", () => {
+  const lab = (status: "กำลังลอง" | "ขึ้นเมนูแล้ว" | "เลิกลอง", rounds = 2) => labRecipeActions({ status, rounds }, true);
+  it("สูตรทดลองตามสถานะ: กำลังลอง · ขึ้นเมนูแล้ว · เลิกลอง (ลองต่อไม่ได้จนกว่าจะกดกลับมา)", () => {
+    expect(lab("กำลังลอง").map((a) => a.label)).toEqual(["ลองรอบใหม่", "ส่งขึ้นเมนูขาย (รอบล่าสุด)", "เลิกลองสูตรนี้", "เปลี่ยนชื่อ"]);
+    expect(lab("ขึ้นเมนูแล้ว").map((a) => a.label)).toEqual(["ลองรอบใหม่", "ส่งขึ้นเมนูอีกตัว", "เปลี่ยนชื่อ"]);
+    expect(lab("เลิกลอง").map((a) => a.key)).toEqual(["retry", "resume", "rename"]);
+    expect(lab("เลิกลอง")[0].reason).toContain("กลับมาลองต่อ");
+    expect(lab("กำลังลอง")[0].reason).toBeNull();
+  });
+  it("ยังไม่มีรอบ (ลบไปหมด) = ลองรอบใหม่เทา และส่งขึ้นเมนูไม่ได้", () => {
+    const a = lab("กำลังลอง", 0);
+    expect(a[0].reason).toBeTruthy();
+    expect(a.some((x) => x.key === "promote")).toBe(false);
+  });
+  it("ปัดขวา = แค่เปิดฟอร์ม · ปัดซ้ายไม่ซ้ำกับปัดขวา", () => {
+    expect([MENU_LEAD, CUSTOMER_LEAD, LAB_LEAD]).toEqual(["edit", "edit", "retry"]);
+    expect(MENU_SWIPE).not.toContain(MENU_LEAD);
+    expect(LAB_SWIPE).not.toContain(LAB_LEAD);
+  });
+  it("วันขาย: ยังไม่ลง = ลงบัญชี · ลงแล้ว = ถอน · ทำไม่ได้ = เทาพร้อมเหตุผล", () => {
+    const day = (state: "posted" | "unposted" | "selling", c = { canPost: true, unpostBlock: null as string | null }) => barDayActions({ state }, c)[0];
+    expect(day("unposted")).toMatchObject({ key: "post", tone: "primary", reason: null });
+    expect(day("selling")).toMatchObject({ key: "post", tone: undefined, reason: null });
+    expect(day("unposted", { canPost: false, unpostBlock: null }).reason).toBe(NO_REVENUE_ACCOUNT);
+    expect(day("posted")).toMatchObject({ key: "unpost", tone: "danger", reason: null });
+    // ยื่น ภพ.30 แล้ว / มีใบลดหนี้ — ถอนไม่ได้ · ไม่ได้ตั้งบัญชีไม่ทำให้ถอนไม่ได้
+    expect(day("posted", { canPost: false, unpostBlock: "ยื่นแล้ว" }).reason).toBe("ยื่นแล้ว");
+    expect(day("posted", { canPost: false, unpostBlock: null }).reason).toBeNull();
+  });
+  it("🚨 วันขายบนแดชบอร์ดไม่มีงานปัดขวา — ลงบัญชี/ถอนเขียนบัญชีจริง ไม่ใช่แค่เปิดฟอร์ม", () => {
+    expect(readFileSync("app/(app)/bar/_components/DashPhone.tsx", "utf8")).not.toMatch(/\slead=/);
+  });
+  it("ไฟล์หน้าตามือถือไม่เรียก action เอง (สมองเดียวอยู่ในแท็บ)", () => {
+    for (const f of ["MenuPhone", "CustomerPhone", "LabPhone", "DashPhone", "PhoneBits"]) {
+      expect(readFileSync(`app/(app)/bar/_components/${f}.tsx`, "utf8"), f).not.toMatch(/from "\.\.\/actions"/);
+    }
   });
 });
 

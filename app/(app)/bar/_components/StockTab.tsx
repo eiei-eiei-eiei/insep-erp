@@ -1,7 +1,7 @@
 "use client";
 
 import { showToast } from "@/lib/shared/toast";
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { BarBoot } from "../data";
 import type { BarItem } from "@/lib/bar/types";
@@ -14,23 +14,30 @@ import {
   type ReceiveDraft, type NewItemDraft, type NewItemRow, type CountDraft, type ItemEditDraft, type QtyUnit,
 } from "@/lib/bar/stockBatch";
 import {
-  CellCheck, TextBtn, Card, TextInput, NumBox, Select, Field, Badge, Empty, Modal, ModalCancel, Combobox, fmt, useSaver, SearchInput,
+  CellCheck, TextBtn, Card, TextInput, NumBox, Select, Field, Badge, Empty, Modal, ModalCancel, Combobox, SuggestInput, fmt, useConfirm, useSaver, SearchInput,
 } from "@/lib/shared/ui";
 import {
-  STOCK_VIEW_LABEL, parseStockView, itemPasses, countPasses, countRowFilled, visibleRows,
+  STOCK_VIEW_LABEL, STOCK_VIEW_SHORT, parseStockView, itemPasses, countPasses, countRowFilled, visibleRows,
   hiddenPendingCount, hiddenPendingText, noMatchText,
   ITEM_FILTER_LABEL, COUNT_FILTER_LABEL,
   type StockView, type ItemFilter, type CountFilter,
 } from "@/lib/bar/stockNav";
 import {
-  receiveBatchAction, adjustBatchAction, addItemsAction, updateItemsAction,
+  receiveBatchAction, countAction, addItemsAction, updateItemsAction,
 } from "../actions";
+import { reviewCount, savedText, type CountResultRow } from "@/lib/bar/countDraft";
+import { placeOptions } from "@/lib/bar/places";
+import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
+import { CountPhone } from "./CountPhone";
+import { useCount } from "./useCount";
+import { StockPhone } from "./StockPhone";
+import { ReceiveSheet, UNSURE_CLOSE } from "./StockSheets";
+import { UnsureNote, useKeyedSave } from "./useKeyedSave";
 import { ItemHistoryModal } from "./ItemHistoryModal";
 import { PrepView } from "./PrepTab";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
-import { ListCard } from "@/lib/shared/listCard";
 import { usePhone } from "@/lib/shared/usePhone";
 import { arrive } from "@/lib/shared/scrollMemory";
 
@@ -101,6 +108,11 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
   const dirtyItems = useCallback((d: boolean) => markDirty("items", d), [markDirty]);
   const dirtyReceive = useCallback((d: boolean) => markDirty("receive", d), [markDirty]);
   const dirtyCount = useCallback((d: boolean) => markDirty("count", d), [markDirty]);
+  /** D248 — ที่นับค้างในมือถือเก็บอยู่ในเครื่อง: ขึ้นจุดเหลือง แต่ไม่ต้องเตือนตอนออกจากหน้า (ไม่หาย) */
+  const [kept, setKept] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [receiving, setReceiving] = useState<string | null>(null);
+  const receiveItem = data.items.find((i) => i.itemId === receiving);
 
   async function run(fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) {
     setBusy(true);
@@ -116,8 +128,11 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
         return false;
       }
       await onReload();
-      setMsg({ ok: true, text: okText });
+      if (okText) setMsg({ ok: true, text: okText });
       return true;
+    } catch (e) {
+      setMsg({ ok: false, text: thrownText(e, NO_REPLY_TEXT) });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -134,14 +149,15 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
   return (
     <div className="space-y-4">
 
-      {low.length > 0 && (
+      {/* มือถือ: ชิป "ใกล้หมด N" ในรายการแทนแล้ว ไม่กินที่ทั้งบล็อก */}
+      {!phone && low.length > 0 && (
         <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
           ของใกล้หมด {low.length} รายการ: {low.map((i) => i.name).join(" · ")}
         </div>
       )}
 
       {views.length > 1 && (
-        <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-card sm:grid-cols-4" role="tablist">
+        <div className={`grid overflow-hidden rounded-lg border border-line bg-card ${phone ? "grid-cols-[repeat(4,minmax(0,1fr))]" : "grid-cols-2 sm:grid-cols-4"}`} role="tablist">
           {views.map((v) => (
             <TextBtn tone="inherit"
               key={v}
@@ -149,14 +165,14 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
               role="tab"
               aria-selected={view === v}
               onClick={() => setView(v)}
-              className={`px-2 py-2 text-sm ${
+              className={`${phone ? "px-1 whitespace-nowrap" : "px-2"} py-2 text-sm ${
                 view === v ? "bg-brand-soft font-semibold text-brand" : "text-muted hover:bg-raised"
               }`}
             >
-              {STOCK_VIEW_LABEL[v]}
-              {v === "items" && <span className="text-faint"> ({data.items.length})</span>}
+              {phone ? STOCK_VIEW_SHORT[v] : STOCK_VIEW_LABEL[v]}
+              {!phone && v === "items" && <span className="text-faint"> ({data.items.length})</span>}
               {/* 🚨 ส่วนที่ซ่อนอยู่มีของกรอกค้าง — สลับไปแล้วของไม่หาย แต่ต้องรู้ว่ายังไม่ได้บันทึก */}
-              {dirty[v] && (
+              {(dirty[v] || (v === "count" && phone && kept)) && (
                 <span className="ml-1 inline-block h-2 w-2 rounded-full bg-warn align-middle" title="มีที่กรอกไว้ ยังไม่ได้บันทึก" />
               )}
             </TextBtn>
@@ -165,6 +181,17 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
       )}
 
       <div className={view === "items" ? "" : "hidden"}>
+      {phone && !editing ? (
+        <StockPhone
+          boot={data}
+          onReload={onReload}
+          onOpen={setOpenItem}
+          onAdd={() => setAdding(true)}
+          onEdit={() => { setOpenItem(null); setEditing(true); }}
+          picking={picking}
+          onPicking={setPicking}
+        />
+      ) : (
       <Card title="วัตถุดิบในบาร์">
         <SearchBar
           query={itemQuery}
@@ -207,23 +234,6 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
                 )}
               </div>
             )}
-            {phone ? (
-              <div>
-                {data.items.filter((i) => itemPasses(i, itemQuery, itemFilter)).map((i) => (
-                  <ListCard
-                    key={i.itemId}
-                    flat
-                    title={<>{i.name} {badgeOf(i)}</>}
-                    amount={stockText(i)}
-                    sub={i.lowQty != null ? `เตือนเมื่อเหลือ ${stockText({ ...i, qty: i.lowQty })}` : undefined}
-                    meta={data.canSeeCost ? `ทุน ${fmt(i.costPerUnit)}/${i.unit}` : undefined}
-                    faded={i.active === false}
-                    onOpen={() => setOpenItem(i.itemId)}
-                    openLabel={`ดูประวัติ ${i.name}`}
-                  />
-                ))}
-              </div>
-            ) : (
             <div className="overflow-x-auto">
               <table className="tbl">
                 <thead>
@@ -257,7 +267,6 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
                 </tbody>
               </table>
             </div>
-            )}
             {data.items.length === 0 && <Empty>— ยังไม่มีวัตถุดิบ —</Empty>}
             {data.items.length > 0 && !data.items.some((i) => itemPasses(i, itemQuery, itemFilter)) && (
               <Empty>{noMatchText(data.items.length)}</Empty>
@@ -266,15 +275,18 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
           </>
         )}
       </Card>
+      )}
       </div>
 
       {openItem && (
         <ItemHistoryModal
           item={data.items.find((i) => i.itemId === openItem) ?? null}
           canSeeCost={data.canSeeCost}
+          onReceive={phone && canWrite ? () => { setReceiving(openItem); setOpenItem(null); } : undefined}
           onClose={() => setOpenItem(null)}
         />
       )}
+      {receiveItem && <ReceiveSheet boot={data} item={receiveItem} onSaved={onReload} onClose={() => setReceiving(null)} />}
 
       {/* ★ mount ค้างไว้ทั้งคู่ แค่ซ่อน — สลับส่วนแล้วแถวที่กรอกไว้ต้องอยู่ครบ */}
       {canWrite && (
@@ -284,7 +296,11 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
       )}
       {canWrite && (
         <div className={view === "count" ? "" : "hidden"}>
-          <CountCard boot={data} busy={busy} onRun={run} onDirty={dirtyCount} />
+          {phone ? (
+            <CountOnPhone boot={data} active={onStock && view === "count"} onReload={onReload} onKept={setKept} onSetPlaces={() => { setView("items"); setPicking(true); }} />
+          ) : (
+            <CountCard boot={data} busy={busy} onRun={run} onDirty={dirtyCount} />
+          )}
         </div>
       )}
       {/* D130 — ของทำเองในร้าน · ฟอร์มอยู่ในป๊อปอัพ ไม่มีของกรอกค้างบนหน้า ⇒ โหลดใหม่ทุกครั้งที่เปิดส่วนนี้ */}
@@ -414,6 +430,7 @@ function ItemsEditor({
   const used = recipeUseCount(boot.menus, refsOf(boot));
   const via = slotNamesByItem(boot.menus, refsOf(boot));
   const plan = planItemEdits(rows, boot.items, used, via);
+  const places = placeOptions(boot.items);
   const set = (idx: number, patch: Partial<ItemEditDraft>) =>
     setRows((rs) => rs.map((r, j) => (j === idx ? { ...r, ...patch } : r)));
   // D128 — กรองด้วยข้อมูลที่บันทึกไว้ (ชื่อเดิม) ไม่ใช่ชื่อที่กำลังพิมพ์แก้ ⇒ แถวไม่หายไปกลางคันตอนแก้ชื่อ
@@ -442,6 +459,7 @@ function ItemsEditor({
               <th className="text-right">1 หน่วยซื้อ = กี่หน่วยฐาน</th>
               <th>ป้ายหน่วยซื้อ</th>
               <th>เตือนเมื่อเหลือน้อยกว่า</th>
+              <th>จุดเก็บ</th>
               <th>ใช้อยู่</th>
             </tr>
           </thead>
@@ -499,6 +517,11 @@ function ItemsEditor({
                     {lowBase !== null && r.lowUnit === "pack" && (
                       <div className="text-xs text-faint">= {numText(lowBase)} {r.unit}</div>
                     )}
+                  </td>
+                  <td className="c-f" data-l="จุดเก็บ">
+                    <div className="md:w-32">
+                      <SuggestInput value={r.place} onChange={(v) => set(idx, { place: v })} options={places} placeholder="เช่น ตู้เย็น" aria-label="จุดเก็บ" />
+                    </div>
                   </td>
                   <td className="c-d text-center">
                     <CellCheck checked={r.active} onChange={(e) => set(idx, { active: e.target.checked })} aria-label={`ใช้งาน ${r.name}`} />
@@ -589,6 +612,9 @@ function ReceiveCard({
   const { entityId } = useScreenEntity();
   const [rows, setRows] = useState<K<ReceiveDraft>[]>(() => blanks(3, newReceive));
   const [source, setSource] = useState("");
+  // D248 — สัญญาณหลุดก่อนได้คำตอบ: ล็อกฟอร์มไว้ ส่งชุดเดิมซ้ำได้ ของไม่เข้าสองรอบ
+  const { send, unsure, reset } = useKeyedSave();
+  const { ask, confirmNode } = useConfirm();
   const isDirty = rows.some((r) => r.itemId || r.qtyPack !== "" || r.costTotal !== "");
   useEffect(() => {
     onDirty(isDirty);
@@ -603,6 +629,7 @@ function ReceiveCard({
 
   return (
     <Card title="รับของเข้าบาร์">
+      <fieldset disabled={unsure} className="contents">
       {/*
         D128 — ช่องวัตถุดิบเป็น Combobox (พิมพ์ค้นแล้วกดเลือกจากรายการ · ตัวเดียวกับหน้าขาย)
         🚨 ไม่เลือกให้เอง: พิมพ์ค้างไว้แล้วกดที่อื่นโดยไม่แตะรายการ = ช่องยังว่าง (เดาผิด = ของเข้าผิดขวดเงียบ ๆ)
@@ -623,9 +650,10 @@ function ReceiveCard({
         // ราคาล็อตล่าสุดต่อหน่วย × ปริมาณที่กำลังจะรับ
         const suggested = item ? Math.round(item.costPerUnit * qtyBase * 100) / 100 : 0;
         return (
-          <div key={r.k} className="flex flex-wrap items-start gap-2 border-b border-line-soft py-2">
-            <span className="w-6 pt-2 text-sm text-faint">{idx + 1}</span>
-            <div className="min-w-48 flex-1">
+          // มือถือ: ชื่อ + ✕ แถวบน · จำนวน + ราคา แถวล่าง (D248)
+          <div key={r.k} className="flex flex-wrap items-start gap-2 border-b border-line-soft py-2 max-md:grid max-md:grid-cols-[repeat(2,minmax(0,1fr))_44px]">
+            <span className="w-6 pt-2 text-sm text-faint max-md:hidden">{idx + 1}</span>
+            <div className="min-w-48 flex-1 max-md:col-span-2 max-md:min-w-0">
               <Combobox
                 value={r.itemId}
                 onChange={(v) => set(idx, { itemId: v, costTotal: "" })}
@@ -636,14 +664,14 @@ function ReceiveCard({
                 placeholder="พิมพ์ค้นวัตถุดิบ แล้วกดเลือก…"
               />
             </div>
-            <div className="w-24">
+            <div className="w-24 max-md:col-start-1 max-md:w-auto">
               <NumBox value={r.qtyPack} onChange={(v) => set(idx, { qtyPack: v })} blankZero placeholder="จำนวน" />
               {item?.packLabel && <div className="text-right text-xs text-faint">{item.packLabel}</div>}
             </div>
-            <div className="w-28 pt-2 text-sm text-muted">
+            <div className={`w-28 pt-2 text-sm text-muted max-md:col-span-3 max-md:row-start-3 max-md:w-auto max-md:pt-0 ${item && qtyBase > 0 ? "" : "max-md:hidden"}`}>
               {item && qtyBase > 0 ? `${numText(qtyBase)} ${item.unit}` : "—"}
             </div>
-            <div className="w-32">
+            <div className="w-32 max-md:col-start-2 max-md:row-start-2 max-md:w-auto">
               <NumBox value={r.costTotal} onChange={(v) => set(idx, { costTotal: v })} blankZero placeholder="ราคา" />
               {boot.canSeeCost && suggested > 0 && r.costTotal === "" && (
                 <TextBtn tone="inherit"
@@ -659,7 +687,7 @@ function ReceiveCard({
               type="button"
               aria-label="ลบแถว"
               onClick={() => setRows((rs) => dropRow(rs, idx, newReceive))}
-              className={`${iconBtn} mt-1.5`}
+              className={`${iconBtn} mt-1.5 max-md:col-start-3 max-md:row-start-1 max-md:mt-0`}
             >
               ✕
             </TextBtn>
@@ -679,6 +707,7 @@ function ReceiveCard({
           <TextInput value={source} onChange={(e) => setSource(e.target.value)} placeholder="โรงกลั่น / 7-11" />
         </Field>
       </div>
+      </fieldset>
 
       {/* ⚠️ คีย์ 0 = ของฟรี · ถูกตามเลขคณิต แต่จะทำให้กำไรบาร์ดูดีเกินจริง */}
       {notes.free.length > 0 && (
@@ -701,20 +730,35 @@ function ReceiveCard({
       )}
       {plan.errors.length > 0 && <p className="mt-2 text-xs text-warn">ยังบันทึกไม่ได้ — {errorsText(plan.errors)}</p>}
 
+      {unsure && <UnsureNote />}
+      {/* มือถือ: ปุ่มบันทึกค้างเหนือแถบล่าง ไม่ต้องเลื่อนหาหลังกรอกหลายแถว */}
+      <div className="max-md:sticky max-md:bottom-(--tabbar) max-md:z-20 max-md:-mx-4 max-md:mt-3 max-md:border-t max-md:border-line max-md:bg-card max-md:px-4 max-md:py-2">
       <Button
         type="button"
         disabled={busy || plan.rows.length === 0 || plan.errors.length > 0}
         onClick={async () => {
           const n = plan.rows.length;
-          if (await onRun(() => receiveBatchAction(entityId, { rows: plan.rows, source }), `รับของเข้าแล้ว ${n} รายการ`)) {
+          if (await onRun(() => send((key) => receiveBatchAction(entityId, { key, rows: plan.rows, source })), `รับของเข้าแล้ว ${n} รายการ`)) {
             setRows(blanks(3, newReceive));
           }
         }}
-        tone="primary" className="mt-3"
+        tone="primary" className="mt-3 max-md:mt-0 max-md:min-h-[48px] max-md:w-full"
       >
-        {plan.rows.length > 0 ? `รับเข้า ${plan.rows.length} รายการ` : "รับเข้า"}
+        {unsure ? "ส่งอีกครั้ง" : plan.rows.length > 0 ? `รับเข้า ${plan.rows.length} รายการ` : "รับเข้า"}
         {totalLabel && boot.canSeeCost && ` · ${totalLabel}`}
       </Button>
+      </div>
+      {unsure && (
+        <TextBtn
+          tone="muted"
+          disabled={busy}
+          onClick={async () => { if (await ask({ ...UNSURE_CLOSE, confirmText: "แก้ฟอร์มต่อ" })) reset(); }}
+          className="mt-1 block text-sm underline"
+        >
+          ไม่ส่งชุดนี้แล้ว — กลับไปแก้
+        </TextBtn>
+      )}
+      {confirmNode}
       {plan.rows.length === 0 && plan.errors.length === 0 && (
         <p className="mt-1 text-xs text-faint">เลือกวัตถุดิบอย่างน้อย 1 แถว</p>
       )}
@@ -741,12 +785,33 @@ function CountCard({
   const [edits, setEdits] = useState<Record<string, CountDraft>>({});
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<CountFilter>("all");
+  const at = useRef<Record<string, number>>({});
   const items = countItems(boot.items);
   const defaults = new Map(countDrafts(boot.items).map((d) => [d.itemId, d]));
   const rows = items.map((i) => edits[i.itemId] ?? defaults.get(i.itemId)!);
   const plan = planCount(rows, boot.items);
-  const set = (d: CountDraft, patch: Partial<CountDraft>) =>
+  const set = (d: CountDraft, patch: Partial<CountDraft>) => {
+    // เวลาที่นับ = ตอนที่พิมพ์ยอด (D248) — ขายไปหลังจากนั้น ระบบหักให้เอง ไม่ทับ
+    if (patch.value !== undefined || patch.unit) at.current[d.itemId] = Date.now();
     setEdits((e) => ({ ...e, [d.itemId]: { ...d, ...patch } }));
+  };
+  const counted = plan.rows.length + plan.equal.length;
+  async function save() {
+    const rows = [...plan.rows, ...plan.equal].map((r) => ({
+      item: r.itemId, qty: r.qtyAfter, reason: r.reason, note: r.note ?? "",
+      ago: Math.max(0, (Date.now() - (at.current[r.itemId] ?? Date.now())) / 1000),
+    }));
+    let done: ReturnType<typeof savedText> | null = null;
+    const ok = await onRun(async () => {
+      const r = await countAction(entityId, rows);
+      if (r.ok) done = savedText(reviewCount({}, boot.items, (r.data as { rows: CountResultRow[] }).rows));
+      return r;
+    }, "");
+    if (!ok) return;
+    setEdits({});
+    const res = done as ReturnType<typeof savedText> | null;
+    if (res) showToast({ ok: true, warn: res.partial, text: res.text });
+  }
   // D128 — กรองแค่ซ่อนแถวบนจอ · planCount ยังคิดจากทุกแถว (ของที่กรอกไว้แล้วถูกซ่อนก็ยังบันทึก)
   const byId = new Map(boot.items.map((i) => [i.itemId, i]));
   const shown = visibleRows(rows, (r) => countPasses(r, byId.get(r.itemId)!, query, filter));
@@ -857,14 +922,11 @@ function CountCard({
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button
           type="button"
-          disabled={busy || plan.rows.length === 0 || plan.errors.length > 0}
-          onClick={async () => {
-            const n = plan.rows.length;
-            if (await onRun(() => adjustBatchAction(entityId, plan.rows), `ปรับยอดแล้ว ${n} รายการ`)) setEdits({});
-          }}
+          disabled={busy || counted === 0 || plan.errors.length > 0}
+          onClick={() => void save()}
           tone="primary"
         >
-          {plan.rows.length > 0 ? `บันทึกการนับ ${plan.rows.length} รายการ` : "บันทึกการนับ"}
+          {counted > 0 ? `บันทึกการนับ ${counted} รายการ` : "บันทึกการนับ"}
         </Button>
         {Object.keys(edits).length > 0 && (
           <TextBtn tone="inherit" type="button" onClick={() => setEdits({})} className="text-sm text-muted underline">
@@ -873,13 +935,27 @@ function CountCard({
         )}
       </div>
       {plan.same > 0 && (
-        <p className="mt-1 text-xs text-faint">กรอกไว้ตรงกับระบบ {plan.same} รายการ — ไม่ต้องบันทึก ระบบข้ามให้</p>
+        <p className="mt-1 text-xs text-faint">กรอกไว้ตรงกับระบบ {plan.same} รายการ — ยอดไม่เปลี่ยน จดไว้ว่านับแล้ว</p>
       )}
       {plan.rows.length === 0 && plan.same === 0 && plan.errors.length === 0 && (
         <p className="mt-1 text-xs text-faint">ยังไม่ได้กรอกยอดที่นับได้สักรายการ</p>
       )}
     </Card>
   );
+}
+
+/** หน้านับบนมือถือ (D248) — แยกคอมโพเนนต์ให้สมองของการนับอยู่เฉพาะตอนที่ใช้จริง */
+function CountOnPhone({ boot, active, onReload, onKept, onSetPlaces }: {
+  boot: BarBoot;
+  active: boolean;
+  onReload: () => Promise<void>;
+  onKept: (kept: boolean) => void;
+  onSetPlaces: () => void;
+}) {
+  const c = useCount({ boot, active, onReload });
+  const kept = Object.keys(c.book).some((id) => c.byId.has(id));
+  useEffect(() => { onKept(kept); return () => onKept(false); }, [kept, onKept]);
+  return <CountPhone c={c} onSetPlaces={onSetPlaces} />;
 }
 
 /** เพิ่มวัตถุดิบหลายรายการในป๊อปอัพเดียว (D103) — แก้รายการเดิมยังใช้ ItemModal ตัวเดิม */
@@ -893,6 +969,7 @@ function NewItemsModal({
 }) {
   const [rows, setRows] = useState<K<NewItemDraft>[]>(() => blanks(3, newItem));
   const plan = planNewItems(rows, boot.items);
+  const places = placeOptions(boot.items);
   const set = (idx: number, patch: Partial<NewItemDraft>) =>
     setRows((rs) => patchRow(rs, idx, patch, newItem, (r) => !!r.name.trim()));
 
@@ -939,6 +1016,7 @@ function NewItemsModal({
                 <th className="text-right">1 หน่วยซื้อ = กี่หน่วยฐาน</th>
                 <th>ป้ายหน่วยซื้อ</th>
                 <th className="text-right">เตือนเมื่อเหลือน้อยกว่า</th>
+                <th>จุดเก็บ</th>
                 <th />
               </tr>
             </thead>
@@ -949,23 +1027,23 @@ function NewItemsModal({
                   <td className="c-n">
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-faint md:hidden">{idx + 1}</span>
-                      <div className="min-w-0 flex-1 md:w-44 md:flex-none">
+                      <div className="min-w-0 flex-1 md:w-36 md:flex-none">
                         <TextInput value={r.name} onChange={(e) => set(idx, { name: e.target.value })} aria-label="ชื่อ" placeholder="ชื่อวัตถุดิบ" />
                       </div>
                     </div>
                   </td>
                   <td className="c-f" data-l="หน่วยที่สูตรใช้">
-                    <div className="md:w-20">
+                    <div className="md:w-16">
                       <TextInput value={r.unit} onChange={(e) => set(idx, { unit: e.target.value })} />
                     </div>
                   </td>
                   <td className="c-f" data-l="1 หน่วยซื้อ = กี่หน่วยฐาน">
-                    <div className="md:ml-auto md:w-24">
+                    <div className="md:ml-auto md:w-20">
                       <NumBox value={r.packSize} onChange={(v) => set(idx, { packSize: v })} blankZero placeholder="เช่น 700" />
                     </div>
                   </td>
                   <td className="c-f" data-l="ป้ายหน่วยซื้อ">
-                    <div className="md:w-36">
+                    <div className="md:w-32">
                       <TextInput
                         value={r.packLabel}
                         onChange={(e) => set(idx, { packLabel: e.target.value })}
@@ -985,6 +1063,11 @@ function NewItemsModal({
                         = {numText(lowToBase(r.lowQty, r.lowUnit, r.packSize) ?? 0)} {r.unit}
                       </div>
                     )}
+                  </td>
+                  <td className="c-f" data-l="จุดเก็บ">
+                    <div className="md:w-24">
+                      <SuggestInput value={r.place} onChange={(v) => set(idx, { place: v })} options={places} placeholder="เช่น ตู้เย็น" aria-label="จุดเก็บ" />
+                    </div>
                   </td>
                   <td className="c-d">
                     <TextBtn tone="inherit"

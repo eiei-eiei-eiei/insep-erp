@@ -76,6 +76,7 @@ describe("B29 ประโยคบนจอ", () => {
 
   it("ปิดใช้บอกว่าเปิดคืนได้ที่ไหน · เปิดใช้บอกว่ากลับขึ้นหน้าขาย", () => {
     expect(menuToggleDoneText("A", false)).toContain("แสดงเมนูที่ปิดใช้");
+    expect(menuToggleDoneText("A", false, true)).toContain("เปิดคืนได้ที่ ชิป ปิดใช้");
     expect(menuToggleDoneText("A", true)).toContain("กลับมาขึ้นหน้าขาย");
   });
 

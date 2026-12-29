@@ -5,7 +5,11 @@ import { createClient } from "@/lib/supabase/server";
 import { mapDbError, thrownText } from "@/lib/shared/dbError";
 import { DATE_FORMAT_KIND, DEFAULT_SCREEN_FORMAT, localizeSqlDates, toDateFormat } from "@/lib/shared/dateFormat";
 import { barTotals } from "@/lib/bar/totals";
-import { businessDate } from "@/lib/bar/businessDate";
+import { businessDate, businessDayStart } from "@/lib/bar/businessDate";
+import { tonightPicks } from "@/lib/bar/countPlan";
+import type { CountRpcRow } from "@/lib/bar/countDraft";
+import { dayTotals, type DaySale } from "@/lib/bar/historyDays";
+import { cleanPlace } from "@/lib/bar/places";
 import { allowedCloseDates } from "@/lib/bar/billDay";
 import { lineAmount } from "@/lib/bar/totals";
 import { resolveLine } from "@/lib/bar/discount";
@@ -16,7 +20,7 @@ import { isoRangeError } from "@/lib/shared/periodRange";
 import { LIST_STEP } from "@/lib/shared/loadMore";
 import {
   unitLockReason, recipeUseCount, slotNamesByItem,
-  type ReceiveRow, type AdjustRow, type NewItemRow, type ItemEditRow,
+  type ReceiveRow, type NewItemRow, type ItemEditRow,
 } from "@/lib/bar/stockBatch";
 import type { BarGarnish, BarMenu, BarRecipeLine, CartLine, HouseSlot, SaleWindow } from "@/lib/bar/types";
 import { recipeRpcLines } from "@/lib/bar/recipe";
@@ -111,6 +115,15 @@ async function reader(entityId: string | null | undefined) {
   const entity = screenEntity(entityId);
   const err = entity ? await guardScreenEntity(supabase, entity, "bar.read") : NO_ENTITY;
   return { supabase, entity: entity ?? "", err };
+}
+
+/** อ่านครบทุกแถว (PostgREST ตัดที่ 1,000 เงียบ ๆ · D212) — query ต้องมี .order ที่ไม่ซ้ำ · อ่านพลาด = throw ข้อความไทย */
+type Rows = PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>;
+function every(label: string, q: (from: number, to: number) => Rows): Promise<Record<string, unknown>[]> {
+  return fetchAllRows(async (from, to) => {
+    const { data, error } = await q(from, to);
+    return { data: data as Record<string, unknown>[] | null, error: error ? { message: mapDbError(error) } : null };
+  }, { label });
 }
 
 export async function openSaleAction(entityId: string, input: {
@@ -406,10 +419,12 @@ export async function deleteMenuAction(entityId: string, menuId: string): Promis
 
 /**
  * รับของเข้าบาร์หลายรายการในครั้งเดียว (D103) — ★ ราคาเป็นของล็อตจริง หน้าจอเติมค่าล่าสุดมาให้
- * 🚨 ทั้งชุดเป็น transaction เดียว (0080) — แถวไหนล้ม ไม่มีแถวไหนเข้าเลย
+ * 🚨 ทั้งชุดเป็น transaction เดียว — แถวไหนล้ม ไม่มีแถวไหนเข้าเลย
  *    `row` = เลขแถวบนจอ ให้ข้อความ error ชี้ถูกแถว (แถวว่างถูกข้ามไปก่อนแล้ว)
+ * ★ D248 — `key` = รหัสของฟอร์มใบนี้: เน็ตหลุดก่อนได้คำตอบแล้วกดซ้ำ = ไม่รับเข้าซ้ำ (duplicate · RPC เดียวกับการ์ด Claude D236)
  */
 export async function receiveBatchAction(entityId: string, input: {
+  key: string;
   rows: ReceiveRow[];
   source?: string | null;
   note?: string | null;
@@ -418,8 +433,10 @@ export async function receiveBatchAction(entityId: string, input: {
   const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
   if (input.rows.length === 0) return { ok: false, error: "ยังไม่มีรายการให้รับเข้า" };
-  return rpc("fn_bar_receive_batch", {
+  return rpc("fn_bar_receive_card", {
     p_entity: entity,
+    p_key: input.key,
+    p_new: [],
     p_rows: input.rows.map((r) => ({
       row: r.row, item: r.itemId, qty: r.qty, qty_pack: r.qtyPack, cost_total: r.costTotal,
     })),
@@ -429,17 +446,88 @@ export async function receiveBatchAction(entityId: string, input: {
   });
 }
 
-/** ปรับยอดตามที่นับได้จริง / ของเสีย / ชิม หลายรายการในครั้งเดียว (D103) — ทุกแถวเขียน `bar_move` */
-export async function adjustBatchAction(entityId: string, rows: AdjustRow[]): Promise<Res> {
+/**
+ * บันทึกการนับทั้งชุด (D248) — ยอดใหม่ = ที่นับได้ + ของที่เข้า/ออกหลังเวลาที่นับ (คิดใน fn_bar_count)
+ * · ส่งซ้ำได้ผลเดิม (เน็ตหลุดก่อนได้คำตอบ = กดบันทึกอีกครั้งได้เลย)
+ * · `dry` = ลองคิดให้ดูก่อนบันทึก ไม่เขียนอะไร (ไม่ต้องล้างแคชหน้า)
+ */
+export async function countAction(
+  entityId: string,
+  rows: (CountRpcRow & { reason?: string; note?: string })[],
+  dry = false,
+): Promise<Res> {
   const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
-  if (rows.length === 0) return { ok: false, error: "ยังไม่มีรายการที่ยอดเปลี่ยน" };
-  return rpc("fn_bar_adjust_batch", {
-    p_entity: entity,
-    p_rows: rows.map((r) => ({
-      row: r.row, item: r.itemId, qty_after: r.qtyAfter, reason: r.reason, note: r.note,
-    })),
+  if (rows.length === 0) return { ok: false, error: "ยังไม่มีรายการที่นับ" };
+  const args = { p_entity: entity, p_rows: rows, p_dry: dry };
+  if (!dry) return rpc("fn_bar_count", args);
+  const { data, error } = await (await createClient()).rpc("fn_bar_count", args);
+  return error ? { ok: false, error: mapDbError(error) } : okOf(data);
+}
+
+/**
+ * คืนนี้ควรนับตัวไหน + ตัวไหนนับแล้วในวันขายนี้ (D248)
+ * 🚨 คิดที่นี่เพราะใช้ทุน — ส่งออกเฉพาะรายชื่อกับเหตุผล (พนักงานบาร์ต้องไม่ได้ตัวเลขทุน · D126)
+ */
+export async function countPlanAction(entityId: string, window: SaleWindow | null): Promise<Res> {
+  const { supabase, entity, err } = await reader(entityId);
+  if (err) return { ok: false, error: err };
+  const since = businessDayStart(new Date(), window);
+  try {
+    const [items, plan] = await Promise.all([
+      every("วัตถุดิบ", (from, to) =>
+        supabase.from("bar_item").select("item_id, cost_per_unit, active").eq("entity_id", entity).order("item_id").range(from, to)),
+      every("ประวัติการนับ", (from, to) =>
+        supabase.rpc("fn_bar_count_plan", { p_entity: entity, p_since: since.toISOString() }).order("item_id").range(from, to)),
+    ]);
+    const rows = plan.map((p) => ({
+      itemId: p.item_id as string,
+      used: Number(p.used) || 0,
+      lastBefore: (p.last_before as string | null) ?? null,
+      counted: (p.counted as string | null) ?? null,
+      qtyStart: Number(p.qty_start) || 0,
+    }));
+    return okOf({
+      picks: tonightPicks(
+        items.map((i) => ({ itemId: i.item_id as string, costPerUnit: Number(i.cost_per_unit) || 0, active: i.active as boolean })),
+        rows,
+        since.getTime(),
+      ),
+      counted: rows.filter((r) => r.counted).map((r) => r.itemId),
+    });
+  } catch (e) {
+    return { ok: false, error: thrownText(e, "โหลดรายการที่ควรนับไม่สำเร็จ") };
+  }
+}
+
+/** หักของเสีย/ชิม เท่าจำนวนที่กรอก (D248) — `key` กันหักซ้ำเมื่อกดซ้ำ */
+export async function wasteAction(entityId: string, input: {
+  key: string; itemId: string; qty: number; reason: string; note?: string | null;
+}): Promise<Res> {
+  const entity = screenEntity(entityId);
+  if (!entity) return { ok: false, error: NO_ENTITY };
+  return rpc("fn_bar_waste", {
+    p_entity: entity, p_key: input.key, p_item: input.itemId, p_qty: input.qty,
+    p_reason: input.reason, p_note: input.note?.trim() || null,
   });
+}
+
+/** ตั้ง/ย้ายจุดเก็บหลายตัวทีเดียว (D248) · place ว่าง = เอาจุดเก็บออก */
+export async function setPlaceAction(entityId: string, itemIds: string[], place: string | null): Promise<Res> {
+  const { supabase, entity, err } = await writer(entityId, "bar.write");
+  if (err) return { ok: false, error: err };
+  if (itemIds.length === 0) return { ok: false, error: "ยังไม่ได้เลือกวัตถุดิบ" };
+  let done = 0;
+  for (let i = 0; i < itemIds.length; i += 150) {
+    const { data, error } = await supabase.from("bar_item").update({ place: cleanPlace(place) })
+      .eq("entity_id", entity).in("item_id", itemIds.slice(i, i + 150)).select("item_id");
+    if (error) return { ok: false, error: `${mapDbError(error)}${done ? ` (ตั้งไปแล้ว ${done} ตัว)` : ""}` };
+    done += data?.length ?? 0;
+  }
+  revalidatePath("/bar");
+  // 🚨 ถูกลบจากอีกเครื่อง = ได้น้อยกว่าที่เลือกโดยไม่มี error — ต้องบอก ไม่ใช่ขึ้นว่าสำเร็จ
+  if (done < itemIds.length) return { ok: false, error: `ตั้งจุดเก็บได้ ${done} จาก ${itemIds.length} ตัว — ที่เหลือไม่พบแล้ว รีเฟรชหน้าแล้วลองใหม่` };
+  return okOf({ count: done });
 }
 
 /**
@@ -454,11 +542,15 @@ export async function addItemsAction(entityId: string, rows: NewItemRow[]): Prom
   if (rows.some((r) => !r.name.trim() || !r.unit.trim())) {
     return { ok: false, error: "ทุกรายการต้องมีชื่อและหน่วย" };
   }
-  const cur = await supabase.from("bar_item").select("name").eq("entity_id", entity);
-  // 🚨 อ่านไม่ได้ ≠ ไม่มีชื่อซ้ำ (D89)
-  if (cur.error) return { ok: false, error: mapDbError(cur.error) };
   const key = (s: string) => s.trim().toLowerCase();
-  const have = new Set((cur.data ?? []).map((r) => key(r.name as string)));
+  let have: Set<string>;
+  try {
+    // D248 — อ่านครบทุกแถว (เกิน 1,000 ตัวเคยถูกตัด = เพิ่มชื่อซ้ำได้) · 🚨 อ่านไม่ได้ ≠ ไม่มีชื่อซ้ำ (D89)
+    const cur = await every("วัตถุดิบ", (from, to) => supabase.from("bar_item").select("item_id, name").eq("entity_id", entity).order("item_id").range(from, to));
+    have = new Set(cur.map((r) => key(r.name as string)));
+  } catch (e) {
+    return { ok: false, error: thrownText(e, "อ่านรายชื่อวัตถุดิบไม่สำเร็จ — ลองใหม่") };
+  }
   const dup = rows.filter((r) => have.has(key(r.name))).map((r) => r.name);
   if (dup.length > 0) return { ok: false, error: `มีวัตถุดิบชื่อนี้อยู่แล้ว: ${dup.join(" · ")}` };
 
@@ -473,6 +565,7 @@ export async function addItemsAction(entityId: string, rows: NewItemRow[]): Prom
       pack_size: r.packSize,
       pack_label: r.packLabel,
       low_qty: r.lowQty,
+      place: r.place,
       active: true,
     })),
   );
@@ -493,30 +586,34 @@ export async function updateItemsAction(entityId: string, rows: ItemEditRow[]): 
   const { supabase, entity, err } = await writer(entityId, "bar.write");
   if (err) return { ok: false, error: err };
   if (rows.length === 0) return { ok: false, error: "ยังไม่มีรายการที่เปลี่ยน" };
-  const [cur, rec, recSlot, slotRows, recGarnish, garnishRows] = await Promise.all([
-    supabase.from("bar_item").select("item_id, name, unit, qty").eq("entity_id", entity),
-    supabase.from("bar_recipe").select("menu_id, item_id").eq("entity_id", entity),
+  // 🐛 D248 — ตารางที่โตได้ต้องอ่านครบ: สูตรเกิน 1,000 แถวเคยถูกตัดเงียบ ๆ ⇒ ล็อกหน่วยหลุดในตัวที่ยังมีสูตรใช้อยู่
+  let cur, rec, recSlot, recGarnish, slotRows, garnishRows;
+  try {
+  [cur, rec, recSlot, recGarnish, slotRows, garnishRows] = await Promise.all([
+    every("วัตถุดิบ", (from, to) => supabase.from("bar_item").select("item_id, name, unit, qty").eq("entity_id", entity).order("item_id").range(from, to)),
+    every("สูตรเมนู", (from, to) => supabase.from("bar_recipe").select("menu_id, item_id").eq("entity_id", entity).order("menu_id").order("item_id").range(from, to)),
     // ★ D127: ขวดที่ใช้ผ่านช่องเหล้าประจำบ้านก็ต้องนับ ไม่งั้นเปลี่ยนหน่วยได้แล้วทุกเมนูที่อ้างช่องตัดผิดหน่วย
-    supabase.from("bar_recipe_slot").select("menu_id, slot_id").eq("entity_id", entity),
-    supabase.from("bar_house_slot").select("slot_id, name, item_id, sort").eq("entity_id", entity),
+    every("สูตรเมนู", (from, to) => supabase.from("bar_recipe_slot").select("menu_id, slot_id").eq("entity_id", entity).order("menu_id").order("slot_id").range(from, to)),
     // ★ D131: วัตถุดิบที่ใช้ผ่านชุดตกแต่ง ก็ล็อกหน่วยเหมือนกัน (จำนวนต่อชุดผูกกับหน่วยนั้น)
-    supabase.from("bar_recipe_garnish").select("menu_id, garnish_id").eq("entity_id", entity),
-    supabase.from("bar_garnish").select("garnish_id, name, item_id, qty, sort").eq("entity_id", entity),
+    every("สูตรเมนู", (from, to) => supabase.from("bar_recipe_garnish").select("menu_id, garnish_id").eq("entity_id", entity).order("menu_id").order("garnish_id").range(from, to)),
+    every("เหล้าประจำบ้าน", (from, to) => supabase.from("bar_house_slot").select("slot_id, name, item_id, sort").eq("entity_id", entity).order("slot_id").range(from, to)),
+    every("ชุดตกแต่ง", (from, to) => supabase.from("bar_garnish").select("garnish_id, name, item_id, qty, sort").eq("entity_id", entity).order("garnish_id").range(from, to)),
   ]);
-  // 🚨 อ่านไม่ได้ ≠ ไม่มีอะไรขวาง (D89)
-  for (const r of [cur, rec, recSlot, slotRows, recGarnish, garnishRows]) if (r.error) return { ok: false, error: mapDbError(r.error) };
+  } catch (e) {
+    return { ok: false, error: thrownText(e) }; // 🚨 อ่านไม่ได้ ≠ ไม่มีอะไรขวาง (D89)
+  }
 
-  const byId = new Map((cur.data ?? []).map((r) => [r.item_id as string, r]));
+  const byId = new Map(cur.map((r) => [r.item_id as string, r]));
   const recipeOf = new Map<string, BarRecipeLine[]>();
   const push = (k: string, l: BarRecipeLine) => recipeOf.set(k, [...(recipeOf.get(k) ?? []), l]);
-  for (const r of rec.data ?? []) push(r.menu_id as string, { itemId: r.item_id as string, qty: 1 });
-  for (const r of recSlot.data ?? []) push(r.menu_id as string, { slotId: r.slot_id as string, qty: 1 });
-  for (const r of recGarnish.data ?? []) push(r.menu_id as string, { garnishId: r.garnish_id as string, qty: 1 });
+  for (const r of rec) push(r.menu_id as string, { itemId: r.item_id as string, qty: 1 });
+  for (const r of recSlot) push(r.menu_id as string, { slotId: r.slot_id as string, qty: 1 });
+  for (const r of recGarnish) push(r.menu_id as string, { garnishId: r.garnish_id as string, qty: 1 });
   const menus = [...recipeOf.values()].map((recipe) => ({ recipe }) as BarMenu);
-  const slots: HouseSlot[] = (slotRows.data ?? []).map((x) => ({
+  const slots: HouseSlot[] = slotRows.map((x) => ({
     slotId: x.slot_id as string, name: x.name as string, itemId: x.item_id as string, sort: Number(x.sort),
   }));
-  const garnishes: BarGarnish[] = (garnishRows.data ?? []).map((x) => ({
+  const garnishes: BarGarnish[] = garnishRows.map((x) => ({
     garnishId: x.garnish_id as string, name: x.name as string,
     itemId: (x.item_id as string | null) ?? null, qty: x.qty === null ? null : Number(x.qty), sort: Number(x.sort),
   }));
@@ -553,6 +650,7 @@ export async function updateItemsAction(entityId: string, rows: ItemEditRow[]): 
       pack_size: r.packSize,
       pack_label: r.packLabel,
       low_qty: r.lowQty,
+      place: r.place,
       active: r.active,
     })),
     { onConflict: "tenant_id,entity_id,item_id" },
@@ -809,6 +907,8 @@ export async function searchSalesAction(entityId: string, input: {
   q?: string;
   /** D202 — จำนวนบิลที่ต้องการ (โหลดเพิ่มทีละ SALE_SEARCH_CAP) */
   limit?: number;
+  /** D248 — ขอยอดรวมรายวันมาด้วย (หัววันบนมือถือ) */
+  days?: boolean;
 }): Promise<Res> {
   const entity = screenEntity(entityId);
   if (!entity) return { ok: false, error: NO_ENTITY };
@@ -825,11 +925,12 @@ export async function searchSalesAction(entityId: string, input: {
   // ตัวกรองชุดเดียว ใช้ทั้งนับจำนวนและดึงรายการ (สองชุด = วันหนึ่งนับกับรายการไม่ตรงกัน · D81)
   const COLS = "sale_no, status, tab_name, customer_id, channel, opened_at, closed_at, business_date, method, sub_total, discount, rounding, grand_total, rcpt_no";
   const base = (head: boolean) => supabase.from("bar_sale").select(COLS, head ? { count: "exact", head: true } : undefined);
+  const match = q ? ["sale_no", "tab_name", "rcpt_no", "channel"].map((c) => `${c}.ilike."%${q}%"`).join(",") : "";
   const filter = (x: ReturnType<typeof base>) => {
     let y = x.eq("entity_id", entity).not("business_date", "is", null);
     if (input.from) y = y.gte("business_date", input.from);
     if (input.to) y = y.lte("business_date", input.to);
-    if (q) y = y.or(["sale_no", "tab_name", "rcpt_no", "channel"].map((c) => `${c}.ilike."%${q}%"`).join(","));
+    if (match) y = y.or(match);
     return y;
   };
   const cnt = await filter(base(true));
@@ -915,7 +1016,20 @@ export async function searchSalesAction(entityId: string, input: {
         }, { label: "ใบลดหนี้" })),
       );
     }
-    return okOf({ sales: filtered, lines, postedDates, total, taxInvoices, creditNotes });
+    // D248 — หัววันต้องเป็นยอด **ทั้งวัน** · โหลดบิลมาไม่ครบ = รวมจากแถวที่โหลดไม่ได้ ต้องถามทั้งช่วง (D201)
+    let days: [string, { bills: number; total: number }][] | undefined;
+    if (input.days) {
+      const all = total <= filtered.length ? filtered : await every("ยอดรวมรายวัน", (from, to) => {
+        let y = supabase.from("bar_sale").select("sale_no, business_date, status, grand_total")
+          .eq("entity_id", entity).eq("status", "ปกติ").not("business_date", "is", null);
+        if (input.from) y = y.gte("business_date", input.from);
+        if (input.to) y = y.lte("business_date", input.to);
+        if (match) y = y.or(match);
+        return y.order("sale_no").range(from, to);
+      });
+      days = [...dayTotals(all as DaySale[])];
+    }
+    return okOf({ sales: filtered, lines, postedDates, total, taxInvoices, creditNotes, days });
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "โหลดบิลไม่สำเร็จ" };
   }
@@ -1406,12 +1520,17 @@ export async function dashboardAction(
       return { data: data ?? [], error: error ? { message: mapDbError(error) } : null, count };
     }, { label: "การลงบัญชีรายวัน" });
 
-    const customers = await supabase
-      .from("bar_customer")
-      .select("customer_id, name, last_seen, visits, spend_total")
-      .eq("entity_id", entity)
-      .eq("active", true);
-    if (customers.error) return { ok: false, error: mapDbError(customers.error) };
+    // 🐛 D249 — เดิมไม่แบ่งหน้า: ลูกค้าเกิน 1,000 คน รายชื่อ "ไม่ได้มานาน" ขาดเงียบ ๆ
+    const customers = await fetchAllRows<Record<string, unknown>>(async (from, to) => {
+      const { data, error, count } = await supabase
+        .from("bar_customer")
+        .select("customer_id, name, last_seen, visits, spend_total", from === 0 ? { count: "exact" } : undefined)
+        .eq("entity_id", entity)
+        .eq("active", true)
+        .order("customer_id", { ascending: true })
+        .range(from, to);
+      return { data: data ?? [], error: error ? { message: mapDbError(error) } : null, count };
+    }, { label: "ลูกค้าบาร์" });
 
     /**
      * 🐛 **เจอตอนเทสในเบราว์เซอร์ 2026-09-12** — บิลที่ยังเปิดอยู่ **ยังไม่มี `business_date`**
@@ -1485,7 +1604,7 @@ export async function dashboardAction(
       prevSales,
       lines,
       posts,
-      customers: customers.data ?? [],
+      customers,
       openBills: openBills.count ?? 0,
     });
   } catch (e) {
@@ -1558,7 +1677,7 @@ export async function itemMovesAction(entityId: string, itemId: string, limit: n
     return okOf(await fetchUpTo<Record<string, unknown>>(async (from, to) => {
       const { data, error } = await supabase
         .from("bar_move")
-        .select("id, moved_at, delta, qty_after, reason, ref_no, note")
+        .select("id, moved_at, delta, qty_after, reason, ref_no, note, counted_at")
         .eq("entity_id", entity)
         .eq("item_id", itemId)
         .order("moved_at", { ascending: false })
@@ -1964,7 +2083,8 @@ export async function prepDataAction(entityId: string): Promise<Res> {
   const lastMove = new Map<string, { reason: string; ref: string | null }>();
   const lasts = await Promise.all(
     prepIds.map((id) =>
-      supabase.from("bar_move").select("item_id, reason, ref_no").eq("entity_id", entity).eq("item_id", id)
+      // ★ D248 — แถว "นับแล้วตรง" (delta 0) ไม่ขยับยอด ไม่ขวางการยกเลิกล็อต (กติกาเดียวกับ SQL 0145)
+      supabase.from("bar_move").select("item_id, reason, ref_no").eq("entity_id", entity).eq("item_id", id).neq("delta", 0)
         .order("id", { ascending: false }).limit(1),
     ),
   );

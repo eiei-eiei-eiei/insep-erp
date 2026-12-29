@@ -82,6 +82,18 @@ export function businessDate(closedAt: Date, win?: SaleWindow | null): string {
   return dateISO; // นอกรอบ (เช่น บ่ายสอง) — วันตามปฏิทิน
 }
 
+/**
+ * วันขายของตอนนี้ **เริ่มเมื่อไร** (instant) — D248 ใช้เลือก "คืนนี้ควรนับตัวไหน" ให้รายชื่อคงเดิมทั้งคืน
+ * ★ ผูกกับ `businessDate()`: เวลานี้ยังเป็นวันขายเดียวกัน และ 1 มิลลิวินาทีก่อนหน้าเป็นวันก่อน (เทสไล่ทั้งวัน)
+ *   รอบข้ามเที่ยงคืน 18:00–03:00 ⇒ วันขายเริ่มตี 3 (ช่วงบ่ายนอกรอบก็นับเป็นวันใหม่แล้ว) · ไม่งั้น = เที่ยงคืนไทย
+ */
+export function businessDayStart(at: Date, win?: SaleWindow | null): Date {
+  const midnight = Date.parse(businessDate(at, win) + "T00:00:00Z") - BKK_OFFSET_MS;
+  const start = hasSaleWindow(win) ? minutesOfClock(win!.start)! : 0;
+  const end = hasSaleWindow(win) ? minutesOfClock(win!.end)! : 0;
+  return new Date(midnight + (start > end ? end : 0) * 60_000);
+}
+
 /** อยู่ในรอบขายไหม — ใช้ขึ้นป้าย "นอกเวลาทำการ" บนหน้าขาย (เตือน ไม่บล็อก) */
 export function isInSaleWindow(at: Date, win?: SaleWindow | null): boolean {
   if (!hasSaleWindow(win)) return true;

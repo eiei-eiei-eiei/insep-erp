@@ -12,7 +12,7 @@ import { useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname, useSearchParams } from "next/navigation";
-import { currentPage, NAV_LABEL, type NavKey, type NavPage } from "@/lib/shared/navBar";
+import { currentPage, litId, NAV_LABEL, type NavKey, type NavPage } from "@/lib/shared/navBar";
 import { PageIcon } from "@/lib/shared/pageIcons";
 import { reducedMotion } from "@/lib/shared/flip";
 import { swallowTap, useHold } from "@/lib/shared/hold";
@@ -34,6 +34,7 @@ export function useCurrentPage(navKey: NavKey): NavPage | null {
 export function BottomBar({ navKey, onApps }: { navKey: NavKey; onApps: () => void }) {
   const { layout } = useBar(navKey);
   const here = useCurrentPage(navKey);
+  const lit = litId(layout.onBar, here);
   const [more, setMore] = useState(false);
   const [editing, setEditing] = useState(false);
   const hold = useHold(450, () => {
@@ -52,7 +53,7 @@ export function BottomBar({ navKey, onApps }: { navKey: NavKey; onApps: () => vo
   }
 
   const item = (p: NavPage) => {
-    const on = p.id === here?.id;
+    const on = p.id === lit;
     const cls = `${CELL} ${layout.cols > 4 ? "text-[12px]" : "text-[13px]"} ${on ? "font-semibold text-brand" : "text-muted"}`;
     const face = <><PageIcon name={p.icon} size={layout.rows > 1 ? 20 : 22} /><span className="whitespace-nowrap">{p.short}</span></>;
     // ตั้งค่าเป็นคนละ route — ใช้ลิงก์จริง ให้ตัวเตือน "ยังไม่บันทึก" ดักได้
@@ -62,7 +63,7 @@ export function BottomBar({ navKey, onApps }: { navKey: NavKey; onApps: () => vo
       <Link key={p.id} href={p.href as Route} aria-label={p.label} aria-current={on ? "page" : undefined} draggable={false} className={cls}>{face}</Link>
     );
   };
-  const inMore = layout.inMore.some((p) => p.id === here?.id);
+  const inMore = layout.inMore.some((p) => p.id === lit);
 
   return (
     <>

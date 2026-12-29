@@ -237,8 +237,8 @@ describe("planNewItems — B17 เพิ่มวัตถุดิบหลา�
     expect(planNewItems([blankNewItem()], items)).toMatchObject({ rows: [], skipped: 1 });
   });
   it("แปลงช่องว่าง/0 เป็น null", () => {
-    const r = planNewItems([{ name: " วอดก้า ", unit: "ml", packSize: 750, packLabel: "", lowQty: 0, lowUnit: "pack" }], items);
-    expect(r.rows).toEqual([{ name: "วอดก้า", unit: "ml", packSize: 750, packLabel: null, lowQty: null }]);
+    const r = planNewItems([{ name: " วอดก้า ", unit: "ml", packSize: 750, packLabel: "", lowQty: 0, lowUnit: "pack", place: "  " }], items);
+    expect(r.rows).toEqual([{ name: "วอดก้า", unit: "ml", packSize: 750, packLabel: null, lowQty: null, place: null }]);
   });
   it("🚨 ชื่อซ้ำของเดิม (ไม่สนตัวพิมพ์/ช่องว่าง) = error", () => {
     expect(planNewItems([{ ...blankNewItem(), name: " จิน " }], items).errors).toHaveLength(1);

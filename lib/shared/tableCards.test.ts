@@ -37,7 +37,6 @@ const FITS: Record<string, number> = {
   "app/(app)/sales/_components/CreditNoteDialog.tsx": 2, // คืนสินค้า (ชื่อ · คืนได้อีก · ช่องกรอก) + สรุปยอด
   "app/(app)/sales/_components/CancelOrderDialog.tsx": 1, // สรุปยอดใบลดหนี้
   "app/(app)/bar/_components/CreditNoteDialog.tsx": 1, // สรุปยอดใบลดหนี้
-  "app/(app)/bar/_components/LabTab.tsx": 1, // สรุปทุน (ชื่อ · ทุน)
   "app/(app)/payroll/_components/ReportTab.tsx": 1, // สรุปทั้งบริษัท (รายการ · รวมทั้งปี)
   "app/(app)/payroll/_components/TaxDetailModal.tsx": 1, // ที่มาของภาษี
   "app/(app)/settings/data/_components/data-manager.tsx": 1, // ข้อมูลในไฟล์ (ชื่อ · จำนวนแถว)
