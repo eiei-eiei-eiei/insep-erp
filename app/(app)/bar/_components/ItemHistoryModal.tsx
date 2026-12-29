@@ -108,7 +108,7 @@ export function ItemHistoryModal({
             ) : (
               <>
                 <div className="overflow-x-auto">
-                  <table className="tbl">
+                  <table className="tbl tbl-cards">
                     <thead>
                       <tr>
                         <th>วันที่</th>
@@ -134,8 +134,8 @@ export function ItemHistoryModal({
                           r.change === null || ch === "เท่าเดิม" ? "text-faint" : r.change > 0 ? "text-crit" : "text-ok";
                         return (
                           <tr key={r.id}>
-                            <td className="text-sm">{df.date(r.docDate)}</td>
-                            <td className="text-right text-sm">
+                            <td className="c-t text-sm">{df.date(r.docDate)}</td>
+                            <td className="c-k md:text-right text-sm" data-l="จำนวน">
                               {hasPack ? (
                                 <>
                                   {numText(r.qtyPack ?? 0)} × {numText(r.packSize ?? 0)} {unit}
@@ -147,19 +147,19 @@ export function ItemHistoryModal({
                                 `${numText(r.qty)} ${unit}`
                               )}
                             </td>
-                            <td className="text-right">
+                            <td className="c-a text-right">
                               {r.perUnit === null ? (
                                 <span className="text-xs text-faint">ไม่ได้กรอกราคา</span>
                               ) : (
                                 fmt(r.costTotal)
                               )}
                             </td>
-                            <td className="text-right">{hasPack && r.perPack !== null ? fmt(r.perPack) : "—"}</td>
-                            <td className="text-right">
+                            <td className="c-k md:text-right" data-l="ราคา/หน่วยซื้อ">{hasPack && r.perPack !== null ? fmt(r.perPack) : "—"}</td>
+                            <td className="c-k md:text-right" data-l={`ราคา/${unitWord}`}>
                               {r.perUnit === null ? "—" : numText(r.perUnit, 4)}
                               {ch && <div className={`text-xs ${tone}`}>{ch}</div>}
                             </td>
-                            <td className="text-sm text-muted">{[r.source, r.note].filter(Boolean).join(" · ")}</td>
+                            <td className="c-s text-sm text-muted">{[r.source, r.note].filter(Boolean).join(" · ")}</td>
                           </tr>
                         );
                       })}
@@ -179,7 +179,7 @@ export function ItemHistoryModal({
               <Empty>— ยังไม่มีความเคลื่อนไหว —</Empty>
             ) : (
               <div className="overflow-x-auto">
-                <table className="tbl">
+                <table className="tbl tbl-cards">
                   <thead>
                     <tr>
                       <th>เมื่อไร</th>
@@ -192,14 +192,14 @@ export function ItemHistoryModal({
                   <tbody>
                     {moveRows.map((m) => (
                       <tr key={m.id}>
-                        <td className="text-sm">{df.dateTime(m.moved_at)}</td>
-                        <td className="text-sm">{m.reason}</td>
-                        <td className={`text-right ${Number(m.delta) < 0 ? "text-crit" : "text-ok"}`}>
+                        <td className="c-s text-sm">{df.dateTime(m.moved_at)}</td>
+                        <td className="c-t text-sm">{m.reason}</td>
+                        <td className={`c-a text-right ${Number(m.delta) < 0 ? "text-crit" : "text-ok"}`}>
                           {Number(m.delta) > 0 ? "+" : ""}
                           {numText(Number(m.delta))}
                         </td>
-                        <td className="text-right">{numText(Number(m.qty_after))}</td>
-                        <td className="text-sm text-muted">{m.ref_no ?? m.note ?? ""}</td>
+                        <td className="c-k md:text-right" data-l="คงเหลือ">{numText(Number(m.qty_after))}</td>
+                        <td className="c-s text-sm text-muted">{m.ref_no ?? m.note ?? ""}</td>
                       </tr>
                     ))}
                   </tbody>

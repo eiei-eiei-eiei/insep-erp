@@ -271,7 +271,7 @@ function StockPanel({ canWrite, active, txt }: { canWrite: boolean; active: bool
           <LoadError err onRetry={refresh} what="สต็อก" />
         ) : (
           <div className="overflow-x-auto">
-            <table className="tbl min-w-[560px]">
+            <table className="tbl tbl-cards md:min-w-[560px]">
               <thead>
                 <tr>
                   <th>รหัส</th>
@@ -284,13 +284,13 @@ function StockPanel({ canWrite, active, txt }: { canWrite: boolean; active: bool
               <tbody>
                 {filtered.map((s) => (
                   <tr key={`${s.category}-${s.itemCode}`} className="border-b">
-                    <td className="font-medium text-muted">{s.itemCode}</td>
-                    <td>
+                    <td className="c-s font-medium text-muted">{s.itemCode}</td>
+                    <td className="c-t">
                       {s.itemName} {s.isLive && <Badge tone="brand">สด</Badge>}
                     </td>
-                    <td className="text-faint">{s.category}</td>
-                    <td className={`p-2 text-right font-semibold ${s.currentStock <= 0 ? "text-crit" : "text-ink"}`}>{fmt(s.currentStock)}</td>
-                    <td className="text-faint">{s.unit}</td>
+                    <td className="c-k text-faint" data-l="ประเภท">{s.category}</td>
+                    <td className={`c-a p-2 text-right font-semibold ${s.currentStock <= 0 ? "text-crit" : "text-ink"}`}>{fmt(s.currentStock)}</td>
+                    <td className="c-k text-faint" data-l="หน่วย">{s.unit}</td>
                   </tr>
                 ))}
                 {filtered.length === 0 && (

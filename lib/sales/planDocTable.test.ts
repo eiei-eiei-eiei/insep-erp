@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { orderRowActions } from "./rowActions";
 import { readFileSync } from "node:fs";
 import { installmentTag, isGenericInstallmentLabel, planDocRows, planMainLine, BALANCE_TAG } from "./planDocTable";
 import { legacyDepositError, LEGACY_DEPOSIT_MSG } from "./installments";
@@ -106,10 +107,13 @@ describe("S27 เลิกโฟลว์มัดจำแบบเดิม", 
     const act = readFileSync("lib/sales/orderCore.ts", "utf8");
     expect(act).toMatch(/legacyDepositError\(action, order\.status\)/);
     const ui = readFileSync("app/(app)/sales/_components/OrdersTab.tsx", "utf8");
-    const block = ui.slice(ui.indexOf('o.status === "รอคอนเฟิร์ม" && !hasPlan(o)'), ui.indexOf('o.status === "รอชำระมัดจำ" && !hasPlan(o)'));
-    expect(block.length).toBeGreaterThan(0);
-    expect(block).not.toContain('"ISSUE_INVOICE_DEPOSIT"');
-    expect(block).not.toContain('"DEPOSIT_AND_SEND"');
-    expect(block).toContain("DEPOSIT_HINT");
+    // D244 — ลิสต์ปุ่มอยู่ lib/sales/rowActions
+    const acts = orderRowActions({ status: "รอคอนเฟิร์ม", netPayable: 100, grandTotal: 100, outstandingBalance: 100 }, { canWrite: true, canConfig: true, isVat: true }).map((a) => a.key);
+    expect(acts).toContain("invoiceFull");
+    expect(acts).not.toContain("depositSend");
+    // จอไม่ออกใบแจ้งหนี้มัดจำใหม่จากปุ่มไหนเลย · บอกทางแทนทั้งจอคอมและการ์ด
+    expect(ui).not.toMatch(/pay\("ISSUE_INVOICE_DEPOSIT"\)/);
+    expect(ui).toMatch(/a\.key === "invoiceFull"\) && <span[^\n]*\{DEPOSIT_HINT\}/);
+    expect(ui.match(/\{depositHint\(acts\)\}/g)).toHaveLength(2);
   });
 });

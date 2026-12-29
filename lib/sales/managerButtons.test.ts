@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
+import { orderRowActions } from "./rowActions";
 import { managerButtonState, managerOnlyText, MANAGER_ONLY_TAIL } from "./managerButtons";
 
 describe("D235 · ปุ่มระดับหัวหน้าฝ่ายขาย — เทาพร้อมเหตุผลแทนซ่อน", () => {
@@ -24,8 +25,20 @@ describe("D235 · ปุ่มระดับหัวหน้าฝ่าย�
     const tab = strip(fs.readFileSync("app/(app)/sales/_components/OrdersTab.tsx", "utf8"));
     // เดิม: {canCancel && o.status === "ยกเลิก" && (…ฟื้น…)} · {canCancel && o.status !== "ยกเลิก" && (…ยกเลิก…)} — ซ่อนจากพนักงานขาย
     expect(tab).not.toMatch(/\{canCancel && (o\.status|boot\.isVat|\()/);
-    for (const b of ["voidDeposit", "creditNote", "payments", "revive", "cancel"]) expect(tab, b).toMatch(new RegExp(`mgr\\("${b}"`));
-    expect(tab).toMatch(/managerOnlyText\(/);
+    // D244 — ลิสต์ปุ่มย้ายไป lib/sales/rowActions: ปุ่มหัวหน้าทั้ง 5 ต้องผ่าน managerButtonState (พนักงานขาย = เทา + ประโยค · ดูอย่างเดียว = ไม่มี)
+    const all = (canConfig: boolean, canWrite = true) =>
+      ["รอชำระมัดจำ", "ปิดการขาย", "ยกเลิก"].flatMap((status) =>
+        orderRowActions({ status, netPayable: 100, grandTotal: 100, outstandingBalance: 0 }, { canWrite, canConfig, isVat: true }).filter((a) => a.manager));
+    for (const b of ["voidDeposit", "creditNote", "payments", "revive", "cancel"] as const) {
+      const staff = all(false).filter((a) => a.manager === b);
+      expect(staff.length, b).toBeGreaterThan(0);
+      for (const a of staff) expect(a.reason, b).toBe(managerOnlyText([b]));
+      for (const a of all(true).filter((x) => x.manager === b)) expect(a.reason, b).toBeNull();
+    }
+    expect(all(false, false)).toEqual([]);
+    expect(tab).toMatch(/orderRowActions\(o, \{ canWrite, canConfig: canCancel/);
+    expect(tab).toMatch(/orderManagerNote\(acts\)/);
+    expect(tab).toMatch(/\{note && <span[^>]*>\{note\}<\/span>\}/);
     expect(tab).not.toMatch(/title=\{canCancel \?/);
     const cn = strip(fs.readFileSync("app/(app)/sales/_components/CreditNoteListDialog.tsx", "utf8"));
     expect(cn).toMatch(/managerOnlyText\(\["revive"\]\)/);

@@ -32,6 +32,11 @@ import { RecipeEditor } from "./RecipeEditor";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button, SkeletonCard } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { TextBtn } from "@/lib/shared/ui";
+import { IconCheck, IconClock, IconEdit, IconFlask, IconTrash } from "@/lib/shared/icons";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
+import { prepRowActions, soakingRowActions, type PrepActionKey, type SoakingActionKey } from "@/lib/bar/rowActions";
 
 type PrepData = { canSeeCost: boolean; preps: PrepDef[]; batches: PrepBatch[] };
 type Res = { ok: boolean; error?: string; data?: unknown };
@@ -62,6 +67,7 @@ export function PrepView({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
   const [making, setMaking] = useState<PrepDef | null>(null);
   const [finishing, setFinishing] = useState<PrepBatch | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const phone = usePhone();
   const data = prep.data;
   const byId = new Map(boot.items.map((i) => [i.itemId, i]));
   const now = Date.now();
@@ -110,6 +116,33 @@ export function PrepView({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
     (byId.get(a.itemId)?.name ?? "").localeCompare(byId.get(b.itemId)?.name ?? "", "th"),
   );
 
+  async function removePrep(d: PrepDef, name: string) {
+    const ok = await ask({
+      title: `ลบ ${name}?`,
+      detail: "ยังไม่เคยทำล็อต · ลบทั้งสูตรและวัตถุดิบตัวนี้ (สูตรเมนูที่ใช้อยู่จะทำให้ลบไม่ได้)",
+      confirmText: "ลบ",
+      danger: true,
+    });
+    if (ok) await run(() => prepDeleteAction(entityId, d.itemId), `ลบ ${name} แล้ว`);
+  }
+  // D244 — ปุ่ม + สิทธิ์ตัดสินที่ lib/bar/rowActions (จอคอม · ปัด · ⋮ ลิสต์เดียวกัน)
+  const soakActions = (b: PrepBatch) => {
+    const does: Record<SoakingActionKey, { icon: React.ReactNode; onClick: () => void }> = {
+      finish: { icon: <IconCheck size={16} />, onClick: () => setFinishing(b) },
+      cancel: { icon: <IconTrash size={16} />, onClick: () => void cancel(b) },
+    };
+    return soakingRowActions(boot.canWrite).map((a) => ({ ...a, ...does[a.key], disabled: busy }));
+  };
+  const defActions = (d: PrepDef, name: string, batches: number) => {
+    const does: Record<PrepActionKey, { icon: React.ReactNode; onClick: () => void }> = {
+      make: { icon: <IconFlask size={16} />, onClick: () => setMaking(d) },
+      edit: { icon: <IconEdit size={16} />, onClick: () => setEdit({ def: d }) },
+      history: { icon: <IconClock size={16} />, onClick: () => setOpen(open === d.itemId ? null : d.itemId) },
+      delete: { icon: <IconTrash size={16} />, onClick: () => void removePrep(d, name) },
+    };
+    return prepRowActions({ canWrite: boot.canWrite, batches, historyOpen: open === d.itemId }).map((a) => ({ ...a, ...does[a.key], disabled: busy && a.key !== "history" }));
+  };
+
   return (
     <div className="space-y-4">
       {confirmNode}
@@ -118,25 +151,28 @@ export function PrepView({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
         <Card title={`กำลังแช่ ${soaking.length} ล็อต`}>
           {soaking.map((b) => {
             const it = byId.get(b.itemId);
+            const acts = soakActions(b);
+            const info = `${b.batchId} · ${numText(b.multiplier)} ล็อต · เริ่ม ${df.date(b.startDate)} · แช่มาแล้ว ${soakDays(b.startedAt, now)} วัน${data.canSeeCost ? ` · ทุน ${fmt(b.costTotal)}` : ""}`;
+            if (phone) {
+              const finish = acts.find((a) => a.key === "finish");
+              return (
+                <ListCard key={b.batchId} flat title={it?.name ?? b.itemId} sub={info} openLabel={`ล็อต ${b.batchId}`} actions={acts} swipe={["cancel"]}>
+                  {finish && <Button type="button" tone="primary" className="w-full" disabled={finish.disabled} onClick={finish.onClick}>{finish.label}</Button>}
+                </ListCard>
+              );
+            }
             return (
               <div key={b.batchId} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft py-2 text-sm last:border-0">
                 <b className="text-ink">{it?.name ?? b.itemId}</b>
-                <span className="text-xs text-muted">
-                  {b.batchId} · {numText(b.multiplier)} ล็อต · เริ่ม {df.date(b.startDate)} · แช่มาแล้ว {soakDays(b.startedAt, now)} วัน
-                  {data.canSeeCost && ` · ทุน ${fmt(b.costTotal)}`}
-                </span>
+                <span className="text-xs text-muted">{info}</span>
                 <span className="ml-auto flex gap-3">
-                  <Button
-                    type="button"
-                    disabled={busy || !boot.canWrite}
-                    onClick={() => setFinishing(b)}
-                    tone="primary" size="sm"
-                  >
-                    เสร็จแล้ว
-                  </Button>
-                  <button type="button" disabled={busy || !boot.canWrite} onClick={() => cancel(b)} className="text-xs text-crit underline">
-                    ยกเลิก
-                  </button>
+                  {acts.map((a) =>
+                    a.tone === "primary" ? (
+                      <Button key={a.key} type="button" disabled={a.disabled} onClick={a.onClick} tone="primary" size="sm">{a.label}</Button>
+                    ) : (
+                      <TextBtn key={a.key} tone="inherit" type="button" disabled={a.disabled} onClick={a.onClick} className="text-xs text-crit underline">{a.label}</TextBtn>
+                    ),
+                  )}
                 </span>
               </div>
             );
@@ -170,59 +206,52 @@ export function PrepView({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
             if (!it) return null;
             const last = lastFinished(d.itemId, data.batches);
             const all = batchesOf(d.itemId, data.batches);
+            const acts = defActions(d, it.name, all.length);
+            const history = open === d.itemId && (
+              <BatchHistory batches={all} unit={it.unit} canSeeCost={data.canSeeCost} busy={busy} canWrite={boot.canWrite} onCancel={cancel} />
+            );
+            const lastText = data.canSeeCost && last ? `ล็อตล่าสุด ${perUnitText(batchPerUnit(last) ?? 0)} บาท/${it.unit}` : "";
+            if (phone) {
+              const make = acts.find((a) => a.key === "make");
+              return (
+                <ListCard
+                  key={d.itemId}
+                  title={it.name}
+                  amount={stockText(it)}
+                  sub={lastText || undefined}
+                  meta={it.active === false ? <Badge tone="neutral">ปิดใช้</Badge> : undefined}
+                  onOpen={() => setOpen(open === d.itemId ? null : d.itemId)}
+                  openLabel={`ประวัติล็อต ${it.name}`}
+                  actions={acts}
+                  swipe={["edit", "history", "delete"]}
+                  below={history && <div className="border-t border-line-soft px-3 pb-3">{history}</div>}
+                >
+                  <div className="text-xs text-ink">{prepRecipeText(d, boot.items, it.unit)}</div>
+                  {d.note && <div className="text-xs text-muted">โน้ต: {d.note}</div>}
+                  {make && <Button type="button" tone="primary" className="mt-2 w-full" disabled={make.disabled} onClick={make.onClick}>{make.label}</Button>}
+                </ListCard>
+              );
+            }
             return (
               <div key={d.itemId} className="rounded-lg border border-line p-3">
                 <div className="flex flex-wrap items-center gap-2">
                   <b className="text-ink">{it.name}</b>
                   {it.active === false && <Badge tone="neutral">ปิดใช้</Badge>}
                   <span className="text-xs text-muted">คงเหลือ {stockText(it)}</span>
-                  {data.canSeeCost && last && (
-                    <span className="text-xs text-muted">
-                      · ล็อตล่าสุด {perUnitText(batchPerUnit(last) ?? 0)} บาท/{it.unit}
-                    </span>
-                  )}
+                  {lastText && <span className="text-xs text-muted">· {lastText}</span>}
                 </div>
                 <div className="mt-1 text-xs text-ink">{prepRecipeText(d, boot.items, it.unit)}</div>
                 {d.note && <div className="text-xs text-muted">โน้ต: {d.note}</div>}
-                {boot.canWrite && (
-                  <div className="mt-2 flex flex-wrap items-center gap-3">
-                    <Button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => setMaking(d)}
-                      tone="primary"
-                    >
-                      ทำล็อต
-                    </Button>
-                    <button type="button" disabled={busy} onClick={() => setEdit({ def: d })} className="text-sm text-muted underline">
-                      แก้สูตร
-                    </button>
-                    <button type="button" onClick={() => setOpen(open === d.itemId ? null : d.itemId)} className="text-sm text-muted underline">
-                      {open === d.itemId ? "ซ่อนประวัติล็อต" : `ประวัติล็อต (${all.length})`}
-                    </button>
-                    {all.length === 0 && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={async () => {
-                          const ok = await ask({
-                            title: `ลบ ${it.name}?`,
-                            detail: "ยังไม่เคยทำล็อต · ลบทั้งสูตรและวัตถุดิบตัวนี้ (สูตรเมนูที่ใช้อยู่จะทำให้ลบไม่ได้)",
-                            confirmText: "ลบ",
-                            danger: true,
-                          });
-                          if (ok) await run(() => prepDeleteAction(entityId, d.itemId), `ลบ ${it.name} แล้ว`);
-                        }}
-                        className="text-sm text-crit underline"
-                      >
-                        ลบ
-                      </button>
-                    )}
-                  </div>
-                )}
-                {open === d.itemId && (
-                  <BatchHistory batches={all} unit={it.unit} canSeeCost={data.canSeeCost} busy={busy} canWrite={boot.canWrite} onCancel={cancel} />
-                )}
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  {acts.map((a) =>
+                    a.tone === "primary" ? (
+                      <Button key={a.key} type="button" disabled={a.disabled} onClick={a.onClick} tone="primary">{a.label}</Button>
+                    ) : (
+                      <TextBtn key={a.key} tone="inherit" type="button" disabled={a.disabled} onClick={a.onClick} className={`text-sm underline ${a.tone === "danger" ? "text-crit" : "text-muted"}`}>{a.label}</TextBtn>
+                    ),
+                  )}
+                </div>
+                {history}
               </div>
             );
           })}
@@ -304,7 +333,7 @@ function BatchHistory({
   const finished = batches.filter((b) => b.status === "เสร็จแล้ว");
   return (
     <div className="mt-2 overflow-x-auto">
-      <table className="tbl">
+      <table className="tbl tbl-cards">
         <thead>
           <tr>
             <th>ล็อต</th>
@@ -325,19 +354,19 @@ function BatchHistory({
             const block = cancelBlock(b);
             return (
               <tr key={b.batchId} className={b.status === "ยกเลิก" ? "opacity-50" : ""}>
-                <td className="text-xs">{b.batchId}</td>
-                <td className="text-xs">
+                <td className="c-t text-xs">{b.batchId}</td>
+                <td className="c-s text-xs">
                   {df.date(b.startDate)}
                   {b.finishDate && b.finishDate !== b.startDate && ` → ${df.date(b.finishDate)}`}
                 </td>
-                <td>
+                <td className="c-a">
                   <Badge tone={b.status === "เสร็จแล้ว" ? "ok" : b.status === "กำลังแช่" ? "warn" : "neutral"}>{b.status}</Badge>
                 </td>
-                <td className="num">{numText(b.multiplier)}</td>
-                <td className="num">{b.yieldQty === null ? "—" : `${numText(b.yieldQty)} ${unit}`}</td>
-                {canSeeCost && <td className="num">{fmt(b.costTotal)}</td>}
+                <td className="num c-k" data-l="ล็อต">{numText(b.multiplier)}</td>
+                <td className="num c-k" data-l="ได้">{b.yieldQty === null ? "—" : `${numText(b.yieldQty)} ${unit}`}</td>
+                {canSeeCost && <td className="num c-k" data-l="ทุน">{fmt(b.costTotal)}</td>}
                 {canSeeCost && (
-                  <td className="num">
+                  <td className="num c-k" data-l={`ต่อ ${unit}`}>
                     {pu === null ? "—" : perUnitText(pu)}
                     {ch !== null && ch !== 0 && (
                       <div className={`text-xs ${ch > 0 ? "text-crit" : "text-ok"}`}>
@@ -346,14 +375,14 @@ function BatchHistory({
                     )}
                   </td>
                 )}
-                <td className="act">
+                <td className="act c-x">
                   {canWrite && b.status !== "ยกเลิก" &&
                     (block === null ? (
-                      <button type="button" disabled={busy} onClick={() => onCancel(b)} className="text-xs text-crit underline">
+                      <TextBtn tone="inherit" type="button" disabled={busy} onClick={() => onCancel(b)} className="text-xs text-crit underline">
                         ยกเลิก
-                      </button>
+                      </TextBtn>
                     ) : (
-                      <span className="block max-w-56 whitespace-normal text-xs text-faint" title={block}>
+                      <span className="block whitespace-normal text-xs text-faint md:max-w-56">
                         ยกเลิกไม่ได้ — {block}
                       </span>
                     ))}

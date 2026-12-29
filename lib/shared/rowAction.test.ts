@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { menuNotes, quickActions, type RowAction } from "./rowAction";
+import { menuNotes, quickActions, swipeKeys, type RowAction } from "./rowAction";
 
 const A: RowAction[] = [
   { key: "edit", label: "แก้ไข", reason: "ล็อก" },
@@ -12,6 +12,16 @@ describe("ปุ่มของการ์ด (D244)", () => {
   it("หลังการปัดมีเฉพาะปุ่มที่กดได้ · จำกัดจำนวน", () => {
     expect(quickActions(A, 3).map((a) => a.key)).toEqual(["meta"]);
     expect(quickActions([...A, { key: "x", label: "x" }], 1)).toHaveLength(1);
+  });
+  it("เลือกปุ่มหลังการปัดเอง: เรียงตาม keys · ปุ่มเทา/ไม่มีในลิสต์ ไม่ขึ้น", () => {
+    const L: RowAction[] = [{ key: "a", label: "a" }, { key: "b", label: "b" }, { key: "c", label: "c", reason: "ล็อก" }];
+    expect(quickActions(L, 3, ["b", "c", "zz", "a"]).map((a) => a.key)).toEqual(["b", "a"]);
+    expect(quickActions(L, 3, [])).toEqual([]);
+  });
+  it("swipeKeys: ปุ่มอันตรายอยู่ท้ายเสมอเมื่อกดได้ ไม่ถูกเบียดหลุด · กดไม่ได้ = ไม่ขึ้น", () => {
+    const L = (reason: string | null): RowAction[] => [..."abc"].map((key) => ({ key, label: key })).concat([{ key: "void", label: "v", reason } as never]);
+    expect(swipeKeys(L(null), ["c", "b", "a"], "void")).toEqual(["c", "b", "void"]);
+    expect(swipeKeys(L("ล็อก"), ["c", "b", "a"], "void")).toEqual(["c", "b", "a"]);
   });
   it("เหตุผลซ้ำกันบอกครั้งเดียว ใต้ปุ่มสุดท้ายที่ใช้เหตุผลนั้น", () => {
     expect(menuNotes(A)).toEqual([null, null, "ล็อก"]);

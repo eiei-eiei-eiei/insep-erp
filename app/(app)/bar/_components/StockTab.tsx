@@ -30,6 +30,8 @@ import { PrepView } from "./PrepTab";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
 
 /**
  * สต็อกบาร์ (D96 · D103 · D104)
@@ -105,7 +107,11 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
     }
   }
 
+  const phone = usePhone();
   const low = data.items.filter((i) => i.active !== false && isLowStock(i));
+  /** ป้ายหลังชื่อ · ตัวที่เลิกใช้ไม่ขึ้น "ใกล้หมด" — ให้ตรงกับแถบเตือนด้านบนที่กรองเฉพาะตัวที่ยังใช้อยู่ */
+  const badgeOf = (i: BarItem) =>
+    i.active === false ? <Badge tone="neutral">เลิกใช้</Badge> : isLowStock(i) ? <Badge tone="warn">ใกล้หมด</Badge> : null;
 
   if (!data.entityId) return null;
 
@@ -185,6 +191,23 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
                 )}
               </div>
             )}
+            {phone ? (
+              <div>
+                {data.items.filter((i) => itemPasses(i, itemQuery, itemFilter)).map((i) => (
+                  <ListCard
+                    key={i.itemId}
+                    flat
+                    title={<>{i.name} {badgeOf(i)}</>}
+                    amount={stockText(i)}
+                    sub={i.lowQty != null ? `เตือนเมื่อเหลือ ${stockText({ ...i, qty: i.lowQty })}` : undefined}
+                    meta={data.canSeeCost ? `ทุน ${fmt(i.costPerUnit)}/${i.unit}` : undefined}
+                    faded={i.active === false}
+                    onOpen={() => setOpenItem(i.itemId)}
+                    openLabel={`ดูประวัติ ${i.name}`}
+                  />
+                ))}
+              </div>
+            ) : (
             <div className="overflow-x-auto">
               <table className="tbl">
                 <thead>
@@ -200,20 +223,7 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
                   {data.items.filter((i) => itemPasses(i, itemQuery, itemFilter)).map((i) => (
                     <tr key={i.itemId}>
                       <td>
-                        <span className="text-ink">{i.name}</span>
-                        {/* ตัวที่เลิกใช้ไม่ขึ้น "ใกล้หมด" — ให้ตรงกับแถบเตือนด้านบนที่กรองเฉพาะตัวที่ยังใช้อยู่ */}
-                        {i.active !== false && isLowStock(i) && (
-                          <>
-                            {" "}
-                            <Badge tone="warn">ใกล้หมด</Badge>
-                          </>
-                        )}
-                        {i.active === false && (
-                          <>
-                            {" "}
-                            <Badge tone="neutral">เลิกใช้</Badge>
-                          </>
-                        )}
+                        <span className="text-ink">{i.name}</span> {badgeOf(i)}
                       </td>
                       <td>{stockText(i)}</td>
                       <td className="text-sm text-muted">
@@ -231,6 +241,7 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
                 </tbody>
               </table>
             </div>
+            )}
             {data.items.length === 0 && <Empty>— ยังไม่มีวัตถุดิบ —</Empty>}
             {data.items.length > 0 && !data.items.some((i) => itemPasses(i, itemQuery, itemFilter)) && (
               <Empty>{noMatchText(data.items.length)}</Empty>
@@ -406,7 +417,7 @@ function ItemsEditor({
         ยอดคงเหลือและต้นทุนแก้ที่นี่ไม่ได้ — ต้องผ่าน <b>รับของ</b> หรือ <b>นับสต็อก</b> เพื่อให้ทุกการเปลี่ยนแปลงมีร่องรอยใน ประวัติ
       </p>
       <div className="overflow-x-auto">
-        <table className="tbl">
+        <table className="tbl tbl-cards">
           <thead>
             <tr>
               <th>#</th>
@@ -427,14 +438,17 @@ function ItemsEditor({
               return (
                 <tr key={r.itemId}>
                   {/* 🚨 เลขแถวเดิมแม้กรองอยู่ — ข้อความ error อ้างเลขนี้ (B25) */}
-                  <td className="text-sm text-faint">{no}</td>
-                  <td>
-                    <div className="w-44">
-                      <TextInput value={r.name} onChange={(e) => set(idx, { name: e.target.value })} />
+                  <td className="text-sm text-faint max-md:hidden">{no}</td>
+                  <td className="c-n">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-faint md:hidden">{no}</span>
+                      <div className="min-w-0 flex-1 md:w-44 md:flex-none">
+                        <TextInput value={r.name} onChange={(e) => set(idx, { name: e.target.value })} aria-label="ชื่อ" />
+                      </div>
                     </div>
                   </td>
-                  <td>
-                    <div className="w-20">
+                  <td className="c-f" data-l="หน่วยที่สูตรใช้">
+                    <div className="md:w-20">
                       <TextInput
                         value={r.unit}
                         disabled={!!lock}
@@ -443,15 +457,15 @@ function ItemsEditor({
                         className="disabled:opacity-60"
                       />
                     </div>
-                    {lock && <div className="max-w-[10rem] text-xs text-faint">🔒 {lock}</div>}
+                    {lock && <div className="text-xs text-faint md:max-w-[10rem]">🔒 {lock}</div>}
                   </td>
-                  <td>
-                    <div className="ml-auto w-24">
+                  <td className="c-f" data-l="1 หน่วยซื้อ = กี่หน่วยฐาน">
+                    <div className="md:ml-auto md:w-24">
                       <NumBox value={r.packSize} onChange={(v) => set(idx, { packSize: v })} blankZero placeholder="เช่น 700" />
                     </div>
                   </td>
-                  <td>
-                    <div className="w-36">
+                  <td className="c-f" data-l="ป้ายหน่วยซื้อ">
+                    <div className="md:w-36">
                       <TextInput
                         value={r.packLabel}
                         onChange={(e) => set(idx, { packLabel: e.target.value })}
@@ -459,9 +473,9 @@ function ItemsEditor({
                       />
                     </div>
                   </td>
-                  <td>
-                    <div className="flex items-center gap-1">
-                      <div className="w-20">
+                  <td className="c-f" data-l="เตือนเมื่อเหลือน้อยกว่า">
+                    <div className="flex flex-wrap items-center gap-1 md:flex-nowrap">
+                      <div className="min-w-16 flex-1 md:w-20 md:flex-none">
                         <NumBox value={r.lowQty} onChange={(v) => set(idx, { lowQty: v })} blankZero placeholder="ไม่เตือน" />
                       </div>
                       <UnitToggle item={{ ...item, unit: r.unit, packSize: r.packSize, packLabel: r.packLabel }} value={r.lowUnit} onChange={(u) => set(idx, { lowUnit: u })} />
@@ -470,7 +484,7 @@ function ItemsEditor({
                       <div className="text-xs text-faint">= {numText(lowBase)} {r.unit}</div>
                     )}
                   </td>
-                  <td className="text-center">
+                  <td className="c-d text-center">
                     <CellCheck checked={r.active} onChange={(e) => set(idx, { active: e.target.checked })} aria-label={`ใช้งาน ${r.name}`} />
                   </td>
                 </tr>
@@ -742,7 +756,7 @@ function CountCard({
         total={rows.length}
       />
       <div className="overflow-x-auto">
-        <table className="tbl">
+        <table className="tbl tbl-cards">
           <thead>
             <tr>
               <th>#</th>
@@ -761,8 +775,9 @@ function CountCard({
               return (
                 <tr key={r.itemId}>
                   {/* 🚨 เลขแถวเดิมแม้กรองอยู่ — ข้อความ error ของ planCount อ้างเลขนี้ (B25) */}
-                  <td className="text-sm text-faint">{no}</td>
-                  <td className="text-sm text-ink">
+                  <td className="text-sm text-faint max-md:hidden">{no}</td>
+                  <td className="c-t text-sm text-ink">
+                    <span className="text-xs font-normal text-faint md:hidden">{no}. </span>
                     {item.name}
                     {item.active === false && (
                       <>
@@ -771,11 +786,12 @@ function CountCard({
                       </>
                     )}
                   </td>
-                  <td className="text-right text-sm text-muted">{stockText(item)}</td>
-                  <td>
+                  <td className="c-a text-right text-sm text-muted">{stockText(item)}</td>
+                  <td className="c-x">
                     <div className="flex items-center gap-1">
                       {/* ★ ไม่ใส่ blankZero — 0 คือคำตอบจริง (นับแล้วหมดเกลี้ยง) · ว่างคือใช้ค่าในระบบ */}
-                      <div className="w-24">
+                      <span className="text-xs text-faint md:hidden">นับได้</span>
+                      <div className="min-w-0 flex-1 md:w-24 md:flex-none">
                         <NumBox value={r.value} onChange={(v) => set(r, { value: v })} placeholder="ตามระบบ" />
                       </div>
                       <UnitToggle item={item} value={r.unit} onChange={(u) => set(r, { unit: u })} />
@@ -784,7 +800,7 @@ function CountCard({
                       <div className="text-xs text-faint">= {numText(pv.after)} {item.unit}</div>
                     )}
                   </td>
-                  <td className="text-right text-sm">
+                  <td className={pv ? "text-sm md:text-right" : "text-right text-sm max-md:hidden"}>
                     {!pv ? (
                       ""
                     ) : pv.diff === 0 ? (
@@ -796,8 +812,8 @@ function CountCard({
                       </span>
                     )}
                   </td>
-                  <td>
-                    <div className="w-32">
+                  <td className={pv ? "c-f" : "max-md:hidden"} data-l="เหตุผล">
+                    <div className="md:w-32">
                       <Select value={r.reason} onChange={(e) => set(r, { reason: e.target.value })}>
                         {ADJUST_REASONS.map((x) => (
                           <option key={x}>{x}</option>
@@ -805,8 +821,8 @@ function CountCard({
                       </Select>
                     </div>
                   </td>
-                  <td>
-                    <div className="w-40">
+                  <td className={pv || r.note ? "c-f" : "max-md:hidden"} data-l="หมายเหตุ">
+                    <div className="md:w-40">
                       <TextInput value={r.note} onChange={(e) => set(r, { note: e.target.value })} />
                     </div>
                   </td>
@@ -898,7 +914,7 @@ function NewItemsModal({
           ไม่งั้นขาย 1 แก้วแล้วสต็อกกลายเป็นเศษทศนิยมของขวด · ยอดคงเหลือเริ่มที่ 0 แล้วค่อย <b>รับของเข้า</b>
         </p>
         <div className="overflow-x-auto">
-          <table className="tbl">
+          <table className="tbl tbl-cards">
             <thead>
               <tr>
                 <th>#</th>
@@ -913,24 +929,27 @@ function NewItemsModal({
             <tbody>
               {rows.map((r, idx) => (
                 <tr key={r.k}>
-                  <td className="text-sm text-faint">{idx + 1}</td>
-                  <td>
-                    <div className="w-44">
-                      <TextInput value={r.name} onChange={(e) => set(idx, { name: e.target.value })} />
+                  <td className="text-sm text-faint max-md:hidden">{idx + 1}</td>
+                  <td className="c-n">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-faint md:hidden">{idx + 1}</span>
+                      <div className="min-w-0 flex-1 md:w-44 md:flex-none">
+                        <TextInput value={r.name} onChange={(e) => set(idx, { name: e.target.value })} aria-label="ชื่อ" placeholder="ชื่อวัตถุดิบ" />
+                      </div>
                     </div>
                   </td>
-                  <td>
-                    <div className="w-20">
+                  <td className="c-f" data-l="หน่วยที่สูตรใช้">
+                    <div className="md:w-20">
                       <TextInput value={r.unit} onChange={(e) => set(idx, { unit: e.target.value })} />
                     </div>
                   </td>
-                  <td>
-                    <div className="ml-auto w-24">
+                  <td className="c-f" data-l="1 หน่วยซื้อ = กี่หน่วยฐาน">
+                    <div className="md:ml-auto md:w-24">
                       <NumBox value={r.packSize} onChange={(v) => set(idx, { packSize: v })} blankZero placeholder="เช่น 700" />
                     </div>
                   </td>
-                  <td>
-                    <div className="w-36">
+                  <td className="c-f" data-l="ป้ายหน่วยซื้อ">
+                    <div className="md:w-36">
                       <TextInput
                         value={r.packLabel}
                         onChange={(e) => set(idx, { packLabel: e.target.value })}
@@ -938,9 +957,9 @@ function NewItemsModal({
                       />
                     </div>
                   </td>
-                  <td>
-                    <div className="flex items-center gap-1">
-                      <div className="w-20">
+                  <td className="c-f" data-l="เตือนเมื่อเหลือน้อยกว่า">
+                    <div className="flex flex-wrap items-center gap-1 md:flex-nowrap">
+                      <div className="min-w-16 flex-1 md:w-20 md:flex-none">
                         <NumBox value={r.lowQty} onChange={(v) => set(idx, { lowQty: v })} blankZero placeholder="ไม่เตือน" />
                       </div>
                       <UnitToggle item={r} value={r.lowUnit} onChange={(u) => set(idx, { lowUnit: u })} />
@@ -951,7 +970,7 @@ function NewItemsModal({
                       </div>
                     )}
                   </td>
-                  <td>
+                  <td className="c-d">
                     <TextBtn tone="inherit"
                       type="button"
                       aria-label="ลบแถว"

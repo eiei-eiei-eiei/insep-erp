@@ -7,6 +7,9 @@ import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { getSaleMenuAction, getMenuLinkOptionsAction, saveSaleMenuAction, deleteSaleMenuAction } from "../actions";
 import type { SaleMenuRow } from "../data";
 
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
+import { saleMenuRowActions, type SaleMenuActionKey } from "@/lib/sales/rowActions";
 import { salesProductionText, menuCategoryOptions } from "@/lib/sales/productionText";
 import { SkeletonTable, Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
@@ -15,7 +18,7 @@ type LinkOpts = { products: { id: string; name: string }[]; warehouse: { id: str
 
 const EMPTY = { id: 0, menuName: "", price: 0, category: "สุรา", productId: "", multiplier: 1 };
 
-export function MenuTab({ active, hasProduction }: { active: boolean; hasProduction: boolean }) {
+export function MenuTab({ active, canConfig, hasProduction }: { active: boolean; canConfig: boolean; hasProduction: boolean }) {
   // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
   const { entityId } = useScreenEntity();
   // D133 — ไม่มีโมดูลผลิต = เมนูใหม่เป็นหมวด "ทั่วไป" และไม่มีหมวด "สุรา" ให้เลือก
@@ -28,6 +31,9 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
   const { confirmNode, ask } = useConfirm();
   const [err, setErr] = useState(false);
   const firstLoad = useRef(true);
+  const phone = usePhone();
+  /** ฟอร์มอยู่ใต้รายการบนมือถือ — กดแก้แล้วต้องพาไปที่ฟอร์ม ไม่งั้นเหมือนกดไม่ติด */
+  const formBox = useRef<HTMLDivElement>(null);
 
   function refresh() {
     if (firstLoad.current) setLoading(true);
@@ -53,6 +59,7 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
   function edit(r: SaleMenuRow) {
     setMsg(null);
     setForm({ id: r.id, menuName: r.menuName, price: r.price, category: r.category || empty.category, productId: r.productId, multiplier: r.multiplier });
+    if (phone) formBox.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function reset() {
     setForm({ ...empty });
@@ -72,6 +79,15 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
     });
   }
 
+  // D244 — ปุ่ม + สิทธิ์ตัดสินที่ lib/sales/rowActions (จอคอม · ปัด · ⋮ ลิสต์เดียวกัน)
+  const actionsOf = (r: SaleMenuRow) => {
+    const does: Record<SaleMenuActionKey, { icon: React.ReactNode; onClick: () => void }> = {
+      edit: { icon: <IconEdit size={16} />, onClick: () => edit(r) },
+      delete: { icon: <IconTrash size={16} />, onClick: () => void del(r) },
+    };
+    return saleMenuRowActions(canConfig).map((a) => ({ ...a, ...does[a.key], disabled: pending }));
+  };
+
   const linkList = form.category === "สุรา" ? opts.products : opts.warehouse;
 
   return (
@@ -82,6 +98,23 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
           <SkeletonTable rows={5} cols={5} what="เมนูขาย" />
         ) : err ? (
           <LoadError err onRetry={refresh} what="เมนูขาย" />
+        ) : phone ? (
+          <div>
+            {rows.map((r, i) => (
+              <ListCard
+                key={r.id}
+                flat
+                hint={i === 0}
+                title={r.menuName}
+                amount={fmt(r.price)}
+                sub={[r.category, r.productId && `เชื่อม ${r.productId}`, r.multiplier !== 1 && `×${r.multiplier} หน่วย`].filter(Boolean).join(" · ")}
+                onOpen={canConfig ? () => edit(r) : undefined}
+                openLabel={`แก้ไข ${r.menuName}`}
+                actions={actionsOf(r)}
+              />
+            ))}
+            {rows.length === 0 && <p className="p-6 text-center text-faint">ยังไม่มีเมนู</p>}
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="tbl min-w-[560px]">
@@ -107,8 +140,9 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
                     <td className="text-center">{r.multiplier}</td>
                     <td className="num">
                       <div className="flex justify-end gap-1">
-                        <IconBtn onClick={() => edit(r)} aria-label={`แก้ไข ${r.menuName}`} title="แก้ไข"><IconEdit size={16} /></IconBtn>
-                        <IconBtn tone="red" onClick={() => del(r)} aria-label={`ลบ ${r.menuName}`} title="ลบเมนูนี้"><IconTrash size={16} /></IconBtn>
+                        {actionsOf(r).map((a) => (
+                          <IconBtn key={a.key} tone={a.tone === "danger" ? "red" : undefined} disabled={a.disabled} onClick={a.onClick} aria-label={`${a.label} ${r.menuName}`} title={a.label}>{a.icon}</IconBtn>
+                        ))}
                       </div>
                     </td>
                   </tr>
@@ -126,7 +160,8 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
         )}
       </Card>
 
-      <Card title={form.id ? "แก้ไขเมนู" : "เพิ่มเมนูใหม่"}>
+      <div ref={formBox} className="scroll-mt-20">
+      <Card title={form.id ? `แก้ไขเมนู — ${rows.find((r) => r.id === form.id)?.menuName ?? ""}` : "เพิ่มเมนูใหม่"}>
         <div className="space-y-3 text-sm">
           <label className="block">
             <span className="mb-1 block text-muted">ชื่อเมนู *</span>
@@ -173,6 +208,7 @@ export function MenuTab({ active, hasProduction }: { active: boolean; hasProduct
           </div>
         </div>
       </Card>
+      </div>
     </div>
   );
 }

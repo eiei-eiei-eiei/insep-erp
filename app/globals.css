@@ -354,11 +354,11 @@ body {
     }
     .tbl.tbl-cards > tbody > tr > td.c-n {
       order: 1;
-      grid-column: span 10;
+      grid-column: span 9;
     }
     .tbl.tbl-cards > tbody > tr > td.c-d {
       order: 2;
-      grid-column: span 2;
+      grid-column: span 3; /* ปุ่ม/ช่องติ๊ก 44px ต้องพอดีที่จอ 320 (2 ช่อง = 36px ล้น) */
       text-align: right;
     }
     .tbl.tbl-cards > tbody > tr > td.c-f {

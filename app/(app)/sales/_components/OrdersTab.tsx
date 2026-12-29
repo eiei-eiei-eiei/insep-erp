@@ -21,14 +21,16 @@ import { can, toRole } from "@/lib/shared/roles";
 import { actionPostsRevenue, docDateNote, manualNoError, manualNoFields, revenueAccountBlock } from "@/lib/sales/backdate";
 import { cancelledDocTypes } from "@/lib/sales/cancelledDocs";
 import { originalDateOnRevision, quotationDocDate, revisionLabel } from "@/lib/sales/quotationRevision";
-import { PAY_METHODS, chequeText, hasReceivedPayment } from "@/lib/sales/payments";
+import { PAY_METHODS, chequeText } from "@/lib/sales/payments";
 import { DEPOSIT_HINT, receiveAmountError, type Installment } from "@/lib/sales/installments";
 import { PlanPanel } from "./PlanPanel";
 import { EditPaymentDialog } from "./EditPaymentDialog";
 import { CancelOrderDialog } from "./CancelOrderDialog";
 import { ReviveOrderDialog } from "./ReviveOrderDialog";
-import { REVIVE_BUTTON } from "@/lib/sales/reviveOrder";
-import { managerButtonState, managerOnlyText, type ManagerButton } from "@/lib/sales/managerButtons";
+import { OrderDetailModal } from "./OrderDetailModal";
+import { hasPlan, orderManagerNote, orderRowActions, orderSwipeKeys, type OrderActionKey } from "@/lib/sales/rowActions";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
 import { CreditNoteDialog } from "./CreditNoteDialog";
 import { CreditNoteListDialog } from "./CreditNoteListDialog";
 import { Button, SkeletonCard, BTN_TONE } from "@/lib/shared/page";
@@ -72,6 +74,9 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
   const { setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
   const [err, setErr] = useState(false);
+  const phone = usePhone();
+  /** D244 — แผ่นรายละเอียดออเดอร์ (มือถือ) */
+  const [viewing, setViewing] = useState<OrderRow | null>(null);
 
   const firstLoad = useRef(true);
   function refresh() {
@@ -233,115 +238,61 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
     setCancelling(o);
   }
 
-  // ปุ่มจัดการออเดอร์ (ใช้ร่วมทั้งตาราง desktop และการ์ด mobile)
-  // D43: เดิมมีปุ่ม 7 สี (amber/indigo/purple/blue/teal/slate/red) = ตาลาย แยกไม่ออกว่าอันไหนสำคัญ
-  // → เหลือ 3 ระดับตามความหมาย: primary (สิ่งที่ควรทำต่อ) · secondary (ทำได้) · danger (ทำลาย)
-  // D147 — ออเดอร์แบ่งงวด: ปุ่มรับเงินแบบเดิมใช้ไม่ได้ (server ปฏิเสธ planActionError)
-  //   ปุ่มรับชำระ/ใบแจ้งหนี้/ส่งคลังอยู่ในตารางงวด (PlanPanel) · ที่นี่เหลือแค่ แก้ไข · แก้วิธีชำระ · ยกเลิก
-  const hasPlan = (o: OrderRow) => !!o.installments?.length;
+  /**
+   * ปุ่มของออเดอร์ — สิทธิ์/สถานะตัดสินที่ lib/sales/rowActions (D244) · ที่นี่แค่จับคู่ key → งาน + ไอคอน
+   * จอคอม · หน้าการ์ด · ปัด · ⋮ วาดจากลิสต์เดียวกัน (D235: ปุ่มระดับหัวหน้าเป็นปุ่มเทา + เหตุผล ไม่ซ่อน)
+   */
+  const actionsOf = (o: OrderRow) => {
+    const pay = (action: OrderAction) => () => setDialog({ order: o, action });
+    const run: Record<OrderActionKey, { icon: React.ReactNode; onClick: () => void }> = {
+      invoiceFull: { icon: <IconDoc size={14} />, onClick: pay("ISSUE_INVOICE_FULL") },
+      sendCredit: { icon: <IconBox size={14} />, onClick: pay("SEND_TO_WH") },
+      edit: { icon: <IconEdit size={14} />, onClick: () => onEdit(o) },
+      depositSend: { icon: <IconMoney size={14} />, onClick: pay("DEPOSIT_AND_SEND") },
+      fullSend: { icon: <IconMoney size={14} />, onClick: pay("FULL_PAYMENT_AND_SEND") },
+      voidDeposit: { icon: <IconTrash size={14} />, onClick: () => voidDepositInvoice(o) },
+      printFirst: { icon: <IconPrint size={14} />, onClick: () => doPrintFirst(o) },
+      payBalance: { icon: <IconMoney size={14} />, onClick: pay("PAY_BALANCE") },
+      payLater: { icon: <IconMoney size={14} />, onClick: pay("FULL_PAYMENT_LATER") },
+      printClosed: { icon: <IconPrint size={14} />, onClick: () => doPrintClosed(o) },
+      printCancelled: { icon: <IconPrint size={14} />, onClick: () => doPrintCancelled(o) },
+      // D232 — กล่องเดียว: พิมพ์ · ยกเลิกใบ · ออกใบใหม่แทน (ใบที่ยกเลิกพิมพ์พร้อมตรา)
+      creditNotes: { icon: <IconPrint size={14} />, onClick: () => { setMsg(null); setCnList(o); } },
+      // D234 — ฟื้นได้ไหมตัดสินในป๊อปอัพ (ข้อเท็จจริงจาก DB) — ไม่ได้ = ป๊อปอัพบอกเหตุผล (D83)
+      revive: { icon: <IconRefresh size={14} />, onClick: () => { setMsg(null); setReviving(o); } },
+      creditNote: { icon: <IconDoc size={14} />, onClick: () => { setMsg(null); setCrediting(o); } },
+      payments: { icon: <IconEdit size={14} />, onClick: () => setEditPay(o) },
+      cancel: { icon: <IconTrash size={14} />, onClick: () => cancel(o) },
+      printQuotation: { icon: <IconPrint size={14} />, onClick: () => doReprintQuotation(o, undefined, o.status === "ยกเลิก") },
+    };
+    return orderRowActions(o, { canWrite, canConfig: canCancel, isVat: boot.isVat, creditNotes: cnNos[o.quNo] }).map((a) => ({ ...a, ...run[a.key] }));
+  };
+  type Act = ReturnType<typeof actionsOf>[number];
+  const actBtn = (a: Act, className?: string) => (
+    <ActBtn key={a.key} tone={a.tone ?? "secondary"} icon={a.icon} onClick={a.onClick} disabled={Boolean(a.reason)} className={className}>{a.label}</ActBtn>
+  );
+  /** D170 — เลิกปุ่มมัดจำแบบเดิม (D45) · 🚨 ห้ามแค่ซ่อนแล้วเงียบ — บอกว่าไปทำที่ไหนแทน (D92) */
+  const depositHint = (acts: Act[]) =>
+    acts.some((a) => a.key === "invoiceFull") && <span className="w-full text-center text-[11px] text-faint">{DEPOSIT_HINT}</span>;
+  const packingBadge = (o: OrderRow) =>
+    o.status === "รอคลังจัดส่ง" && (
+      <span className="inline-flex items-center gap-1.5 rounded border border-warn-line bg-warn-bg px-2 py-1 text-[11px] font-medium text-warn">
+        <IconClock size={13} />รอคลังแพ็ค
+      </span>
+    );
+  /** ช่องจัดการของตารางจอคอม */
   const orderActions = (o: OrderRow) => {
-    // D235 — ปุ่มระดับหัวหน้า (sales.config): พนักงานขายเห็นเป็นปุ่มเทา + เหตุผล 1 บรรทัดท้ายแถว (ไม่ซ่อน · D83/D86)
-    //   ไม่เกี่ยวกับสถานะออเดอร์ = ซ่อนเหมือนเดิม · ตัดสินที่ lib/sales/managerButtons (RPC เช็ค sales.config ซ้ำ)
-    const grey: ManagerButton[] = [];
-    const mgr = (b: ManagerButton, relevant: boolean) => {
-      const st = managerButtonState({ canConfig: canCancel, canWrite, relevant });
-      if (st === "grey") grey.push(b);
-      return st;
-    };
-    const st = {
-      voidDeposit: mgr("voidDeposit", canWrite && !hasPlan(o) && o.status === "รอชำระมัดจำ"),
-      creditNote: mgr("creditNote", boot.isVat && o.status === "ปิดการขาย"),
-      payments: mgr("payments", canOpenPayments(o)),
-      revive: mgr("revive", o.status === "ยกเลิก"),
-      cancel: mgr("cancel", o.status !== "ยกเลิก"),
-    };
-    const reason = managerOnlyText(grey);
+    const acts = actionsOf(o);
+    const note = orderManagerNote(acts);
     return (
-    <>
-      {canWrite && o.status === "รอคอนเฟิร์ม" && hasPlan(o) && (
-        <ActBtn tone="secondary" icon={<IconEdit size={14} />} onClick={() => onEdit(o)}>แก้ไข</ActBtn>
-      )}
-      {canWrite && o.status === "รอคอนเฟิร์ม" && !hasPlan(o) && (
-        <>
-          {/* D170 — เลิกปุ่มมัดจำแบบเดิม (D45) · แผนงวดทำแทนได้ครบ · server กันอีกชั้น (legacyDepositError)
-              🚨 ห้ามแค่ซ่อนแล้วเงียบ — บอกว่าไปทำที่ไหนแทน (D92) */}
-          <ActBtn tone="primary" icon={<IconDoc size={14} />} onClick={() => setDialog({ order: o, action: "ISSUE_INVOICE_FULL" })}>ใบแจ้งหนี้ (เต็ม)</ActBtn>
-          <ActBtn tone="secondary" icon={<IconBox size={14} />} onClick={() => setDialog({ order: o, action: "SEND_TO_WH" })}>ส่งคลัง (เครดิต)</ActBtn>
-          <ActBtn tone="secondary" icon={<IconEdit size={14} />} onClick={() => onEdit(o)}>แก้ไข</ActBtn>
-          <span className="w-full text-center text-[11px] text-faint">{DEPOSIT_HINT}</span>
-        </>
-      )}
-      {canWrite && o.status === "รอชำระมัดจำ" && !hasPlan(o) && (
-        <>
-          <ActBtn tone="primary" icon={<IconMoney size={14} />} onClick={() => setDialog({ order: o, action: "DEPOSIT_AND_SEND" })}>รับมัดจำ &amp; ส่งคลัง</ActBtn>
-          <ActBtn tone="secondary" icon={<IconMoney size={14} />} onClick={() => setDialog({ order: o, action: "FULL_PAYMENT_AND_SEND" })}>รับเต็ม &amp; ส่งคลัง</ActBtn>
-          {st.voidDeposit !== "hidden" && (
-            <ActBtn tone="danger" icon={<IconTrash size={14} />} onClick={() => voidDepositInvoice(o)} disabled={st.voidDeposit === "grey"}>ยกเลิกใบแจ้งหนี้มัดจำ</ActBtn>
-          )}
-        </>
-      )}
-      {o.status !== "รอคอนเฟิร์ม" && o.status !== "ยกเลิก" && !hasPlan(o) && (
-        <ActBtn tone="secondary" icon={<IconPrint size={14} />} onClick={() => doPrintFirst(o)}>พิมพ์ชุดแรก</ActBtn>
-      )}
-      {canWrite && o.status === "รอชำระเงิน (จ่ายเต็ม)" && !hasPlan(o) && (
-        <ActBtn tone="primary" icon={<IconMoney size={14} />} onClick={() => setDialog({ order: o, action: "FULL_PAYMENT_AND_SEND" })}>รับเต็ม &amp; ส่งคลัง</ActBtn>
-      )}
-      {o.status === "รอคลังจัดส่ง" && (
-        <span className="inline-flex items-center gap-1.5 rounded border border-warn-line bg-warn-bg px-2 py-1 text-[11px] font-medium text-warn">
-          <IconClock size={13} />รอคลังแพ็ค
-        </span>
-      )}
-      {canWrite && o.status === "ส่งของแล้วรอชำระยอดค้าง" && !hasPlan(o) && (
-        <ActBtn tone="primary" icon={<IconMoney size={14} />} onClick={() => setDialog({ order: o, action: "PAY_BALANCE" })}>รับยอดค้าง</ActBtn>
-      )}
-      {canWrite && o.status.includes("ส่งของแล้วรอชำระเงิน") && !hasPlan(o) && (
-        <ActBtn tone="primary" icon={<IconMoney size={14} />} onClick={() => setDialog({ order: o, action: "FULL_PAYMENT_LATER" })}>รับเต็มจำนวน</ActBtn>
-      )}
-      {o.status === "ปิดการขาย" && !hasPlan(o) && (
-        <ActBtn tone="secondary" icon={<IconPrint size={14} />} onClick={() => doPrintClosed(o)}>พิมพ์ใบกำกับฯ</ActBtn>
-      )}
-      {/* D159 — ยกเลิกแบบออกใบลดหนี้: ใบกำกับเดิมยังใช้ได้ (ไม่ใช่ใบที่ยกเลิก) → พิมพ์ใบลดหนี้แทน */}
-      {o.status === "ยกเลิก" && !cnNos[o.quNo]?.some((c) => !c.voided) && (
-        <ActBtn tone="secondary" icon={<IconPrint size={14} />} onClick={() => doPrintCancelled(o)}>พิมพ์ใบที่ยกเลิก</ActBtn>
-      )}
-      {/* D160 — ใบลดหนี้ทุกใบของออเดอร์ (ยกเลิกทั้งออเดอร์ หรือลดหนี้บางส่วนบนออเดอร์ที่ปิดการขาย)
-           D232 — กล่องเดียว: พิมพ์ · ยกเลิกใบ · ออกใบใหม่แทน (ใบที่ยกเลิกพิมพ์พร้อมตรา) */}
-      {!!cnNos[o.quNo]?.length && (
-        <ActBtn tone="secondary" icon={<IconPrint size={14} />} onClick={() => { setMsg(null); setCnList(o); }}>
-          ใบลดหนี้{cnNos[o.quNo].length > 1 ? ` (${cnNos[o.quNo].length})` : ""}
-        </ActBtn>
-      )}
-      {/* D234 — ฟื้นออเดอร์ที่ยกเลิกผิด · หัวหน้าฝ่ายขายขึ้นไป (เส้นเดียวกับปุ่มยกเลิก · RPC เช็ค sales.config ซ้ำ)
-           ฟื้นได้ไหมตัดสินในป๊อปอัพ (ข้อเท็จจริงจาก DB) — ไม่ได้ = ป๊อปอัพบอกเหตุผล (D83) */}
-      {st.revive !== "hidden" && (
-        <ActBtn tone="secondary" icon={<IconRefresh size={14} />} onClick={() => { setMsg(null); setReviving(o); }} disabled={st.revive === "grey"}>{REVIVE_BUTTON}</ActBtn>
-      )}
-      {/* D160 — คืนสินค้าบางรายการ / ลดราคา หลังปิดการขาย · หัวหน้าฝ่ายขายขึ้นไป (RPC เช็ค sales.config ซ้ำ)
-           ผู้ไม่จด VAT ไม่มีใบกำกับให้ลดหนี้ → ไม่โชว์ปุ่ม (ถ้ามีบิลเก่าที่มี VAT กล่องจะบอกเอง) */}
-      {st.creditNote !== "hidden" && (
-        <ActBtn tone="secondary" icon={<IconDoc size={14} />} onClick={() => { setMsg(null); setCrediting(o); }} disabled={st.creditNote === "grey"}>ออกใบลดหนี้</ActBtn>
-      )}
-      {/* D144 — แก้วิธีชำระของการรับเงินที่บันทึกไปแล้ว · D230 + ยกเลิกการรับเงินครั้งล่าสุด · หัวหน้าฝ่ายขายขึ้นไป (RPC เช็ค sales.config ซ้ำ) */}
-      {st.payments !== "hidden" && (
-        <ActBtn tone="secondary" icon={<IconEdit size={14} />} onClick={() => setEditPay(o)} disabled={st.payments === "grey"}>
-          แก้/ยกเลิกการรับเงิน
-        </ActBtn>
-      )}
-      {st.cancel !== "hidden" && (
-        <ActBtn tone="danger" icon={<IconTrash size={14} />} onClick={() => cancel(o)} disabled={st.cancel === "grey"}>ยกเลิก</ActBtn>
-      )}
-      {reason && <span className="w-full text-xs text-muted">{reason}</span>}
-    </>
+      <>
+        {packingBadge(o)}
+        {acts.filter((a) => a.key !== "printQuotation").map((a) => actBtn(a))}
+        {depositHint(acts)}
+        {note && <span className="w-full text-xs text-muted">{note}</span>}
+      </>
     );
   };
-
-  /**
-   * ปุ่ม "แก้/ยกเลิกการรับเงิน" (D144/D230) — มีการรับเงินอยู่ หรือมีครั้งที่ยกเลิกไปแล้ว (เปิดกล่องเพื่อพิมพ์ใบที่ยกเลิกพร้อมตรา)
-   * ★ ออเดอร์ที่ยกเลิกทั้งใบไม่โชว์ — บิลทุกใบถูกยกเลิก แก้วิธีชำระไม่ได้ (fn_sales_edit_payment) · ใบของออเดอร์ใช้ "พิมพ์ใบที่ยกเลิก" แถวออเดอร์
-   */
-  function canOpenPayments(o: OrderRow): boolean {
-    return hasReceivedPayment(o) || (Boolean(o.hasVoidedPayment) && o.status !== "ยกเลิก");
-  }
 
   /** พิมพ์เอกสารรายงวด / ใบแจ้งหนี้-ใบส่งสินค้า ของออเดอร์แบ่งงวด (ข้อมูลล่าสุด · ไม่ cache การรับเงิน) */
   async function doPrintPlanDoc(o: OrderRow, docType: string) {
@@ -398,10 +349,44 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
         <LoadError err onRetry={refresh} what="ออเดอร์" />
       ) : filtered.length === 0 ? (
         <div className="p-8 text-center text-faint">ไม่พบออเดอร์</div>
+      ) : phone ? (
+        /* D244 — มือถือ: แตะ = ดูรายละเอียด · งานขั้นถัดไปอยู่บนหน้าการ์ด · ปัดซ้าย/⋮ = ปุ่มอื่น */
+        <div className="space-y-3">
+          {filtered.map((o, i) => {
+            const acts = actionsOf(o);
+            const steps = acts.filter((a) => a.step);
+            return (
+              <ListCard
+                key={o.quNo}
+                hint={i === 0}
+                title={o.customerName || o.quNo}
+                amount={fmt(o.netPayable)}
+                sub={<>
+                  {o.quNo} · {d.date(o.createdOn)}
+                  {o.quRev > 0 && <span className="text-warn"> · {revisionLabel(o.quRev)}</span>}
+                </>}
+                meta={o.outstandingBalance > 0 && o.status !== "ยกเลิก" ? <span className="text-crit">ค้าง {fmt(o.outstandingBalance)}</span> : undefined}
+                faded={o.status === "ยกเลิก"}
+                onOpen={() => setViewing(o)}
+                openLabel={`ดูออเดอร์ ${o.quNo}`}
+                menuTitle={`${o.quNo} · ${o.customerName}`}
+                actions={acts}
+                swipe={orderSwipeKeys(acts)}
+                below={hasPlan(o) && o.status !== "ยกเลิก" && <div className="border-t border-line-soft p-3">{planPanel(o)}</div>}
+              >
+                <StatusBadge status={o.status} />
+                {steps.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {steps.map((a) => actBtn(a, "flex-1 justify-center"))}
+                    {depositHint(acts)}
+                  </div>
+                )}
+              </ListCard>
+            );
+          })}
+        </div>
       ) : (
-        <>
-          {/* Desktop: ตาราง */}
-          <div className="hidden overflow-x-auto md:block">
+          <div className="overflow-x-auto">
             <table className="tbl min-w-[820px]">
               <thead>
                 <tr>
@@ -442,34 +427,11 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
               </tbody>
             </table>
           </div>
-
-          {/* Mobile: การ์ด */}
-          <div className="space-y-3 md:hidden">
-            {filtered.map((o) => (
-              <div key={o.quNo} className="rounded-lg border border-line p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1 font-medium text-ink">
-                      {o.quNo}
-                      <Button tone="secondary" size="sm" onClick={() => doReprintQuotation(o, undefined, o.status === "ยกเลิก")} aria-label="พิมพ์ใบเสนอราคาซ้ำ"><IconPrint size={14} />พิมพ์ซ้ำ</Button>
-                    </div>
-                    <div className="text-[10px] text-faint">{o.orderNo} · {d.date(o.createdOn)}{o.quRev > 0 && <span className="ml-1 text-warn">· {revisionLabel(o.quRev)}</span>}</div>
-                    <div className="mt-0.5 truncate text-sm text-muted">{o.customerName}</div>
-                  </div>
-                  <StatusBadge status={o.status} />
-                </div>
-                <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
-                  <span className="text-faint">สุทธิ <b className="text-brand">฿{fmt(o.netPayable)}</b></span>
-                  {o.outstandingBalance > 0 && <span className="text-faint">ค้าง <b className="text-crit">฿{fmt(o.outstandingBalance)}</b></span>}
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5">{orderActions(o)}</div>
-                {hasPlan(o) && o.status !== "ยกเลิก" && <div className="mt-2">{planPanel(o)}</div>}
-              </div>
-            ))}
-          </div>
-        </>
       )}
 
+      {viewing && phone && active && (
+        <OrderDetailModal order={viewing} onClose={() => setViewing(null)} onPrintQuotation={() => doReprintQuotation(viewing, undefined, viewing.status === "ยกเลิก")} />
+      )}
       {dialog && (
         <PaymentDialog
           order={dialog.order}
@@ -543,25 +505,24 @@ function ActBtn({
   onClick,
   children,
   disabled,
-  title,
+  className = "",
 }: {
   tone: keyof typeof ACT_TONES;
   icon?: React.ReactNode;
   onClick: () => void;
   children: React.ReactNode;
-  /** ปุ่มเทาแทนการซ่อน + บอกเหตุผลที่ title (D86 — ซ่อนปุ่มแย่กว่าปุ่มเทา) */
+  /** ปุ่มเทาแทนการซ่อน · เหตุผลอยู่บนจอ (`orderManagerNote` / ใต้ปุ่มใน ⋮) */
   disabled?: boolean;
-  title?: string;
+  className?: string;
 }) {
   // จอสัมผัส: touch target ≥ 44px (หน้านี้ใช้นอกสถานที่จริง — ไปส่งของ/เก็บเงิน) · จอคอมคงขนาดเดิม (D229: ตามนิ้ว ไม่ใช่ตามความกว้าง)
   return (
     <button
       onClick={onClick}
       disabled={disabled}
-      title={title}
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-[44px] pointer-coarse:px-3 ${ACT_TONES[tone]}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded border px-2.5 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-[44px] pointer-coarse:px-3 ${ACT_TONES[tone]} ${className}`}
     >
-      {icon}
+      {icon && <span className="shrink-0">{icon}</span>}
       {children}
     </button>
   );

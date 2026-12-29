@@ -15,8 +15,11 @@ import { resolveLine } from "@/lib/bar/discount";
 import { lineAmount } from "@/lib/bar/totals";
 import { customerLabel } from "@/lib/bar/customerName";
 import { TextBtn, Combobox, Help, NumBox, TextInput, fmt } from "@/lib/shared/ui";
-import { IconEdit, IconTrash } from "@/lib/shared/icons";
+import { IconCheck, IconEdit, IconTrash } from "@/lib/shared/icons";
 import { Button } from "@/lib/shared/page";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
+import { billedLineActions, type BilledLineActionKey } from "@/lib/bar/rowActions";
 
 type LinePatch = { lineDiscount: number; lineDiscountPct: number | null; isComp: boolean };
 
@@ -31,8 +34,10 @@ export function BilledLineRow({
   canWrite: boolean;
   busy: boolean;
   onSave: (patch: LinePatch) => Promise<boolean>;
+  /** ผู้เรียกต้องถามยืนยันก่อน (คืนสต็อก + ยอดบิลลด) */
   onVoid: () => void;
 }) {
+  const phone = usePhone();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<LinePatch>({
     lineDiscount: line.lineDiscount,
@@ -57,6 +62,97 @@ export function BilledLineRow({
     setOpen(false);
   };
 
+  const toggle = () => setOpen((v) => !v);
+  const discountText = !line.isComp && line.lineDiscount > 0
+    ? `ลด ${line.lineDiscountPct != null ? `${line.lineDiscountPct}% (${fmt(line.lineDiscount)})` : fmt(line.lineDiscount)}`
+    : null;
+  // D244 — มือถือ: ปัด = ส่วนลด · แถม · ยกเลิก (สิทธิ์ตัดสินที่ lib/bar/rowActions)
+  const does: Record<BilledLineActionKey, { icon: React.ReactNode; onClick: () => void }> = {
+    discount: { icon: <IconEdit size={16} />, onClick: () => setOpen(true) },
+    comp: {
+      icon: <IconCheck size={16} />,
+      onClick: () => void onSave({ lineDiscount: line.lineDiscount, lineDiscountPct: line.lineDiscountPct, isComp: !line.isComp }),
+    },
+    void: { icon: <IconTrash size={16} />, onClick: onVoid },
+  };
+  const actions = billedLineActions(line, canWrite).map((a) => ({ ...a, ...does[a.key], disabled: busy }));
+
+  const panel = open && (
+    <div className="mt-1 flex flex-wrap items-center gap-2 rounded bg-raised px-2 py-1.5 text-xs">
+      <span className="text-muted">ส่วนลด</span>
+      <div className="w-24">
+        {/* 🚨 ช่องเดียวสองความหมาย — ค่าต้องสลับตามหน่วยที่เลือก (กติกาเดียวกับถาด) */}
+        <NumBox
+          value={mode === "pct" ? (draft.lineDiscountPct ?? 0) : draft.lineDiscount}
+          onChange={(v) => {
+            const n = v === "" ? 0 : Math.max(0, v);
+            setDraft((d) => (mode === "pct" ? { ...d, lineDiscountPct: n || null } : { ...d, lineDiscount: n, lineDiscountPct: null }));
+          }}
+          blankZero
+        />
+      </div>
+      <div className="flex overflow-hidden rounded border border-line">
+        {(["baht", "pct"] as const).map((m) => (
+          <TextBtn tone="inherit"
+            key={m}
+            type="button"
+            onClick={() =>
+              setDraft((d) =>
+                m === "pct"
+                  ? { ...d, lineDiscountPct: d.lineDiscountPct ?? 0, lineDiscount: 0 }
+                  : { ...d, lineDiscountPct: null, lineDiscount: preview.lineDiscount ?? 0 },
+              )
+            }
+            className={`px-2 py-1 ${mode === m ? "bg-brand text-on-brand" : "text-muted"}`}
+          >
+            {m === "baht" ? "บาท" : "%"}
+          </TextBtn>
+        ))}
+      </div>
+      <label className="flex items-center gap-1 text-muted">
+        <input
+          type="checkbox"
+          checked={draft.isComp}
+          onChange={(e) => setDraft((d) => ({ ...d, isComp: e.target.checked }))}
+        />
+        แถม (ยอด 0 แต่ต้นทุนยังนับ)
+      </label>
+      <span className="text-muted">
+        ยอดใหม่ <b className="text-ink">{fmt(newAmount)}</b>
+      </span>
+      <div className="ml-auto flex gap-2">
+        <Button
+          type="button"
+          disabled={busy || !dirty}
+          onClick={async () => {
+            if (await onSave(draft)) setOpen(false);
+          }}
+          tone="primary"
+        >
+          บันทึก
+        </Button>
+        <TextBtn tone="inherit" type="button" onClick={reset} className="text-muted underline">
+          เลิกแก้
+        </TextBtn>
+      </div>
+    </div>
+  );
+
+  if (phone) {
+    return (
+      <ListCard
+        flat
+        title={<>{line.qty}× {line.menuName}</>}
+        amount={line.isComp ? "แถม" : fmt(line.amount)}
+        sub={discountText ? <span className="text-warn">{discountText}</span> : undefined}
+        onOpen={canWrite ? toggle : undefined}
+        openLabel={`แก้ส่วนลด / แถม ${line.menuName}`}
+        actions={actions}
+        below={panel}
+      />
+    );
+  }
+
   return (
     <div className="py-0.5 text-sm">
       <div className="flex items-center gap-2">
@@ -64,21 +160,17 @@ export function BilledLineRow({
         <span className="flex-1 text-ink">
           {line.menuName}
           {line.isComp && <span className="ml-1 text-xs text-muted">(แถม)</span>}
-          {!line.isComp && line.lineDiscount > 0 && (
-            <span className="ml-1 text-xs text-warn">
-              · ลด {line.lineDiscountPct != null ? `${line.lineDiscountPct}% (${fmt(line.lineDiscount)})` : fmt(line.lineDiscount)}
-            </span>
-          )}
+          {discountText && <span className="ml-1 text-xs text-warn">· {discountText}</span>}
         </span>
         <span className="text-ink">{line.isComp ? "—" : fmt(line.amount)}</span>
-        {canWrite && (
+        {actions.length > 0 && (
           <>
             <TextBtn tone="inherit"
               type="button"
               aria-label="แก้ส่วนลด / แถม"
               title="แก้ส่วนลด / แถม"
               disabled={busy}
-              onClick={() => setOpen((v) => !v)}
+              onClick={toggle}
               className="grid h-7 w-7 place-items-center rounded text-muted hover:bg-raised hover:text-ink disabled:opacity-40"
             >
               <IconEdit size={14} />
@@ -97,66 +189,7 @@ export function BilledLineRow({
         )}
       </div>
 
-      {open && (
-        <div className="mt-1 flex flex-wrap items-center gap-2 rounded bg-raised px-2 py-1.5 text-xs">
-          <span className="text-muted">ส่วนลด</span>
-          <div className="w-24">
-            {/* 🚨 ช่องเดียวสองความหมาย — ค่าต้องสลับตามหน่วยที่เลือก (กติกาเดียวกับถาด) */}
-            <NumBox
-              value={mode === "pct" ? (draft.lineDiscountPct ?? 0) : draft.lineDiscount}
-              onChange={(v) => {
-                const n = v === "" ? 0 : Math.max(0, v);
-                setDraft((d) => (mode === "pct" ? { ...d, lineDiscountPct: n || null } : { ...d, lineDiscount: n, lineDiscountPct: null }));
-              }}
-              blankZero
-            />
-          </div>
-          <div className="flex overflow-hidden rounded border border-line">
-            {(["baht", "pct"] as const).map((m) => (
-              <TextBtn tone="inherit"
-                key={m}
-                type="button"
-                onClick={() =>
-                  setDraft((d) =>
-                    m === "pct"
-                      ? { ...d, lineDiscountPct: d.lineDiscountPct ?? 0, lineDiscount: 0 }
-                      : { ...d, lineDiscountPct: null, lineDiscount: preview.lineDiscount ?? 0 },
-                  )
-                }
-                className={`px-2 py-1 ${mode === m ? "bg-brand text-on-brand" : "text-muted"}`}
-              >
-                {m === "baht" ? "บาท" : "%"}
-              </TextBtn>
-            ))}
-          </div>
-          <label className="flex items-center gap-1 text-muted">
-            <input
-              type="checkbox"
-              checked={draft.isComp}
-              onChange={(e) => setDraft((d) => ({ ...d, isComp: e.target.checked }))}
-            />
-            แถม (ยอด 0 แต่ต้นทุนยังนับ)
-          </label>
-          <span className="text-muted">
-            ยอดใหม่ <b className="text-ink">{fmt(newAmount)}</b>
-          </span>
-          <div className="ml-auto flex gap-2">
-            <Button
-              type="button"
-              disabled={busy || !dirty}
-              onClick={async () => {
-                if (await onSave(draft)) setOpen(false);
-              }}
-              tone="primary"
-            >
-              บันทึก
-            </Button>
-            <TextBtn tone="inherit" type="button" onClick={reset} className="text-muted underline">
-              เลิกแก้
-            </TextBtn>
-          </div>
-        </div>
-      )}
+      {panel}
     </div>
   );
 }

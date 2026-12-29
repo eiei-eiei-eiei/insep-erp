@@ -15,6 +15,7 @@
  * · กติกาการปัดอยู่ `swipe.ts` (มีเทส) ไฟล์นี้แค่ทำตามผล
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "./page";
 import { Modal } from "./modal";
 import { IconMore } from "./icons";
@@ -36,7 +37,7 @@ const CLICK_AFTER_SWIPE_MS = 80;
 type Drag = { id: number; x: number; y: number; base: number; on: boolean; now: number; lx: number; lt: number; v: number };
 
 export function ListCard({
-  title, amount, sub, meta, onOpen, openLabel, actions = [], menuTitle, flat, faded, hint, children, below,
+  title, amount, sub, meta, onOpen, openLabel, actions = [], swipe, menuTitle, flat, faded, hint, children, below,
 }: {
   title: React.ReactNode;
   amount?: React.ReactNode;
@@ -48,6 +49,8 @@ export function ListCard({
   /** คำอ่านของการแตะการ์ด (screen reader) เช่น "ดูบิล TX-1" */
   openLabel?: string;
   actions?: CardAction[];
+  /** key ของปุ่มหลังการปัด เรียงตามนี้ (รายการที่มีปุ่มเกิน 3) · ไม่ส่ง = 3 ปุ่มแรกที่กดได้ · ⋮ มีครบทุกปุ่มเสมอ */
+  swipe?: readonly string[];
   /** หัวแผ่น ⋮ · ไม่ส่ง = ใช้ title */
   menuTitle?: React.ReactNode;
   /** true = แถวเรียบมีเส้นคั่น (รายการยาวใน statement) · ปกติ = การ์ดมีกรอบ */
@@ -69,7 +72,7 @@ export function ListCard({
   const [open, setOpen] = useState(false);
   const openRef = useRef(false);
   const [menu, setMenu] = useState(false);
-  const quick = quickActions(actions, SWIPE_MAX_BTNS);
+  const quick = quickActions(actions, SWIPE_MAX_BTNS, swipe);
   const width = quick.length * SWIPE_BTN_W;
 
   const move = useCallback((x: number, animate: boolean) => {
@@ -234,7 +237,8 @@ export function ListCard({
         {below}
       </div>
 
-      {menu && (
+      {/* วางที่ body — การ์ดอาจอยู่ในแผ่นที่ตรึงขอบล่าง (ถาดบาร์ z-30) ⇒ ⋮ จมอยู่ใต้แถบเมนูล่าง (แบบเดียวกับ D226 B3) */}
+      {menu && createPortal(
         <Modal size="sm" title={menuTitle ?? title} onClose={() => setMenu(false)}>
           <div className="grid gap-2">
             {actions.map((a, i) => (
@@ -252,7 +256,8 @@ export function ListCard({
               </div>
             ))}
           </div>
-        </Modal>
+        </Modal>,
+        document.body,
       )}
     </>
   );

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { saleRowActions } from "./rowActions";
 import {
   FILED_UNKNOWN_TEXT,
   issuedText,
@@ -95,11 +96,19 @@ describe("จอ (อ่านซอร์ส)", () => {
 
   it("แท็บประวัติ: ปุ่มออกใบเทา + เหตุผลบนจอ (ไม่ใช่ title=) · ส่ง replacedBy ให้ใบอย่างย่อที่พิมพ์ซ้ำ", () => {
     const src = read(`${BAR}_components/HistoryTab.tsx`);
-    expect(src).toMatch(/disabled=\{busy \|\| Boolean\(issueWhy\)\}/);
+    // D244 — ปุ่มมาจาก lib/bar/rowActions: issueWhy / ใบเต็มรูปที่ยังใช้ / สิทธิ์ → เหตุผลของปุ่ม · จอปิดปุ่มตามเหตุผล
+    expect(src).toMatch(/disabled=\{busy \|\| Boolean\(a\.reason\)\}/);
+    expect(src).toMatch(/hasLiveInvoice: Boolean\(liveInv\), issueWhy, lockWhy \}/);
+    const acts = (p: object) => saleRowActions({ status: "ปกติ", rcptNo: null }, { canWrite: true, canConfig: true, hasLiveInvoice: false, issueWhy: null, lockWhy: null, ...p });
+    const why = (k: string, p: object) => acts(p).find((a) => a.key === k)?.reason;
+    expect(why("taxInvoice", { issueWhy: "เหตุ" })).toBe("เหตุ");
+    expect(why("taxInvoice", {})).toBeFalsy();
+    expect(why("void", { canConfig: false })).toBeTruthy();
+    expect(why("void", { hasLiveInvoice: true, lockWhy: "ล็อก" })).toBe("ล็อก");
+    expect(why("void", {})).toBeFalsy();
     expect(src).toContain("ออกใบกำกับภาษีเต็มรูปไม่ได้: {issueWhy}");
     expect(src).toContain("ยกเลิกใบไม่ได้: {voidWhy}");
     expect(src).toMatch(/replacedBy: taxInvoices\.find\(\(i\) => i\.saleNo === s\.sale_no && i\.status === "ปกติ"\)/);
-    expect(src).toMatch(/disabled=\{busy \|\| !boot\.canConfig \|\| Boolean\(liveInv\)\}/);
   });
 
   it("แท็บขาย: ปุ่มออกใบหลังรับเงิน ไม่ซ่อนเมื่อออกไม่ได้ (เทา + เหตุผล · Q10)", () => {

@@ -18,6 +18,10 @@ import { SkeletonText, Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
+import { IconEdit } from "@/lib/shared/icons";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
+import { barCustomerRowActions } from "@/lib/bar/rowActions";
 
 type CardData = {
   favMenuIds: string[];
@@ -51,6 +55,7 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
   const [card, setCard] = useState<CardData | null>(null);
 
   const canWrite = data.canWrite;
+  const phone = usePhone();
 
   async function run(fn: () => Promise<{ ok: boolean; error?: string }>, okText: string) {
     setBusy(true);
@@ -155,7 +160,25 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
         {shown.length === 0 && <Empty>— ยังไม่มีลูกค้า —</Empty>}
 
         <div className="space-y-2">
-          {shown.map((c) => (
+          {phone && shown.map((c, i) => (
+            <ListCard
+              key={c.customerId}
+              hint={i === 0}
+              title={<>{customerNameParts(c).head}{customerNameParts(c).paren && <span className="font-normal text-muted"> ({customerNameParts(c).paren})</span>}</>}
+              sub={c.note && <span className="text-warn">⚠ {c.note}</span>}
+              meta={c.taxId ? <Badge tone="neutral">มีเลขภาษี</Badge> : undefined}
+              onOpen={() => void openCard(c.customerId)}
+              openLabel={`${openId === c.customerId ? "ปิด" : "เปิด"}การ์ดลูกค้า ${customerNameParts(c).head}`}
+              actions={barCustomerRowActions(canWrite).map((a) => ({ ...a, icon: <IconEdit size={16} />, onClick: () => setEdit(c.customerId) }))}
+              below={openId === c.customerId && (
+                <div className="border-t border-line-soft px-3 pb-3">
+                  <CustomerCard boot={data} customer={c} card={card} busy={busy} onRun={run} onReload={() => loadCard(c.customerId, cardLimit)}
+                    onMore={() => loadCard(c.customerId, cardLimit + LIST_STEP.barCustomerSales)} moreBusy={cardBusy} />
+                </div>
+              )}
+            />
+          ))}
+          {!phone && shown.map((c) => (
             <div key={c.customerId} className="rounded-lg border border-line p-3">
               <div className="flex flex-wrap items-center gap-2">
                 {/* ★ ลำดับเดียวกับทุกหน้าจอ: ชื่อเล่นเป็นตัวเด่น ชื่อจริงอยู่ในวงเล็บ
@@ -172,11 +195,11 @@ export function CustomerTab({ boot, onReload }: { boot: BarBoot; onReload: () =>
                   <TextBtn tone="inherit" type="button" onClick={() => openCard(c.customerId)} className="text-muted underline">
                     {openId === c.customerId ? "ปิดการ์ด" : "เปิดการ์ด"}
                   </TextBtn>
-                  {canWrite && (
-                    <TextBtn tone="inherit" type="button" onClick={() => setEdit(c.customerId)} className="text-muted underline">
-                      แก้
+                  {barCustomerRowActions(canWrite).map((a) => (
+                    <TextBtn key={a.key} tone="inherit" type="button" onClick={() => setEdit(c.customerId)} className="text-muted underline">
+                      {a.label}
                     </TextBtn>
-                  )}
+                  ))}
                 </span>
               </div>
 
@@ -277,7 +300,7 @@ function CustomerCard({
             <div key={key} className="flex flex-wrap items-center gap-2 py-1 text-sm">
               <span className="text-ink">{v.name}</span>
               <span className="text-xs text-muted">
-                {v.qty} แก้ว{v.last ? ` · ล่าสุด ${v.last}` : ""}
+                {v.qty} แก้ว{v.last ? ` · ล่าสุด ${df.date(v.last)}` : ""}
               </span>
               {menuId && (
                 <TextBtn tone="inherit"

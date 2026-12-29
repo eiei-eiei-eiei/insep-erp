@@ -365,7 +365,7 @@ export function DashboardTab({
               <Empty>— ยังไม่มีบิลที่ปิดแล้วในช่วงนี้ —</Empty>
             ) : (
               <div className="overflow-x-auto">
-                <table className="tbl">
+                <table className="tbl tbl-cards">
                   <thead>
                     <tr>
                       <th>วันขาย</th>
@@ -385,13 +385,13 @@ export function DashboardTab({
                       const unpostBlock = refCns ? cnUnpostLockText(d.date, refCns, df.date) : unpostBlockReason(d.date, filedMonths, df.month);
                       return (
                         <tr key={d.date}>
-                          <td className="whitespace-nowrap text-ink">
+                          <td className="c-t whitespace-nowrap text-ink">
                             {weekdayShort(d.date)} {df.day(d.date)}
                             <div className="text-xs text-faint">{df.date(d.date)}</div>
                           </td>
-                          <td className="text-right">{d.bills}</td>
-                          <td className="text-right font-medium text-ink">{fmt(d.revenue)}</td>
-                          <td className="text-xs text-muted">
+                          <td className="c-k md:text-right" data-l="บิล">{d.bills}</td>
+                          <td className="c-a text-right font-medium text-ink">{fmt(d.revenue)}</td>
+                          <td className="c-s text-xs text-muted">
                             {d.methods.map((m) => (
                               <div key={m.method} className="whitespace-nowrap">
                                 {m.method} {fmt(m.revenue)} <span className="text-faint">({m.bills})</span>
@@ -404,11 +404,11 @@ export function DashboardTab({
                               <div className="whitespace-nowrap text-warn">{cnDayText(cnByDay(cnRows).get(d.date), fmt)}</div>
                             )}
                           </td>
-                          <td className={`text-right ${d.profit >= 0 ? "" : "text-crit"}`}>
+                          <td className={`c-k md:text-right ${d.profit >= 0 ? "" : "text-crit"}`} data-l="กำไร">
                             {fmt(d.profit)}
                             <div className="text-xs text-faint">{d.marginPct === null ? "—" : `${d.marginPct}%`}</div>
                           </td>
-                          <td className="whitespace-nowrap">
+                          <td className="c-x whitespace-nowrap">
                             {d.state === "posted" ? (
                               <div>
                                 <div className="flex items-center gap-2">
@@ -424,7 +424,7 @@ export function DashboardTab({
                                   </TextBtn>
                                 </div>
                                 {unpostBlock && (
-                                  <div className="mt-1 max-w-[18rem] whitespace-normal text-xs text-muted">{unpostBlock}</div>
+                                  <div className="mt-1 whitespace-normal text-xs text-muted md:max-w-[18rem]">{unpostBlock}</div>
                                 )}
                               </div>
                             ) : (
@@ -460,7 +460,7 @@ export function DashboardTab({
               <Empty>— ยังไม่มียอดในช่วงนี้ —</Empty>
             ) : (
               <div className="overflow-x-auto">
-                <table className="tbl">
+                <table className="tbl tbl-cards">
                   <thead>
                     <tr>
                       <th>ช่องทาง</th>
@@ -474,12 +474,12 @@ export function DashboardTab({
                   <tbody>
                     {channels.map((c) => (
                       <tr key={c.channel}>
-                        <td className="text-ink">{c.channel}</td>
-                        <td className="text-right">{c.bills}</td>
-                        <td className="text-right">{fmt(c.revenue)}</td>
-                        <td className="text-right">{fmt(c.cost)}</td>
-                        <td className={`text-right ${c.profit >= 0 ? "" : "text-crit"}`}>{fmt(c.profit)}</td>
-                        <td className="text-right">{c.marginPct === null ? "—" : `${c.marginPct}%`}</td>
+                        <td className="c-t text-ink">{c.channel}</td>
+                        <td className="c-s md:text-right"><span className="md:hidden">บิล </span>{c.bills}</td>
+                        <td className="c-a text-right">{fmt(c.revenue)}</td>
+                        <td className="c-k md:text-right" data-l="ต้นทุน">{fmt(c.cost)}</td>
+                        <td className={`c-k md:text-right ${c.profit >= 0 ? "" : "text-crit"}`} data-l="กำไร">{fmt(c.profit)}</td>
+                        <td className="c-k md:text-right" data-l="อัตรา">{c.marginPct === null ? "—" : `${c.marginPct}%`}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -509,7 +509,7 @@ export function DashboardTab({
               <Empty>— ยังไม่มียอด —</Empty>
             ) : (
               <div className="overflow-x-auto">
-                <table className="tbl">
+                <table className="tbl tbl-cards">
                   <thead>
                     <tr>
                       <th>เมนู</th>
@@ -521,10 +521,10 @@ export function DashboardTab({
                   <tbody>
                     {tops.map((t) => (
                       <tr key={t.menuId ?? t.menuName}>
-                        <td className="text-ink">{t.menuName}</td>
-                        <td className="text-right">{t.qty}</td>
-                        <td className="text-right">{fmt(t.revenue)}</td>
-                        <td className="text-right">{fmt(t.profit)}</td>
+                        <td className="c-t text-ink">{t.menuName}</td>
+                        <td className="c-k md:text-right" data-l="ขายได้">{t.qty}</td>
+                        <td className="c-a text-right">{fmt(t.revenue)}</td>
+                        <td className="c-k md:text-right" data-l="กำไร">{fmt(t.profit)}</td>
                       </tr>
                     ))}
                   </tbody>

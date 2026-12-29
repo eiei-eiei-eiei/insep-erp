@@ -61,7 +61,7 @@ export function PlanPanel({
     voidSaver.run(() => voidInstallmentInvoiceAction(entityId, order.quNo, i.seq), `ยกเลิกใบแจ้งหนี้งวดที่ ${i.seq} แล้ว`, onChanged);
   }
 
-  const btn = "rounded border px-2 py-1 text-[11px] font-semibold transition whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50";
+  const btn = "rounded border px-2 py-1 text-[11px] font-semibold transition whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-[44px] pointer-coarse:px-3";
   // D184 — สีชุดเดียวกับ <Button> ทั้งแอป (ขนาดเล็กพิเศษของการ์ดงวดคงเดิม)
   const sec = `${btn} ${BTN_TONE.secondary}`;
   const pri = `${btn} ${BTN_TONE.primary}`;
@@ -77,23 +77,24 @@ export function PlanPanel({
           </span>
         </span>
       </div>
+      {/* D244 — มือถือ: งวดละกล่อง (ชื่อ · % · ยอด บรรทัดแรก → สถานะ → ปุ่ม) ไม่ต้องเลื่อนขวาถึงเจอปุ่มรับชำระ · จอคอมเป็นตารางเดิม */}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[520px]">
-          <tbody>
+        <table className="w-full max-md:block md:min-w-[520px]">
+          <tbody className="max-md:block">
             {plan.map((i) => {
               const pay = pays.find((p) => p.installmentSeq === i.seq);
               const isNext = !closed && next?.seq === i.seq;
               return (
-                <tr key={i.seq} className="border-t border-line align-top">
-                  <td className="w-[34%] py-1 pr-2 text-ink">
+                <tr key={i.seq} className="border-t border-line align-top max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto_auto] max-md:gap-x-2 max-md:py-1.5">
+                  <td className="py-1 pr-2 text-ink max-md:py-0 max-md:font-semibold md:w-[34%]">
                     งวดที่ {i.seq} {i.label}
                     {/* 🪤 ชื่องวดมักเป็น "ส่งของ" อยู่แล้ว — ป้ายต้องไม่ซ้ำคำเดียวกัน */}
                     {i.shipPoint && !isSent(order.status) && <span className="ml-1 text-faint">· จุดส่งของ</span>}
                   </td>
                   {/* % ของยอดจริง (ไม่ใช่ % ที่กรอก) — รับไม่เท่ายอดงวดแล้วยอดเปลี่ยน % ที่กรอกไว้จะโกหก */}
-                  <td className="w-[8%] py-1 text-right text-muted">{shownPercent(i.amount, net)}</td>
-                  <td className="w-[14%] py-1 text-right font-semibold text-ink">฿{fmt(i.amount)}</td>
-                  <td className="py-1 pl-3 text-muted">
+                  <td className="py-1 text-right text-muted max-md:py-0 md:w-[8%]">{shownPercent(i.amount, net)}</td>
+                  <td className="py-1 text-right font-semibold text-ink max-md:py-0 md:w-[14%]">฿{fmt(i.amount)}</td>
+                  <td className="py-1 pl-3 text-muted max-md:col-span-full max-md:py-0 max-md:pl-0">
                     {i.paid ? (
                       <span className="text-ok">
                         รับแล้ว{pay?.docDate ? ` ${d.date(pay.docDate)}` : ""}{pay?.method ? ` · ${pay.method}` : ""}
@@ -107,8 +108,8 @@ export function PlanPanel({
                       <span className="text-faint">ยังไม่ถึง</span>
                     )}
                   </td>
-                  <td className="py-1 text-right">
-                    <div className="flex flex-wrap justify-end gap-1">
+                  <td className="py-1 text-right max-md:col-span-full max-md:py-0">
+                    <div className="flex flex-wrap justify-end gap-1 max-md:mt-1 max-md:justify-start max-md:gap-2 max-md:empty:hidden">
                       {i.paid && <button className={sec} onClick={() => onPrint(`tax-invoice-installment:${i.seq}`)}>ใบเสร็จ</button>}
                       {!i.paid && i.invNo && <button className={sec} onClick={() => onPrint(`invoice-installment:${i.seq}`)}>ใบแจ้งหนี้</button>}
                       {/* D235 — พนักงานขายเห็นปุ่มเทา (เหตุผลใต้ตาราง) · หัวหน้ากดได้ */}
@@ -129,7 +130,7 @@ export function PlanPanel({
         <p className="mt-1 text-xs text-muted">{managerOnlyText(["voidInstallmentInvoice"])}</p>
       )}
       {!closed && (
-        <div className="mt-1 flex flex-wrap gap-1 border-t border-line pt-1">
+        <div className="mt-1 flex flex-wrap gap-1 border-t border-line pt-1 max-md:gap-2 max-md:pt-2">
           {canWrite && next && <button className={sec} onClick={() => setReplan(true)}>ปรับงวด</button>}
           {canWrite && !isSent(order.status) && <button className={sec} onClick={onShipNow}>ส่งคลังตอนนี้</button>}
           {order.invNo && <button className={sec} onClick={() => onPrint("invoice")}>ใบแจ้งหนี้/ใบส่งสินค้า</button>}
@@ -141,9 +142,8 @@ export function PlanPanel({
         </div>
       )}
 
-      {/* D226 (B3) — ป๊อปอัพทั้ง 2 ไปวางที่ body (portal): PlanPanel ถูกวาด 2 ที่ (แถวตารางจอคอม `hidden md:block` +
-          การ์ดมือถือ `md:hidden`) · เดิมป๊อปอัพอยู่ในกรอบนั้น ⇒ เปิดค้างแล้วย่อ/ขยายจอข้าม md ป๊อปอัพหายไปกับกรอบ
-          แต่ Modal ยังล็อกเลื่อนหน้า (body overflow hidden) จนกว่าจะกด Esc · อยู่ที่ body = ไม่หายตามกรอบ */}
+      {/* D226 (B3) — ป๊อปอัพทั้ง 2 ไปวางที่ body (portal): PlanPanel อยู่ในการ์ด/แถวตาราง (กรอบ overflow) ·
+          D244: จอวาดการ์ดหรือตารางอย่างเดียว (`usePhone`) ย่อขยายข้าม md = ถอดทั้งป๊อปอัพ หน้าไม่ล็อกเลื่อนค้าง */}
       {invoiceFor && createPortal(
         <InstallmentInvoiceDialog
           order={order}

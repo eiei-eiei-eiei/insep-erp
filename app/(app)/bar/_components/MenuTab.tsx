@@ -21,6 +21,10 @@ import { MenuOrderEditor } from "./MenuOrderEditor";
 import { menuRemoveState, menuRemoveNotes, deleteBlockedShort, menuDeleteConfirm, menuToggleDoneText, menuDeletedText, inactiveToggleLabel } from "@/lib/bar/menuRemove";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { IconEdit, IconEye, IconEyeOff, IconTrash } from "@/lib/shared/icons";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
+import { barMenuRowActions, type BarMenuActionKey } from "@/lib/bar/rowActions";
 
 const MODE_LABEL: Record<string, string> = {
   recipe: "มีสูตร",
@@ -53,6 +57,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
 
   const canWrite = data.canWrite;
   // 🪤 D138 — เมนูที่ปิดใช้ไม่ขึ้นหน้าขายแล้ว ไม่ต้องเตือนให้ตั้งต้นทุน
+  const phone = usePhone();
   const unset = unsetMenus(data.menus.filter((m) => m.active !== false));
   const inactiveCount = data.menus.filter((m) => m.active === false).length;
 
@@ -144,6 +149,31 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
       usageLoading,
     );
 
+  // D244 — ปุ่ม + สิทธิ์ตัดสินที่ lib/bar/rowActions (จอคอม · ปัด · ⋮ ลิสต์เดียวกัน)
+  const actionsOf = (m: (typeof shown)[number]) => {
+    const does: Record<BarMenuActionKey, { icon: React.ReactNode; onClick: () => void; cls: string }> = {
+      edit: { icon: <IconEdit size={16} />, onClick: () => setEdit(m.menuId), cls: "text-muted underline" },
+      toggle: { icon: m.active === false ? <IconEye size={16} /> : <IconEyeOff size={16} />, onClick: () => void toggleActive(m), cls: "ml-3 text-muted underline disabled:opacity-40" },
+      delete: { icon: <IconTrash size={16} />, onClick: () => void removeMenu(m), cls: "ml-3 text-crit underline disabled:text-faint disabled:no-underline" },
+    };
+    return barMenuRowActions(removeStateOf(m), canWrite).map((a) => ({ ...a, ...does[a.key], disabled: busy && a.key !== "edit" }));
+  };
+  const costOf = (m: (typeof shown)[number]) =>
+    lineCost({ menuId: m.menuId, menuName: m.name, qty: 1, price: m.price }, data.menus, data.items, refsOf(data));
+  /** ใต้ชื่อเมนู: สูตร · โน้ต · แก้ว · สร้างให้ใคร */
+  const notesOf = (m: (typeof shown)[number]) => (
+    <>
+      {/* D127 — ผู้ใช้ขอ: แสดงทั้งชื่อช่องเหล้าประจำบ้านและขวดที่ช่องชี้อยู่ตอนนี้ */}
+      {m.recipe.length > 0 && (
+        <div className="text-xs text-muted">{recipeText(m.recipe, data.items, refsOf(data))}</div>
+      )}
+      {m.note && <div className="text-xs text-muted">{m.note}</div>}
+      {m.glass && <div className="text-xs text-faint">แก้ว: {m.glass}</div>}
+      {/* D111 — เดิมเก็บไว้ใน DB แต่ไม่มีหน้าจอไหนแสดงเลย (ตระกูล D74/D101) */}
+      {ownerOf(m) && <div className="text-xs text-muted">สร้างให้: {ownerOf(m)}</div>}
+    </>
+  );
+
   return (
     <div className="space-y-4">
       {confirmNode}
@@ -212,6 +242,36 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
         {menuRemoveNotes(shown.map(removeStateOf)).map((n) => (
           <p key={n} className="mb-2 text-xs text-faint">{n}</p>
         ))}
+        {phone ? (
+          <div>
+            {shown.map((m, i) => {
+              const mode = menuMode(m);
+              const warn = menuWarning(m);
+              return (
+                <ListCard
+                  key={m.menuId}
+                  flat
+                  hint={i === 0}
+                  title={m.name}
+                  amount={fmt(m.price)}
+                  sub={catName(m.categoryId)}
+                  meta={data.canSeeCost ? `ทุน ${fmt(costOf(m))}${m.price > 0 ? ` · กำไร ${fmt(m.price - costOf(m))}` : ""}` : undefined}
+                  faded={m.active === false}
+                  onOpen={canWrite ? () => setEdit(m.menuId) : undefined}
+                  openLabel={`แก้เมนู ${m.name}`}
+                  actions={actionsOf(m)}
+                >
+                  {notesOf(m)}
+                  <span className="mt-1 flex flex-wrap gap-1">
+                    <Badge tone={mode === "unset" ? "warn" : "neutral"}>{MODE_LABEL[mode]}</Badge>
+                    {m.active === false && <Badge tone="neutral">ปิดใช้ · ไม่ขึ้นหน้าขาย</Badge>}
+                  </span>
+                  {warn && mode !== "unset" && <div className="text-xs text-warn">{warn}</div>}
+                </ListCard>
+              );
+            })}
+          </div>
+        ) : (
         <div className="overflow-x-auto">
           <table className="tbl">
             <thead>
@@ -227,12 +287,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
             </thead>
             <tbody>
               {shown.map((m) => {
-                const cost = lineCost(
-                  { menuId: m.menuId, menuName: m.name, qty: 1, price: m.price },
-                  data.menus,
-                  data.items,
-                  refsOf(data),
-                );
+                const cost = costOf(m);
                 const warn = menuWarning(m);
                 const inactive = m.active === false;
                 const rm = removeStateOf(m);
@@ -245,14 +300,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
                           <Badge tone="neutral">ปิดใช้ · ไม่ขึ้นหน้าขาย</Badge>
                         </span>
                       )}
-                      {/* D127 — ผู้ใช้ขอ: แสดงทั้งชื่อช่องเหล้าประจำบ้านและขวดที่ช่องชี้อยู่ตอนนี้ */}
-                      {m.recipe.length > 0 && (
-                        <div className="text-xs text-muted">{recipeText(m.recipe, data.items, refsOf(data))}</div>
-                      )}
-                      {m.note && <div className="text-xs text-muted">{m.note}</div>}
-                      {m.glass && <div className="text-xs text-faint">แก้ว: {m.glass}</div>}
-                      {/* D111 — เดิมเก็บไว้ใน DB แต่ไม่มีหน้าจอไหนแสดงเลย (ตระกูล D74/D101) */}
-                      {ownerOf(m) && <div className="text-xs text-muted">สร้างให้: {ownerOf(m)}</div>}
+                      {notesOf(m)}
                     </td>
                     <td className="text-sm">{catName(m.categoryId)}</td>
                     <td className="text-right">{fmt(m.price)}</td>
@@ -265,31 +313,11 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
                       {warn && menuMode(m) !== "unset" && <div className="text-xs text-warn">{warn}</div>}
                     </td>
                     <td className="whitespace-nowrap text-right text-xs">
-                      {canWrite && (
-                        <TextBtn tone="inherit" type="button" onClick={() => setEdit(m.menuId)} className="text-muted underline">
-                          แก้
+                      {actionsOf(m).map((a) => (
+                        <TextBtn key={a.key} tone="inherit" type="button" disabled={a.disabled || Boolean(a.reason)} onClick={a.onClick} className={a.cls}>
+                          {a.label}
                         </TextBtn>
-                      )}
-                      {rm.showToggle && (
-                        <TextBtn tone="inherit"
-                          type="button"
-                          disabled={busy}
-                          onClick={() => void toggleActive(m)}
-                          className="ml-3 text-muted underline disabled:opacity-40"
-                        >
-                          {rm.toggleLabel}
-                        </TextBtn>
-                      )}
-                      {rm.showDelete && (
-                        <TextBtn tone="inherit"
-                          type="button"
-                          disabled={busy || rm.deleteBlocked !== null}
-                          onClick={() => void removeMenu(m)}
-                          className="ml-3 text-crit underline disabled:text-faint disabled:no-underline"
-                        >
-                          ลบ
-                        </TextBtn>
-                      )}
+                      ))}
                       {rm.showDelete && rm.deleteBlocked !== null && (
                         <div className="text-xs text-faint">{deleteBlockedShort(rm.deleteBlocked)}</div>
                       )}
@@ -300,6 +328,7 @@ export function MenuTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pro
             </tbody>
           </table>
         </div>
+        )}
         {shown.length === 0 && <Empty>— ไม่พบเมนู —</Empty>}
       </Card>
 

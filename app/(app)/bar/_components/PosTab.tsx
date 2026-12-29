@@ -40,6 +40,9 @@ import {
 import { CustomerModal } from "./CustomerModal";
 import { RecipeEditor } from "./RecipeEditor";
 import { BilledLineRow, EditBillCustomer } from "./BilledLines";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
+import { lineKeys, trayRowActions, voidLineConfirm, type TrayActionKey } from "@/lib/bar/rowActions";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { Button } from "@/lib/shared/page";
@@ -121,6 +124,13 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
     return () => clearTimeout(t);
   }, [lastAdded]);
   const [sheet, setSheet] = useState(false);
+  /** D244 — รายการที่เพิ่งเอาออกจากถาด → ปุ่ม "เลิกทำ" ครู่หนึ่ง (ปัดพลาดง่ายกว่ากดปุ่ม · ไม่ถามก่อนเพราะยังไม่แตะ DB) */
+  const [dropped, setDropped] = useState<{ key: string; line: CartLine; at: number } | null>(null);
+  useEffect(() => {
+    if (!dropped) return;
+    const t = setTimeout(() => setDropped(null), 8000);
+    return () => clearTimeout(t);
+  }, [dropped]);
   const [paying, setPaying] = useState(false);
   const [newMenu, setNewMenu] = useState(false);
   const [cardMenu, setCardMenu] = useState<string | null>(null);
@@ -300,6 +310,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
   // ★ หน้าขายอยู่คนละแท็บกับที่ตั้งค่า จึงต้องบอกด้วยว่าไปตั้งที่ไหน
   const ppError = promptPayError(ppTarget, { showWhere: true });
   const trayQty = tray.reduce((s, l) => s + l.qty, 0);
+  const trayKeys = lineKeys(tray);
   /** D112 — จำนวนที่รอส่งต่อเมนู → ตัวเลขบนการ์ด */
   const pendingByMenu = new Map<string, number>();
   for (const l of tray) if (l.menuId) pendingByMenu.set(l.menuId, (pendingByMenu.get(l.menuId) ?? 0) + l.qty);
@@ -319,14 +330,25 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
     //    ★ คงจังหวะ "ส่งเข้าบิล" ไว้ในแผงตามเดิม (D96 — ตรวจก่อนของถูกตัดสต็อก)
     setLastAdded({ name: m.name, at: Date.now() });
   }
-  const bump = (i: number, by: number) =>
-    key &&
-    setTray(key, (p) =>
-      p.map((x, j) => (j === i ? { ...x, qty: x.qty + by } : x)).filter((x) => x.qty > 0),
-    );
+  const dropLine = (i: number) => {
+    const line = rawTray[i];
+    if (!key || !line) return;
+    setTray(key, (p) => p.filter((_, j) => j !== i));
+    setDropped({ key, line, at: i });
+  };
+  const undoDrop = () => {
+    if (!dropped) return;
+    setTray(dropped.key, (p) => mergeCart([...p.slice(0, dropped.at), dropped.line, ...p.slice(dropped.at)]));
+    setDropped(null);
+  };
+  const bump = (i: number, by: number) => {
+    if (!key) return;
+    // กด − จนเหลือ 0 = เอาออก (มีเลิกทำเหมือนกัน)
+    if ((rawTray[i]?.qty ?? 0) + by <= 0) { dropLine(i); return; }
+    setTray(key, (p) => p.map((x, j) => (j === i ? { ...x, qty: x.qty + by } : x)));
+  };
   const setQty = (i: number, qty: number) =>
     key && setTray(key, (p) => p.map((x, j) => (j === i ? { ...x, qty: Math.max(1, qty) } : x)));
-  const dropLine = (i: number) => key && setTray(key, (p) => p.filter((_, j) => j !== i));
   const patchLine = (i: number, patch: Partial<CartLine>) =>
     key && setTray(key, (p) => p.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const setDiscount = (v: DiscountInput) => key && setDiscounts((p) => ({ ...p, [key]: v }));
@@ -874,11 +896,21 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                               ),
                             )
                           }
-                          onVoid={() =>
-                            run(() => voidLineAction(entityId, { saleNo: sale.saleNo, lineNo: l.lineNo }), "ยกเลิกรายการแล้ว")
-                          }
+                          onVoid={async () => {
+                            const ok = await ask(voidLineConfirm({
+                              qty: l.qty, name: l.menuName, saleLabel: sale.tabName || sale.saleNo, isComp: l.isComp, amountText: fmt(l.amount), closed: false,
+                            }));
+                            if (ok) await run(() => voidLineAction(entityId, { saleNo: sale.saleNo, lineNo: l.lineNo }), "ยกเลิกรายการแล้ว");
+                          }}
                         />
                       ))}
+                  </div>
+                )}
+
+                {dropped && dropped.key === key && (
+                  <div role="status" className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-raised px-3 py-1 text-sm text-muted">
+                    <span className="min-w-0 break-words">เอา {dropped.line.menuName} ออกแล้ว</span>
+                    <TextBtn tone="brand" type="button" onClick={undoDrop} className="shrink-0 text-sm font-semibold">เลิกทำ</TextBtn>
                   </div>
                 )}
 
@@ -892,8 +924,10 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
                     </div>
                     {tray.map((l, i) => (
                       <TrayRow
-                        key={i}
+                        key={trayKeys[i]}
                         line={l}
+                        canWrite={canWrite}
+                        hint={i === 0}
                         pct={rawTray[i]?.lineDiscountPct ?? null}
                         onBump={(by) => bump(i, by)}
                         onQty={(v) => setQty(i, v)}
@@ -1122,10 +1156,13 @@ function Row({ label, value, bold }: { label: string; value: string; bold?: bool
  *    (ค่าที่มีผลจริงต้องมองเห็นเสมอ — ตระกูล D80)
  */
 function TrayRow({
-  line, pct, onBump, onQty, onPatch, onDrop,
+  line, pct, canWrite, hint, onBump, onQty, onPatch, onDrop,
 }: {
   /** บรรทัดที่ผ่าน `resolveLines()` แล้ว — `lineDiscount` เป็นบาทเสมอ */
   line: CartLine;
+  canWrite: boolean;
+  /** แถวแรก — ใบ้ให้เห็นว่าปัดได้ (ครั้งเดียวต่อเครื่อง) */
+  hint: boolean;
   /** % ที่ผู้ใช้กรอกไว้ (ถ้ามี) — มาจากของดิบในถาด ไม่ใช่จากบรรทัดที่คิดแล้ว */
   pct: number | null;
   onBump: (by: number) => void;
@@ -1136,37 +1173,131 @@ function TrayRow({
   const [open, setOpen] = useState(false);
   const disc = line.lineDiscount ?? 0;
   const mode: "baht" | "pct" = pct != null ? "pct" : "baht";
+  const phone = usePhone();
+  const stepper = (
+    <div className="flex shrink-0 items-center rounded-lg bg-card">
+      <TextBtn tone="inherit"
+        type="button"
+        onClick={() => onBump(-1)}
+        aria-label="ลดจำนวน"
+        className="grid h-8 w-8 place-items-center rounded-l-lg text-muted hover:bg-raised hover:text-ink"
+      >
+        −
+      </TextBtn>
+      <span className="w-7 text-center tabular-nums text-ink">{line.qty}</span>
+      <TextBtn tone="inherit"
+        type="button"
+        onClick={() => onBump(1)}
+        aria-label="เพิ่มจำนวน"
+        className="grid h-8 w-8 place-items-center rounded-r-lg text-muted hover:bg-raised hover:text-ink"
+      >
+        ＋
+      </TextBtn>
+    </div>
+  );
+  /* ร่องรอยของสิ่งที่ซ่อนอยู่หลัง ⋯ / หลังการปัด */
+  const marks = (
+    <>
+      {line.isComp && <span className="ml-1 text-xs font-normal text-muted">· แถม</span>}
+      {!line.isComp && disc > 0 && (
+        <span className="ml-1 text-xs font-normal text-warn">
+          · ลด {pct != null ? `${pct}% (${fmt(disc)})` : fmt(disc)}
+        </span>
+      )}
+    </>
+  );
+  // D244 — มือถือ: ปัด = ส่วนลด · แถม · เอาออก (ลิสต์เดียวกับ ⋮ · lib/bar/rowActions)
+  const does: Record<TrayActionKey, { icon: React.ReactNode; onClick: () => void }> = {
+    discount: { icon: <IconMoney size={16} />, onClick: () => setOpen(true) },
+    comp: { icon: <IconCheck size={16} />, onClick: () => onPatch({ isComp: !line.isComp }) },
+    drop: { icon: <IconTrash size={16} />, onClick: onDrop },
+  };
+
+  const panel = open && (
+    <div className="mt-1 flex flex-wrap items-center gap-2 rounded bg-card px-2 py-1.5 text-xs">
+      <span className="text-muted">จำนวน</span>
+      <div className="w-16">
+        <NumBox value={line.qty} onChange={(v) => v !== "" && onQty(v)} />
+      </div>
+      <span className="text-muted">ส่วนลด</span>
+      <div className="w-24">
+        {/* 🚨 ช่องเดียวสองความหมาย — ค่าที่กรอกต้องสลับตามหน่วยที่เลือก
+            ไม่งั้นเปลี่ยนจาก "50 บาท" เป็นโหมด % แล้วกลายเป็น "ลด 50%" เงียบ ๆ */}
+        <NumBox
+          value={mode === "pct" ? (pct ?? 0) : disc}
+          onChange={(v) => {
+            const n = v === "" ? 0 : Math.max(0, v);
+            if (mode === "pct") onPatch({ lineDiscountPct: n || null });
+            else onPatch({ lineDiscount: n, lineDiscountPct: null });
+          }}
+          blankZero
+        />
+      </div>
+      <div className="flex overflow-hidden rounded border border-line">
+        {(["baht", "pct"] as const).map((m) => (
+          <TextBtn tone="inherit"
+            key={m}
+            type="button"
+            onClick={() =>
+              m === "pct"
+                ? onPatch({ lineDiscountPct: pct ?? 0, lineDiscount: 0 })
+                : onPatch({ lineDiscountPct: null, lineDiscount: disc })
+            }
+            className={`px-2 py-1 ${mode === m ? "bg-brand text-on-brand" : "text-muted"}`}
+          >
+            {m === "baht" ? "บาท" : "%"}
+          </TextBtn>
+        ))}
+      </div>
+      <label className="flex items-center gap-1 text-muted">
+        <input
+          type="checkbox"
+          checked={Boolean(line.isComp)}
+          onChange={(e) => onPatch({ isComp: e.target.checked })}
+        />
+        แถม (ยอด 0 แต่ต้นทุนยังนับ)
+      </label>
+      <Button
+        type="button"
+        onClick={onDrop}
+        tone="danger" className="ml-auto"
+      >
+        <IconTrash size={13} /> เอาออก
+      </Button>
+    </div>
+  );
+
+  if (phone) {
+    return (
+      <div className="mb-1.5 last:mb-0">
+        <ListCard
+          hint={hint}
+          title={
+            <div className="flex items-center gap-2">
+              {stepper}
+              <div className="min-w-0 break-words">
+                {line.menuName}
+                <div className="tnum">{fmt(lineAmount(line))}{marks}</div>
+              </div>
+            </div>
+          }
+          menuTitle={line.menuName}
+          onOpen={canWrite ? () => setOpen((v) => !v) : undefined}
+          openLabel={`ปรับส่วนลด / ของแถม ${line.menuName}`}
+          actions={trayRowActions(line, canWrite).map((a) => ({ ...a, ...does[a.key] }))}
+          below={panel}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="border-b border-line/50 py-1 last:border-0">
       <div className="flex items-center gap-2 text-sm">
-        <div className="flex items-center rounded-lg bg-card">
-          <TextBtn tone="inherit"
-            type="button"
-            onClick={() => onBump(-1)}
-            aria-label="ลดจำนวน"
-            className="grid h-8 w-8 place-items-center rounded-l-lg text-muted hover:bg-raised hover:text-ink"
-          >
-            −
-          </TextBtn>
-          <span className="w-7 text-center tabular-nums text-ink">{line.qty}</span>
-          <TextBtn tone="inherit"
-            type="button"
-            onClick={() => onBump(1)}
-            aria-label="เพิ่มจำนวน"
-            className="grid h-8 w-8 place-items-center rounded-r-lg text-muted hover:bg-raised hover:text-ink"
-          >
-            ＋
-          </TextBtn>
-        </div>
+        {stepper}
         <span className="flex-1 text-ink">
           {line.menuName}
-          {/* ร่องรอยของสิ่งที่ซ่อนอยู่หลัง ⋯ */}
-          {line.isComp && <span className="ml-1 text-xs text-muted">· แถม</span>}
-          {!line.isComp && disc > 0 && (
-            <span className="ml-1 text-xs text-warn">
-              · ลด {pct != null ? `${pct}% (${fmt(disc)})` : fmt(disc)}
-            </span>
-          )}
+          {marks}
         </span>
         <span className="w-16 text-right text-ink">{fmt(lineAmount(line))}</span>
         <TextBtn tone="inherit"
@@ -1179,59 +1310,7 @@ function TrayRow({
         </TextBtn>
       </div>
 
-      {open && (
-        <div className="mt-1 flex flex-wrap items-center gap-2 rounded bg-card px-2 py-1.5 text-xs">
-          <span className="text-muted">จำนวน</span>
-          <div className="w-16">
-            <NumBox value={line.qty} onChange={(v) => v !== "" && onQty(v)} />
-          </div>
-          <span className="text-muted">ส่วนลด</span>
-          <div className="w-24">
-            {/* 🚨 ช่องเดียวสองความหมาย — ค่าที่กรอกต้องสลับตามหน่วยที่เลือก
-                ไม่งั้นเปลี่ยนจาก "50 บาท" เป็นโหมด % แล้วกลายเป็น "ลด 50%" เงียบ ๆ */}
-            <NumBox
-              value={mode === "pct" ? (pct ?? 0) : disc}
-              onChange={(v) => {
-                const n = v === "" ? 0 : Math.max(0, v);
-                if (mode === "pct") onPatch({ lineDiscountPct: n || null });
-                else onPatch({ lineDiscount: n, lineDiscountPct: null });
-              }}
-              blankZero
-            />
-          </div>
-          <div className="flex overflow-hidden rounded border border-line">
-            {(["baht", "pct"] as const).map((m) => (
-              <TextBtn tone="inherit"
-                key={m}
-                type="button"
-                onClick={() =>
-                  m === "pct"
-                    ? onPatch({ lineDiscountPct: pct ?? 0, lineDiscount: 0 })
-                    : onPatch({ lineDiscountPct: null, lineDiscount: disc })
-                }
-                className={`px-2 py-1 ${mode === m ? "bg-brand text-on-brand" : "text-muted"}`}
-              >
-                {m === "baht" ? "บาท" : "%"}
-              </TextBtn>
-            ))}
-          </div>
-          <label className="flex items-center gap-1 text-muted">
-            <input
-              type="checkbox"
-              checked={Boolean(line.isComp)}
-              onChange={(e) => onPatch({ isComp: e.target.checked })}
-            />
-            แถม (ยอด 0 แต่ต้นทุนยังนับ)
-          </label>
-          <Button
-            type="button"
-            onClick={onDrop}
-            tone="danger" className="ml-auto"
-          >
-            <IconTrash size={13} /> เอาออก
-          </Button>
-        </div>
-      )}
+      {panel}
     </div>
   );
 }

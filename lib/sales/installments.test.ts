@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { orderRowActions, type OrderActionKey } from "./rowActions";
 import { reverseCalcPrint } from "./calc";
 import { readdirSync, readFileSync } from "node:fs";
 import {
@@ -313,15 +314,20 @@ describe("S16 หน้าจอ/เอกสาร (D147)", () => {
     expect(paymentForDoc("tax-invoice-installment:3", pays)).toBeNull();
   });
   it("ออเดอร์แบ่งงวดไม่โชว์ปุ่มรับเงินแบบเดิม (server ปฏิเสธอยู่แล้ว — ปุ่มที่กดแล้วพังห้ามมี)", () => {
+    // D244 — ลิสต์ปุ่มอยู่ lib/sales/rowActions (ไล่ทุกสถานะใน rowActions.test) · ที่นี่ล็อกว่าปุ่มไหนยิง action ไหน และเป็นปุ่มเดิมที่แผนงวดปิดจริง
     const src = readFileSync("app/(app)/sales/_components/OrdersTab.tsx", "utf8");
-    for (const a of ["ISSUE_INVOICE_DEPOSIT\"", "action: \"DEPOSIT_AND_SEND\" })}>รับมัดจำ", "PAY_BALANCE\" })}", "FULL_PAYMENT_LATER\" })}"]) {
-      const at = src.indexOf(a);
-      expect(at, a).toBeGreaterThan(0);
+    const gates: [OrderActionKey, string, string][] = [
+      ["invoiceFull", "ISSUE_INVOICE_FULL", "รอคอนเฟิร์ม"], ["sendCredit", "SEND_TO_WH", "รอคอนเฟิร์ม"],
+      ["depositSend", "DEPOSIT_AND_SEND", "รอชำระมัดจำ"], ["fullSend", "FULL_PAYMENT_AND_SEND", "รอชำระเงิน (จ่ายเต็ม)"],
+      ["payBalance", "PAY_BALANCE", "ส่งของแล้วรอชำระยอดค้าง"], ["payLater", "FULL_PAYMENT_LATER", "ส่งของแล้วรอชำระเงินเต็มจำนวน"],
+    ];
+    for (const [key, action, status] of gates) {
+      expect(src, key).toMatch(new RegExp(`${key}: \\{[^\\n]*onClick: pay\\("${action}"\\)`));
+      const has = (installments: unknown[]) =>
+        orderRowActions({ status, netPayable: 100, grandTotal: 100, outstandingBalance: 100, installments }, { canWrite: true, canConfig: true, isVat: true }).some((a) => a.key === key);
+      expect(has([]), key).toBe(true);
+      expect(has([{}]), key).toBe(false);
     }
-    // ทุกเงื่อนไขของปุ่มรับเงินแบบเดิมต้องมี !hasPlan(o)
-    const legacyGates = [...src.matchAll(/\{canWrite && o\.status[^\n]*?&& \(\r?\n/g)].map((m) => m[0]);
-    expect(legacyGates.length).toBeGreaterThanOrEqual(5);
-    for (const g of legacyGates) expect(g, g).toMatch(/hasPlan\(o\)/);
   });
   it("เอกสารรายงวด: ผู้ไม่จด VAT ห้ามมีคำว่าใบกำกับภาษี (ม.86/13)", () => {
     const src = readFileSync("app/(app)/sales/_components/print.ts", "utf8");

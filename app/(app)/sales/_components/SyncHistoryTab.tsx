@@ -68,7 +68,7 @@ export function SyncHistoryTab({ active }: { active: boolean }) {
         <LoadError err onRetry={refresh} what="ประวัติเชื่อมระบบ" />
       ) : (
         <div className="overflow-x-auto">
-          <table className="tbl min-w-[640px]">
+          <table className="tbl tbl-cards md:min-w-[640px]">
             <thead>
               <tr>
                 <th>เวลา</th>
@@ -81,10 +81,10 @@ export function SyncHistoryTab({ active }: { active: boolean }) {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} className="border-b">
-                  <td className="whitespace-nowrap text-faint">{d.dateTime(r.createdAt)}</td>
-                  <td>{ACTION_LABEL[r.action] ?? r.action}</td>
-                  <td className="whitespace-nowrap font-mono text-xs text-muted">{r.key}</td>
-                  <td className="text-center">
+                  <td className="c-s whitespace-nowrap text-faint">{d.dateTime(r.createdAt)}</td>
+                  <td className="c-t">{ACTION_LABEL[r.action] ?? r.action}</td>
+                  <td className="font-mono text-xs text-muted md:whitespace-nowrap">{r.key}</td>
+                  <td className="c-a text-center">
                     <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${r.status === "ok" ? "bg-ok-bg text-ok" : r.status === "duplicate" ? "bg-line text-faint" : "bg-crit-bg text-crit"}`}>
                       {r.status === "ok" ? "สำเร็จ" : r.status === "duplicate" ? "ข้าม (ซ้ำ)" : "ล้มเหลว"}
                     </span>

@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { orderRowActions } from "./rowActions";
 import { readFileSync } from "node:fs";
 import { cancelledDocTypes, docNoOf, voidedPaymentDocTypes, CANCEL_ORDER_DETAIL, type CancelledDocSource } from "./cancelledDocs";
 import type { Installment } from "./installments";
@@ -90,7 +91,10 @@ describe("S18 cancelledDocTypes — ออเดอร์แบ่งงวด",
 describe("S18 หน้าจอ — ปุ่มกับคำอธิบายตรงกัน", () => {
   const tab = readFileSync("app/(app)/sales/_components/OrdersTab.tsx", "utf8");
   it("ปุ่มพิมพ์ใบที่ยกเลิกมีอยู่จริง และส่งธง cancelled ให้ตัวพิมพ์", () => {
-    expect(tab).toMatch(/>พิมพ์ใบที่ยกเลิก</);
+    // D244 — ปุ่มมาจาก lib/sales/rowActions · จอผูกกับตัวพิมพ์
+    expect(orderRowActions({ status: "ยกเลิก", netPayable: 1, grandTotal: 1, outstandingBalance: 0 }, { canWrite: true, canConfig: true, isVat: true })
+      .find((a) => a.key === "printCancelled")?.label).toBe("พิมพ์ใบที่ยกเลิก");
+    expect(tab).toMatch(/printCancelled: \{[^\n]*onClick: \(\) => doPrintCancelled\(o\)/);
     expect(tab).toMatch(/printSalesDocs\([^)]*\{ cancelled: true \}\)/);
   });
   it("กล่องยืนยันยกเลิกชี้ไปที่แท็บย่อยกับปุ่มที่มีอยู่จริง", () => {

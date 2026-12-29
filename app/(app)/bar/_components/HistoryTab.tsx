@@ -6,7 +6,11 @@ import type { CartLine } from "@/lib/bar/types";
 import { barTotals } from "@/lib/bar/totals";
 import { buildReceipt } from "@/lib/bar/receipt";
 import { customerLabel } from "@/lib/bar/customerName";
-import { TextBtn, Card, Field, Badge, Empty, fmt, useSaver, useConfirm, SearchInput } from "@/lib/shared/ui";
+import { TextBtn, Card, Field, Badge, Empty, Modal, fmt, useSaver, useConfirm, SearchInput } from "@/lib/shared/ui";
+import { IconDoc, IconEdit, IconPrint, IconTrash } from "@/lib/shared/icons";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
+import { BAR_MANAGER_ONLY, saleRowActions, saleSwipeKeys, voidLineConfirm, type SaleActionKey } from "@/lib/bar/rowActions";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { searchSalesAction, issueReceiptAction, voidSaleAction, voidLineAction, editSaleAction, voidTaxInvoiceAction, vatFiledMonthsAction, voidCreditNoteAction } from "../actions";
 import {
@@ -96,6 +100,7 @@ export function HistoryTab({
   const { setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
   const [busy, setBusy] = useState(false);
+  const phone = usePhone();
   // D201 — ตัวเลือกช่วงเวลาตัวกลาง (บาร์มีปุ่ม "วันนี้") · ค่าเริ่มต้นเดือนนี้ (เดิม 7 วันล่าสุด)
   const period = usePeriod(businessDate(new Date(), boot.settings.window), { clampToToday: true });
   const { from, to } = period.range;
@@ -282,10 +287,238 @@ export function HistoryTab({
     }
   }
 
+  /** บรรทัดรองของการ์ดบิล: วันขาย · ช่องทาง · ลูกค้า · วิธีรับเงิน */
+  const saleSubText = (s: SaleRow) =>
+    [
+      s.business_date && df.date(s.business_date), s.channel,
+      customerLabel(boot.customers.find((c) => c.customerId === s.customer_id)), s.method,
+      s.rcpt_no && `ใบเสร็จ ${s.rcpt_no}`,
+    ].filter(Boolean).join(" · ");
+
+  /** ข้อเท็จจริง + ปุ่มของบิลหนึ่งใบ — ใช้ทั้งแถวตาราง (จอคอม) และการ์ด/แผ่นรายละเอียด (มือถือ · D244) */
+  function saleView(s: SaleRow) {
+    const mine = lines.filter((l) => l.sale_no === s.sale_no);
+    const canEditLines = s.status === "ปกติ" && !s.rcpt_no;
+    // D224 — ใบเต็มรูปของบิลนี้ (ใหม่สุดก่อน) · ใบปกติมีได้ใบเดียว
+    const invs = taxInvoices.filter((i) => i.saleNo === s.sale_no).reverse();
+    const liveInv = invs.find((i) => i.status === "ปกติ") ?? null;
+    const dayPosted = Boolean(s.business_date && posted.has(s.business_date));
+    const issueWhy = issueBlockReason({
+      isVat: Boolean(boot.seller?.isVat),
+      sellerMissing: sellerMissingFields(boot.seller),
+      fmtDate: df.date,
+      status: s.status,
+      dayPosted,
+      hasLive: Boolean(liveInv),
+      canWrite: boot.canWrite,
+      businessDate: s.business_date,
+      grandTotal: Number(s.grand_total),
+    });
+    // D228 — ใบลดหนี้ปกติของใบนี้ล็อกการยกเลิก/เปลี่ยนใบ · วันลงแล้วชี้ทางไปใบลดหนี้/เปลี่ยนใบ (ไม่ใช่ถอนเสมอไป)
+    const today = bangkokDate();
+    const liveCns = liveInv ? liveCnNos(creditNotes, liveInv.taxNo) : [];
+    const voidWhy = barVoidInvoiceReason({
+      canConfig: boot.canConfig, dayPosted, businessDate: s.business_date, today,
+      filedMonths: filedMonths ?? null, liveCnNos: liveCns, fmtDate: df.date,
+    });
+    const cnLeft = liveInv
+      ? Math.round((liveInv.gross - creditNotes.filter((c) => c.taxNo === liveInv.taxNo && c.status === "ปกติ").reduce((t, c) => t + c.total, 0)) * 100) / 100
+      : 0;
+    const cnWhy = liveInv
+      ? cnIssueBlockReason({
+          canConfig: boot.canConfig, dayPosted, issueDate: liveInv.issueDate, remainingGross: cnLeft,
+          isVat: Boolean(boot.seller?.isVat), fmtDate: df.date,
+        })
+      : null;
+    const replaceWhy = liveInv
+      ? replaceBlockReason({ canConfig: boot.canConfig, dayPosted, liveCnNos: liveCns, issueDate: liveInv.issueDate, fmtDate: df.date })
+      : null;
+    const saleCns = creditNotes.filter((c) => c.saleNo === s.sale_no);
+    const badge = cnBadgeText(creditNotes, s.sale_no, fmt);
+    // D231 — ตัดสินตามสาเหตุจริง (ใบลดหนี้ / เดือนยื่นแล้ว / ลงบัญชีแล้ว / มีใบเต็มรูป)
+    const lockWhy = liveInv && s.status === "ปกติ"
+      ? saleLockText({
+          taxNo: liveInv.taxNo, liveCnNos: liveCns, dayPosted, businessDate: s.business_date,
+          filedMonths: filedMonths ?? null, fmtDate: df.date, fmtMonth: df.month,
+        })
+      : null;
+    const does: Record<SaleActionKey, { icon: React.ReactNode; onClick: () => void }> = {
+      reprint: { icon: <IconPrint size={16} />, onClick: () => void reprint(s, false) },
+      taxInvoice: { icon: <IconDoc size={16} />, onClick: () => setIssuing(s) },
+      receipt: { icon: <IconDoc size={16} />, onClick: () => void issueReceipt(s) },
+      edit: { icon: <IconEdit size={16} />, onClick: () => setEditing(s) },
+      void: { icon: <IconTrash size={16} />, onClick: () => void voidSale(s) },
+    };
+    // ★ ปุ่ม + สิทธิ์ตัดสินที่ lib/bar/rowActions — รายละเอียดบิล · ปัด · ⋮ ลิสต์เดียวกัน
+    const acts = saleRowActions(
+      { status: s.status, rcptNo: s.rcpt_no },
+      { canWrite: boot.canWrite, canConfig: boot.canConfig, hasLiveInvoice: Boolean(liveInv), issueWhy, lockWhy },
+    ).map((a) => ({ ...a, ...does[a.key] }));
+    return { mine, canEditLines, invs, liveInv, issueWhy, voidWhy, cnWhy, replaceWhy, saleCns, badge, lockWhy, acts };
+  }
+
+  async function issueReceipt(s: SaleRow) {
+    const r = await run(() => issueReceiptAction(entityId, s.sale_no), "ออกใบเสร็จแล้ว");
+    if (r) await reprint({ ...s, rcpt_no: (r.data as { rcpt_no?: string })?.rcpt_no ?? null }, true);
+  }
+  async function voidSale(s: SaleRow) {
+    const ok = await ask({
+      title: `ยกเลิกบิล ${s.sale_no} ทั้งใบ?`,
+      detail: "สต็อกจะถูกคืนกลับทุกรายการ · บิลถูกทำเครื่องหมายว่ายกเลิก ไม่ได้ลบทิ้ง",
+      confirmText: "ยกเลิกทั้งบิล",
+      cancelText: "กลับ",
+      danger: true,
+    });
+    if (ok) await run(() => voidSaleAction(entityId, s.sale_no), "ยกเลิกบิลแล้ว");
+  }
+
+  /** รายละเอียดบิล — แถวกางของตาราง (จอคอม) และแผ่นรายละเอียด (มือถือ) */
+  function saleDetail(s: SaleRow, v: ReturnType<typeof saleView>) {
+    const { mine, canEditLines, invs, issueWhy, voidWhy, cnWhy, replaceWhy, saleCns, lockWhy, acts } = v;
+    return (
+      <>
+        {mine.map((l) => (
+          <div key={l.line_no} className="flex items-center gap-2 py-0.5 text-sm">
+            <span className="w-8 text-muted">{l.qty}×</span>
+            <span className={`flex-1 ${l.voided_at ? "text-faint line-through" : "text-ink"}`}>
+              {l.menu_name}
+              {l.is_comp && <span className="ml-1 text-xs text-muted">(แถม)</span>}
+            </span>
+            <span className="text-ink">{l.is_comp ? "—" : fmt(Number(l.amount))}</span>
+            {!l.voided_at && boot.canWrite && (
+              <TextBtn tone="inherit"
+                type="button"
+                disabled={busy || !canEditLines}
+                onClick={async () => {
+                  // 🪤 D136 — เดิมกดครั้งเดียวยกเลิกทันที (บิลปิดแล้ว · ยอดขายลด · คืนสต็อก) โดยไม่ถาม
+                  //    ปุ่มเป็นลิงก์ตัวเล็กติดชื่อเมนู กดพลาดง่าย และกู้กลับไม่ได้
+                  const ok = await ask(voidLineConfirm({
+                    qty: Number(l.qty), name: l.menu_name, saleLabel: s.sale_no, isComp: l.is_comp, amountText: fmt(Number(l.amount)), closed: true,
+                  }));
+                  if (ok) void run(() => voidLineAction(entityId, { saleNo: s.sale_no, lineNo: l.line_no }), "ยกเลิกรายการแล้ว");
+                }}
+                className="text-xs text-crit underline disabled:opacity-40"
+              >
+                ยกเลิกรายการ
+              </TextBtn>
+            )}
+          </div>
+        ))}
+
+        {/* 🚨 ทุกครั้งที่ปิดปุ่ม ต้องบอกว่าผู้ใช้ต้องกดอะไรแทน (D88) */}
+        {s.status === "ปกติ" && s.rcpt_no && (
+          <p className="mt-2 text-xs text-warn">
+            ออกใบเสร็จเลขที่ <b>{s.rcpt_no}</b> ไปแล้ว — แก้รายการไม่ได้เพราะใบอยู่ในมือลูกค้า ·
+            ถ้าผิดจริงต้อง <b>ยกเลิกทั้งบิล</b> แล้วเปิดใหม่
+          </p>
+        )}
+
+        {s.status !== "ปกติ" && boot.canWrite && mine.some((l) => !l.voided_at) && (
+          <p className="mt-2 text-xs text-muted">ยกเลิกทีละรายการไม่ได้ — บิลนี้ยังไม่ปิด หรือถูกยกเลิกไปแล้ว</p>
+        )}
+
+        {/* ── D224 ใบกำกับภาษีเต็มรูป ── */}
+        {invs.map((inv) => (
+          <div key={inv.taxNo} className="mt-3 flex flex-wrap items-center gap-2 rounded border border-line p-2 text-sm">
+            <span className={inv.status === "ยกเลิก" ? "text-faint line-through" : "text-ink"}>
+              ใบกำกับภาษีเต็มรูป <b>{inv.taxNo}</b> · {inv.buyer.name}
+            </span>
+            {inv.status === "ยกเลิก" && <Badge tone="crit">ยกเลิก</Badge>}
+            <span className="ml-auto flex flex-wrap gap-2">
+              <Button tone="secondary" size="sm" type="button" disabled={busy} onClick={() => printTaxA4(s, inv)}>
+                ใบกำกับภาษี (A4)
+              </Button>
+              <Button tone="secondary" size="sm" type="button" disabled={busy} onClick={() => void printTax80(s, inv)}>
+                80 มม.
+              </Button>
+              {inv.status === "ปกติ" && (
+                <Button tone="danger" size="sm" type="button" disabled={busy || Boolean(voidWhy)} onClick={() => setVoidingTax(inv.taxNo)}>
+                  ยกเลิกใบ
+                </Button>
+              )}
+            </span>
+            {inv.status === "ปกติ" && voidWhy && <p className="w-full text-xs text-muted">ยกเลิกใบไม่ได้: {voidWhy}</p>}
+            {inv.status === "ยกเลิก" && inv.voidReason && <p className="w-full text-xs text-faint">เหตุผล: {inv.voidReason}</p>}
+            {/* ── D228 ใบลดหนี้ · เปลี่ยนใบ (เฉพาะใบปกติของบิลที่ไม่ยกเลิก) ── */}
+            {inv.status === "ปกติ" && s.status === "ปกติ" && (
+              <div className="flex w-full flex-wrap gap-2">
+                <Button tone="secondary" size="sm" type="button" disabled={busy || Boolean(cnWhy)} onClick={() => setCrediting({ sale: s, inv })}>
+                  ออกใบลดหนี้
+                </Button>
+                <Button tone="secondary" size="sm" type="button" disabled={busy || Boolean(replaceWhy)} onClick={() => setReplacing({ sale: s, inv })}>
+                  เปลี่ยนใบกำกับ (ผู้ซื้อผิด)
+                </Button>
+              </div>
+            )}
+            {inv.status === "ปกติ" && s.status === "ปกติ" && cnWhy && <p className="w-full text-xs text-muted">ออกใบลดหนี้ไม่ได้: {cnWhy}</p>}
+            {inv.status === "ปกติ" && s.status === "ปกติ" && replaceWhy && replaceWhy !== cnWhy && (
+              <p className="w-full text-xs text-muted">เปลี่ยนใบไม่ได้: {replaceWhy}</p>
+            )}
+            {saleCns.filter((c) => c.taxNo === inv.taxNo).map((cn) => {
+              const cnVoidWhy = cn.status === "ปกติ"
+                ? cnVoidBlockReason({
+                    canConfig: boot.canConfig, cnDate: cn.cnDate, filedMonths: filedMonths ?? null, fmtMonth: df.month,
+                    // D231 — ยกเลิกได้เฉพาะใบล่าสุดของใบกำกับ (ฝาแฝด fn_bar_void_credit_note 0136)
+                    laterLiveCnNos: laterLiveCnNos(creditNotes, cn),
+                  })
+                : null;
+              return (
+                <div key={cn.cnNo} className="flex w-full flex-wrap items-center gap-2 border-t border-line pt-2">
+                  <span className={cn.status === "ยกเลิก" ? "text-faint line-through" : "text-ink"}>
+                    ใบลดหนี้ <b>{cn.cnNo}</b> · {df.date(cn.cnDate)} · −{fmt(cn.total)}
+                  </span>
+                  {cn.status === "ยกเลิก" && <Badge tone="crit">ยกเลิก</Badge>}
+                  <span className="ml-auto flex flex-wrap gap-2">
+                    <Button tone="secondary" size="sm" type="button" disabled={busy} onClick={() => printCnA4(s, cn)}>
+                      ใบลดหนี้ (A4)
+                    </Button>
+                    {cn.status === "ปกติ" && (
+                      <Button tone="danger" size="sm" type="button" disabled={busy || Boolean(cnVoidWhy)} onClick={() => setVoidingCn(cn)}>
+                        ยกเลิกใบลดหนี้
+                      </Button>
+                    )}
+                  </span>
+                  {cnVoidWhy && <p className="w-full text-xs text-muted">{cnVoidWhy}</p>}
+                  {cn.status === "ยกเลิก" && cn.voidReason && <p className="w-full text-xs text-faint">เหตุผล: {cn.voidReason}</p>}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+        {lockWhy && <p className="mt-2 text-xs text-warn">{lockWhy}</p>}
+
+        <div className="mt-3 flex flex-wrap gap-2">
+          {acts.map((a) => (
+            <Button key={a.key} tone={a.tone ?? "secondary"} type="button" disabled={busy || Boolean(a.reason)} onClick={a.onClick}>
+              {a.label}
+            </Button>
+          ))}
+        </div>
+        {/* เหตุผลของปุ่มเทาอยู่บนจอ ไม่ใช่ใน title (D83) · ปุ่มออกใบเต็มรูปซ่อนแค่ตอนมีใบอยู่แล้ว (ปุ่มยกเลิกใบอยู่ข้างบน · D224) */}
+        {acts.some((a) => a.key === "taxInvoice" && a.reason) && (
+          <p className="mt-2 text-xs text-muted">ออกใบกำกับภาษีเต็มรูปไม่ได้: {issueWhy}</p>
+        )}
+        {acts.some((a) => a.reason === BAR_MANAGER_ONLY) && <p className="mt-2 text-xs text-muted">{BAR_MANAGER_ONLY}</p>}
+      </>
+    );
+  }
+
   if (!boot.entityId) return null;
+
+  const viewed = phone && active ? sales.find((s) => s.sale_no === open) : undefined;
 
   return (
     <div className="space-y-4">
+      {/* D244 — มือถือ: แตะการ์ด = แผ่นรายละเอียด · ต้องมาก่อนป๊อปอัพอื่นใน DOM (กดปุ่มในแผ่นแล้วป๊อปอัพถัดไปต้องซ้อนทับ ไม่จมข้างล่าง) */}
+      {viewed && (
+        <Modal title={viewed.tab_name ? `${viewed.tab_name} · ${viewed.sale_no}` : viewed.sale_no} size="lg" onClose={() => setOpen(null)}>
+          <div className="mb-3 flex items-start justify-between gap-3 border-b border-line-soft pb-3 text-sm text-muted">
+            <span className="min-w-0 break-words">{saleSubText(viewed)}</span>
+            <b className="tnum shrink-0 text-base text-ink">{fmt(Number(viewed.grand_total))}</b>
+          </div>
+          {saleDetail(viewed, saleView(viewed))}
+        </Modal>
+      )}
       {confirmNode}
       {issuing && (
         <TaxInvoiceDialog
@@ -412,6 +645,37 @@ export function HistoryTab({
       <Card title={total > sales.length ? `บิล ${total.toLocaleString("en-US")} ใบ · แสดง ${sales.length} ใบล่าสุด` : `บิล ${sales.length} ใบ`}>
         {total > sales.length && <p className="mb-2 text-xs text-warn">แสดง {sales.length} ใบล่าสุดจากทั้งหมด {total.toLocaleString("en-US")} ใบ — ดูต่อได้ที่ปุ่ม &quot;โหลดเพิ่ม&quot; ท้ายตาราง หรือพิมพ์ค้น</p>}
         {loaded && sales.length === 0 && <Empty>— ไม่พบบิลในช่วงนี้ —</Empty>}
+        {phone ? (
+          <div>
+            {sales.map((s, i) => {
+              const v = saleView(s);
+              return (
+                <ListCard
+                  key={s.sale_no}
+                  flat
+                  hint={i === 0}
+                  title={s.tab_name || s.sale_no}
+                  amount={fmt(Number(s.grand_total))}
+                  sub={<>{s.tab_name && <>{s.sale_no}<br /></>}{saleSubText(s)}</>}
+                  meta={s.status === "ปกติ" ? undefined : <Badge tone={s.status === "ยกเลิก" ? "crit" : "warn"}>{s.status}</Badge>}
+                  faded={s.status === "ยกเลิก"}
+                  onOpen={() => setOpen(s.sale_no)}
+                  openLabel={`ดูบิล ${s.sale_no}`}
+                  menuTitle={`บิล ${s.tab_name || s.sale_no}`}
+                  actions={v.acts.map((a) => ({ ...a, disabled: busy }))}
+                  swipe={saleSwipeKeys(v.acts)}
+                >
+                  {(v.liveInv || v.badge) && (
+                    <span className="flex flex-wrap gap-1">
+                      {v.liveInv && <Badge tone="ok">เต็มรูป {v.liveInv.taxNo}</Badge>}
+                      {v.badge && <Badge tone="warn">{v.badge}</Badge>}
+                    </span>
+                  )}
+                </ListCard>
+              );
+            })}
+          </div>
+        ) : (
         <div className="overflow-x-auto">
           <table className="tbl">
             <thead>
@@ -428,44 +692,8 @@ export function HistoryTab({
             </thead>
             <tbody>
               {sales.map((s) => {
-                const mine = lines.filter((l) => l.sale_no === s.sale_no);
-                const canEditLines = s.status === "ปกติ" && !s.rcpt_no;
-                // D224 — ใบเต็มรูปของบิลนี้ (ใหม่สุดก่อน) · ใบปกติมีได้ใบเดียว
-                const invs = taxInvoices.filter((i) => i.saleNo === s.sale_no).reverse();
-                const liveInv = invs.find((i) => i.status === "ปกติ") ?? null;
-                const dayPosted = Boolean(s.business_date && posted.has(s.business_date));
-                const issueWhy = issueBlockReason({
-                  isVat: Boolean(boot.seller?.isVat),
-                  sellerMissing: sellerMissingFields(boot.seller),
-                  fmtDate: df.date,
-                  status: s.status,
-                  dayPosted,
-                  hasLive: Boolean(liveInv),
-                  canWrite: boot.canWrite,
-                  businessDate: s.business_date,
-                  grandTotal: Number(s.grand_total),
-                });
-                // D228 — ใบลดหนี้ปกติของใบนี้ล็อกการยกเลิก/เปลี่ยนใบ · วันลงแล้วชี้ทางไปใบลดหนี้/เปลี่ยนใบ (ไม่ใช่ถอนเสมอไป)
-                const today = bangkokDate();
-                const liveCns = liveInv ? liveCnNos(creditNotes, liveInv.taxNo) : [];
-                const voidWhy = barVoidInvoiceReason({
-                  canConfig: boot.canConfig, dayPosted, businessDate: s.business_date, today,
-                  filedMonths: filedMonths ?? null, liveCnNos: liveCns, fmtDate: df.date,
-                });
-                const cnLeft = liveInv
-                  ? Math.round((liveInv.gross - creditNotes.filter((c) => c.taxNo === liveInv.taxNo && c.status === "ปกติ").reduce((t, c) => t + c.total, 0)) * 100) / 100
-                  : 0;
-                const cnWhy = liveInv
-                  ? cnIssueBlockReason({
-                      canConfig: boot.canConfig, dayPosted, issueDate: liveInv.issueDate, remainingGross: cnLeft,
-                      isVat: Boolean(boot.seller?.isVat), fmtDate: df.date,
-                    })
-                  : null;
-                const replaceWhy = liveInv
-                  ? replaceBlockReason({ canConfig: boot.canConfig, dayPosted, liveCnNos: liveCns, issueDate: liveInv.issueDate, fmtDate: df.date })
-                  : null;
-                const saleCns = creditNotes.filter((c) => c.saleNo === s.sale_no);
-                const badge = cnBadgeText(creditNotes, s.sale_no, fmt);
+                const v = saleView(s);
+                const { liveInv, badge } = v;
                 return (
                   // 🐛 D96 — เดิม map คืน <> ซึ่ง **ใส่ key ไม่ได้** → React ฟ้อง
                   //    "unique key prop" ทุกครั้งที่เปิดแท็บนี้ · key ที่ใส่ไว้อยู่ที่ลูก ไม่ใช่ตัวนอกสุด
@@ -513,191 +741,7 @@ export function HistoryTab({
                         <td colSpan={8}>
                           {/* D228 — จอแคบ: กล่องรายละเอียดอยู่ในกรอบเลื่อนแนวนอนของตาราง (กว้าง ~580px) ⇒ ประโยคเหตุผลโดนตัดขวา · ตรึงซ้าย + กว้างไม่เกินจอ */}
                           <div className="sticky left-0 max-w-[calc(100vw-4.5rem)] rounded-lg bg-raised p-3">
-                            {mine.map((l) => (
-                              <div key={l.line_no} className="flex items-center gap-2 py-0.5 text-sm">
-                                <span className="w-8 text-muted">{l.qty}×</span>
-                                <span className={`flex-1 ${l.voided_at ? "text-faint line-through" : "text-ink"}`}>
-                                  {l.menu_name}
-                                  {l.is_comp && <span className="ml-1 text-xs text-muted">(แถม)</span>}
-                                </span>
-                                <span className="text-ink">{l.is_comp ? "—" : fmt(Number(l.amount))}</span>
-                                {!l.voided_at && boot.canWrite && (
-                                  <TextBtn tone="inherit"
-                                    type="button"
-                                    disabled={busy || !canEditLines}
-                                    title={
-                                      canEditLines
-                                        ? undefined
-                                        : s.rcpt_no
-                                          ? "ออกใบเสร็จไปแล้ว — ใบอยู่ในมือลูกค้า ต้องยกเลิกทั้งบิลแล้วออกใหม่"
-                                          : "บิลนี้ยังไม่ปิด หรือถูกยกเลิกไปแล้ว"
-                                    }
-                                    onClick={async () => {
-                                      // 🪤 D136 — เดิมกดครั้งเดียวยกเลิกทันที (บิลปิดแล้ว · ยอดขายลด · คืนสต็อก) โดยไม่ถาม
-                                      //    ปุ่มเป็นลิงก์ตัวเล็กติดชื่อเมนู กดพลาดง่าย และกู้กลับไม่ได้
-                                      const ok = await ask({
-                                        title: `ยกเลิก ${l.qty}× ${l.menu_name} ในบิล ${s.sale_no}?`,
-                                        detail: l.is_comp
-                                          ? "รายการแถม — ยอดบิลไม่เปลี่ยน · สต็อกที่ตัดไปจะถูกคืน"
-                                          : `ยอดบิลลดลง ${fmt(Number(l.amount))} บาท · สต็อกที่ตัดไปจะถูกคืน · กู้กลับไม่ได้ (ต้องขายใหม่)`,
-                                        confirmText: "ยกเลิกรายการ",
-                                        cancelText: "กลับ",
-                                        danger: true,
-                                      });
-                                      if (ok) void run(() => voidLineAction(entityId, { saleNo: s.sale_no, lineNo: l.line_no }), "ยกเลิกรายการแล้ว");
-                                    }}
-                                    className="text-xs text-crit underline disabled:opacity-40"
-                                  >
-                                    ยกเลิกรายการ
-                                  </TextBtn>
-                                )}
-                              </div>
-                            ))}
-
-                            {/* 🚨 ทุกครั้งที่ปิดปุ่ม ต้องบอกว่าผู้ใช้ต้องกดอะไรแทน (D88) */}
-                            {s.status === "ปกติ" && s.rcpt_no && (
-                              <p className="mt-2 text-xs text-warn">
-                                ออกใบเสร็จเลขที่ <b>{s.rcpt_no}</b> ไปแล้ว — แก้รายการไม่ได้เพราะใบอยู่ในมือลูกค้า ·
-                                ถ้าผิดจริงต้อง <b>ยกเลิกทั้งบิล</b> แล้วเปิดใหม่
-                              </p>
-                            )}
-
-                            {/* ── D224 ใบกำกับภาษีเต็มรูป ── */}
-                            {invs.map((inv) => (
-                              <div key={inv.taxNo} className="mt-3 flex flex-wrap items-center gap-2 rounded border border-line p-2 text-sm">
-                                <span className={inv.status === "ยกเลิก" ? "text-faint line-through" : "text-ink"}>
-                                  ใบกำกับภาษีเต็มรูป <b>{inv.taxNo}</b> · {inv.buyer.name}
-                                </span>
-                                {inv.status === "ยกเลิก" && <Badge tone="crit">ยกเลิก</Badge>}
-                                <span className="ml-auto flex flex-wrap gap-2">
-                                  <Button tone="secondary" size="sm" type="button" disabled={busy} onClick={() => printTaxA4(s, inv)}>
-                                    ใบกำกับภาษี (A4)
-                                  </Button>
-                                  <Button tone="secondary" size="sm" type="button" disabled={busy} onClick={() => void printTax80(s, inv)}>
-                                    80 มม.
-                                  </Button>
-                                  {inv.status === "ปกติ" && (
-                                    <Button tone="danger" size="sm" type="button" disabled={busy || Boolean(voidWhy)} onClick={() => setVoidingTax(inv.taxNo)}>
-                                      ยกเลิกใบ
-                                    </Button>
-                                  )}
-                                </span>
-                                {inv.status === "ปกติ" && voidWhy && <p className="w-full text-xs text-muted">ยกเลิกใบไม่ได้: {voidWhy}</p>}
-                                {inv.status === "ยกเลิก" && inv.voidReason && <p className="w-full text-xs text-faint">เหตุผล: {inv.voidReason}</p>}
-                                {/* ── D228 ใบลดหนี้ · เปลี่ยนใบ (เฉพาะใบปกติของบิลที่ไม่ยกเลิก) ── */}
-                                {inv.status === "ปกติ" && s.status === "ปกติ" && (
-                                  <div className="flex w-full flex-wrap gap-2">
-                                    <Button tone="secondary" size="sm" type="button" disabled={busy || Boolean(cnWhy)} onClick={() => setCrediting({ sale: s, inv })}>
-                                      ออกใบลดหนี้
-                                    </Button>
-                                    <Button tone="secondary" size="sm" type="button" disabled={busy || Boolean(replaceWhy)} onClick={() => setReplacing({ sale: s, inv })}>
-                                      เปลี่ยนใบกำกับ (ผู้ซื้อผิด)
-                                    </Button>
-                                  </div>
-                                )}
-                                {inv.status === "ปกติ" && s.status === "ปกติ" && cnWhy && <p className="w-full text-xs text-muted">ออกใบลดหนี้ไม่ได้: {cnWhy}</p>}
-                                {inv.status === "ปกติ" && s.status === "ปกติ" && replaceWhy && replaceWhy !== cnWhy && (
-                                  <p className="w-full text-xs text-muted">เปลี่ยนใบไม่ได้: {replaceWhy}</p>
-                                )}
-                                {saleCns.filter((c) => c.taxNo === inv.taxNo).map((cn) => {
-                                  const cnVoidWhy = cn.status === "ปกติ"
-                                    ? cnVoidBlockReason({
-                                        canConfig: boot.canConfig, cnDate: cn.cnDate, filedMonths: filedMonths ?? null, fmtMonth: df.month,
-                                        // D231 — ยกเลิกได้เฉพาะใบล่าสุดของใบกำกับ (ฝาแฝด fn_bar_void_credit_note 0136)
-                                        laterLiveCnNos: laterLiveCnNos(creditNotes, cn),
-                                      })
-                                    : null;
-                                  return (
-                                    <div key={cn.cnNo} className="flex w-full flex-wrap items-center gap-2 border-t border-line pt-2">
-                                      <span className={cn.status === "ยกเลิก" ? "text-faint line-through" : "text-ink"}>
-                                        ใบลดหนี้ <b>{cn.cnNo}</b> · {df.date(cn.cnDate)} · −{fmt(cn.total)}
-                                      </span>
-                                      {cn.status === "ยกเลิก" && <Badge tone="crit">ยกเลิก</Badge>}
-                                      <span className="ml-auto flex flex-wrap gap-2">
-                                        <Button tone="secondary" size="sm" type="button" disabled={busy} onClick={() => printCnA4(s, cn)}>
-                                          ใบลดหนี้ (A4)
-                                        </Button>
-                                        {cn.status === "ปกติ" && (
-                                          <Button tone="danger" size="sm" type="button" disabled={busy || Boolean(cnVoidWhy)} onClick={() => setVoidingCn(cn)}>
-                                            ยกเลิกใบลดหนี้
-                                          </Button>
-                                        )}
-                                      </span>
-                                      {cnVoidWhy && <p className="w-full text-xs text-muted">{cnVoidWhy}</p>}
-                                      {cn.status === "ยกเลิก" && cn.voidReason && <p className="w-full text-xs text-faint">เหตุผล: {cn.voidReason}</p>}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            ))}
-                            {liveInv && s.status === "ปกติ" && (
-                              <p className="mt-2 text-xs text-warn">
-                                {/* D231 — ตัดสินตามสาเหตุจริง (ใบลดหนี้ / เดือนยื่นแล้ว / ลงบัญชีแล้ว / มีใบเต็มรูป) */}
-                                {saleLockText({
-                                  taxNo: liveInv.taxNo, liveCnNos: liveCns, dayPosted, businessDate: s.business_date,
-                                  filedMonths: filedMonths ?? null, fmtDate: df.date, fmtMonth: df.month,
-                                })}
-                              </p>
-                            )}
-
-                            <div className="mt-3 flex flex-wrap gap-2">
-                              <Button tone="secondary"
-                                type="button"
-                                disabled={busy}
-                                onClick={() => reprint(s, false)}>
-                                พิมพ์ซ้ำ
-                              </Button>
-                              {s.status !== "เปิดอยู่" && !liveInv && (
-                                <Button tone="secondary"
-                                  type="button"
-                                  disabled={busy || Boolean(issueWhy)}
-                                  onClick={() => setIssuing(s)}>
-                                  ออกใบกำกับภาษีเต็มรูป
-                                </Button>
-                              )}
-                              {s.status === "ปกติ" && (
-                                <Button tone="secondary"
-                                  type="button"
-                                  disabled={busy || !boot.canWrite}
-                                  onClick={async () => {
-                                    const r = await run(() => issueReceiptAction(entityId, s.sale_no), "ออกใบเสร็จแล้ว");
-                                    if (r) await reprint({ ...s, rcpt_no: (r.data as { rcpt_no?: string })?.rcpt_no ?? null }, true);
-                                  }}>
-                                  {s.rcpt_no ? "พิมพ์ใบเสร็จซ้ำ" : "ออกใบเสร็จรับเงิน"}
-                                </Button>
-                              )}
-                              {s.status === "ปกติ" && (
-                                <Button tone="secondary"
-                                  type="button"
-                                  disabled={busy || !boot.canConfig}
-                                  title={boot.canConfig ? "แก้วันขาย / วิธีรับเงิน" : "แก้บิลเป็นสิทธิ์ของหัวหน้าบาร์ขึ้นไป"}
-                                  onClick={() => setEditing(s)}>
-                                  แก้ไขบิล
-                                </Button>
-                              )}
-                              {s.status !== "ยกเลิก" && (
-                                <Button tone="danger"
-                                  type="button"
-                                  disabled={busy || !boot.canConfig || Boolean(liveInv)}
-                                  title={boot.canConfig ? undefined : "ยกเลิกทั้งบิลเป็นสิทธิ์ของหัวหน้าบาร์ขึ้นไป"}
-                                  onClick={async () => {
-                                    const ok = await ask({
-                                      title: `ยกเลิกบิล ${s.sale_no} ทั้งใบ?`,
-                                      detail: "สต็อกจะถูกคืนกลับทุกรายการ · บิลถูกทำเครื่องหมายว่ายกเลิก ไม่ได้ลบทิ้ง",
-                                      confirmText: "ยกเลิกทั้งบิล",
-                                      cancelText: "กลับ",
-                                      danger: true,
-                                    });
-                                    if (ok) void run(() => voidSaleAction(entityId, s.sale_no), "ยกเลิกบิลแล้ว");
-                                  }}>
-                                  ยกเลิกทั้งบิล
-                                </Button>
-                              )}
-                            </div>
-                            {/* D224 — ปุ่มออกใบเต็มรูปเทา: เหตุผลบนจอ ไม่ใช่ใน title (D83) · ซ่อนแค่ตอนมีใบอยู่แล้ว (ปุ่มยกเลิกใบอยู่ข้างบน) */}
-                            {s.status !== "เปิดอยู่" && !liveInv && issueWhy && (
-                              <p className="mt-2 text-xs text-muted">ออกใบกำกับภาษีเต็มรูปไม่ได้: {issueWhy}</p>
-                            )}
+                            {saleDetail(s, v)}
                           </div>
                         </td>
                       </tr>
@@ -708,6 +752,7 @@ export function HistoryTab({
             </tbody>
           </table>
         </div>
+        )}
         <LoadMore shown={sales.length} total={total} hasMore={total > sales.length} step={SALE_STEP} onMore={() => void search(limit + SALE_STEP)} pending={busy} unit="บิล" />
       </Card>
     </div>

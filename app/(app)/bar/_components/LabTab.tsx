@@ -41,6 +41,10 @@ import { MenuModal } from "./MenuTab";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button, SkeletonCard } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { IconTrash } from "@/lib/shared/icons";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
+import { labUseRowActions } from "@/lib/bar/rowActions";
 
 export type LabData = {
   me: string | null;
@@ -795,6 +799,21 @@ function UseRow({
   const what = use.roundNo
     ? `${recipeName ?? "สูตรที่ถูกลบ"} รอบ ${use.roundNo} (${use.glasses} แก้ว)`
     : use.lines.map((l) => `${l.label} ${l.qty}${l.kind === "วัตถุดิบ" ? (l.unit ? ` ${l.unit}` : "") : " แก้ว"}`).join(" · ");
+  const phone = usePhone();
+  const [del] = labUseRowActions(block);
+  if (phone) {
+    return (
+      <ListCard
+        flat
+        title={what}
+        amount={data.canSeeCost ? fmt(use.costTotal) : undefined}
+        sub={[df.date(use.businessDate), catName, use.eventName, use.note && `โน้ต: ${use.note}`].filter(Boolean).join(" · ")}
+        openLabel={what}
+        menuTitle={catName}
+        actions={[{ ...del, icon: <IconTrash size={16} />, onClick: onDelete, disabled: busy }]}
+      />
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line-soft py-2 text-sm last:border-0">
       <span className="text-xs text-faint">{df.date(use.businessDate)}</span>
@@ -802,14 +821,12 @@ function UseRow({
       {use.eventName && <span className="text-xs text-muted">{use.eventName}</span>}
       <span className="min-w-40 flex-1 text-ink">{what}</span>
       {data.canSeeCost && <span className="tnum text-ink">{fmt(use.costTotal)}</span>}
-      {block === null ? (
+      {!del.reason ? (
         <TextBtn tone="inherit" type="button" disabled={busy} onClick={onDelete} className="text-xs text-crit underline disabled:opacity-50">
-          ลบ
+          {del.label}
         </TextBtn>
       ) : (
-        <span className="text-xs text-faint" title={block}>
-          ลบไม่ได้ — {block}
-        </span>
+        <span className="text-xs text-faint">{del.reason}</span>
       )}
       {use.note && <div className="w-full text-xs text-muted">โน้ต: {use.note}</div>}
     </div>
