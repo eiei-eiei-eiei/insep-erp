@@ -10,6 +10,8 @@ import { rangeText } from "@/lib/shared/periodRange";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button, SkeletonTable } from "@/lib/shared/page";
+import { TextBtn } from "@/lib/shared/ui";
+import { BillDetailModal } from "./BillDetail";
 
 type Balances = Awaited<ReturnType<typeof getBalancesAction>>;
 type Statement = Awaited<ReturnType<typeof getStatementAction>>;
@@ -18,6 +20,8 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
   const d = useDateFmt();
   const f = { fmt: d.fmt, date: d.date, month: d.month };
   const [openAcc, setOpenAcc] = useState<string | null>(null);
+  // D243 — บิลที่กดดูจากแถวใน statement
+  const [viewTx, setViewTx] = useState<string | null>(null);
   // D201 — ตัวเลือกช่วงเวลาตัวกลางของแท็บนี้ (ค่าเริ่มต้นเดือนนี้) · คุมทั้งยอดคงเหลือ (ณ วันสุดท้ายของช่วง) และ statement
   const period = usePeriod(bangkokDateISO());
   const range = period.range;
@@ -43,10 +47,11 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
     [upTo, entityId],
     { skip: !active },
   );
-  useEffect(() => {
-    if (!active) return;
-    setOpenAcc(null);
-  }, [entityId, active]);
+  // D243 — ปิด statement เฉพาะตอนเปลี่ยนกิจการ (รายชื่อบัญชีเปลี่ยน) · ห้ามใส่ active ใน deps:
+  //   เดิมใส่ไว้ ⇒ ไปแท็บอื่นแล้วกลับมา statement ที่เปิดค้างไว้ถูกปิดทุกครั้ง
+  useEffect(() => { setOpenAcc(null); }, [entityId]);
+  // ออกจากแท็บ (รวมปุ่มย้อนกลับของเบราว์เซอร์) = ปิดป๊อปอัพ ไม่งั้นป๊อปอัพซ่อนไปกับแท็บแต่หน้ายังล็อกเลื่อนอยู่
+  useEffect(() => { if (!active) setViewTx(null); }, [active]);
 
   const { data: stmtData, err: stmtErr, reload: stmtReload } = useRead<Statement>(
     () => getStatementAction(openAcc ?? "", range),
@@ -66,10 +71,11 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
   function doTransfer() {
     if (transferBlocked) { setMsg({ ok: false, text: transferBlocked }); return; }
     if (!from || !to || amount <= 0) { setMsg({ ok: false, text: "กรอกบัญชีต้นทาง/ปลายทาง + จำนวนเงิน" }); return; }
-    run(() => saveTransferAction({ from, to, amount, date: tdate, note, entityId }), "โอนเรียบร้อย", () => { setAmount(0); setNote(""); reload(); });
+    run(() => saveTransferAction({ from, to, amount, date: tdate, note, entityId }), "โอนเรียบร้อย", () => { setAmount(0); setNote(""); reload(); stmtReload(); });
   }
 
   return (
+    <>
     <div className="space-y-4">
       <Card title="ช่วงเวลา">
         <PeriodPicker value={period.value} onChange={period.setValue} today={period.today} dateLabel="วันที่เงินเข้า/ออกจริง" />
@@ -112,9 +118,9 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
                     {!range.from && <span className="text-xs text-faint"> (ยอดยกมา = ยอดตั้งต้นของบัญชี)</span>}
                   </p>
                   <table className="tbl">
-                    <thead><tr className="text-left text-faint"><th>วันที่</th><th>ประเภท</th><th>รายละเอียด</th><th className="num">เดบิต</th><th className="num">เครดิต</th><th className="num">คงเหลือ</th></tr></thead>
+                    <thead><tr className="text-left text-faint"><th>วันที่</th><th>ประเภท</th><th>รายละเอียด</th><th className="num">เดบิต</th><th className="num">เครดิต</th><th className="num">คงเหลือ</th><th className="hidden md:table-cell"></th></tr></thead>
                     <tbody>
-                      {stmt.rows.length === 0 ? <tr><td colSpan={6} className="p-3 text-center text-faint">ไม่มีรายการในช่วงนี้</td></tr> :
+                      {stmt.rows.length === 0 ? <tr><td colSpan={7} className="p-3 text-center text-faint">ไม่มีรายการในช่วงนี้</td></tr> :
                         stmt.rows.map((r, i) => {
                           const mo = r.date.slice(0, 7);
                           const endOfMonth = multi && stmt.rows[i + 1]?.date.slice(0, 7) !== mo;
@@ -122,10 +128,16 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
                           return (
                             <Fragment key={r.txId}>
                               <tr>
-                                <td className="whitespace-nowrap">{d.date(r.date)}</td><td>{r.type}</td><td>{r.description || r.contactName}</td>
+                                <td className="whitespace-nowrap">
+                                  {d.date(r.date)}
+                                  {/* มือถือ: คอลัมน์ท้ายอยู่นอกจอ (ต้องเลื่อนขวา) ⇒ ปุ่มอยู่ใต้วันที่แทน */}
+                                  <TextBtn className="block text-xs underline md:hidden" onClick={() => setViewTx(r.txId)} aria-label={`ดูบิล ${r.txId}`}>ดูบิล</TextBtn>
+                                </td>
+                                <td>{r.type}</td><td>{r.description || r.contactName}</td>
                                 <td className="text-crit num">{r.debit ? fmt(r.debit) : ""}</td>
                                 <td className="text-ok num">{r.credit ? fmt(r.credit) : ""}</td>
                                 <td className="num">{fmt(r.runningBalance)}</td>
+                                <td className="act hidden md:table-cell"><Button size="sm" onClick={() => setViewTx(r.txId)} aria-label={`ดูบิล ${r.txId}`}>ดูบิล</Button></td>
                               </tr>
                               {m && (
                                 <tr className="border-b-2 border-line bg-raised font-semibold">
@@ -133,6 +145,7 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
                                   <td className="text-crit num">{fmt(m.totalOut)}</td>
                                   <td className="text-ok num">{fmt(m.totalIn)}</td>
                                   <td className="num">{fmt(m.closingBalance)}</td>
+                                  <td className="hidden md:table-cell"></td>
                                 </tr>
                               )}
                             </Fragment>
@@ -160,5 +173,7 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
         <div className="mt-3"><Button tone="primary" pending={pending} disabled={!!transferBlocked} onClick={doTransfer}>โอนเงิน</Button></div>
       </Card>
     </div>
+    {viewTx && <BillDetailModal key={viewTx} txId={viewTx} entities={boot.entities} onClose={() => setViewTx(null)} />}
+    </>
   );
 }

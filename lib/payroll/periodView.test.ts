@@ -200,7 +200,7 @@ describe("periodDraftDirty — เตือนยังไม่บันทึ�
 
 describe("D197 — หน้างวดจ่าย: อ่านไม่ได้ ≠ งวดว่าง (D89 · อ่านซอร์ส)", () => {
   const code = (path: string) =>
-    readFileSync(path, "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
+    readFileSync(path, "utf8").split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n");
 
   it("getPeriodDetail ใช้ mustRead ทั้งงวดและรายการ · ไม่ทิ้ง error ด้วย `.data ?? []`", () => {
     const src = code("app/(app)/payroll/data.ts");

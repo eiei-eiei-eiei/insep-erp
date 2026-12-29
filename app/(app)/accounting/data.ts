@@ -458,7 +458,8 @@ export async function getBillDetail(txId: string) {
     supabase.from("wht_certificates").select("doc_no").contains("tx_ids", [txId]).eq("status", "ปกติ").order("doc_no"),
   ]);
   const whtDocNos = (mustRead(wht, "ใบ 50ทวิ ของบิล") ?? []).map((r) => r.doc_no as string);
-  return { tx: tx.data as unknown as Tx | null, items: items.data ?? [], whtDocNos };
+  // D243 — บิล/รายการอ่านไม่ได้ต้องฟ้องด้วย (เดิมทิ้ง error → จอขึ้น "ไม่พบบิล" / บิลไม่มีรายการ ซึ่งไม่จริง)
+  return { tx: mustRead(tx, "บิล") as unknown as Tx | null, items: mustRead(items, "รายการในบิล") ?? [], whtDocNos };
 }
 
 /** แท็บประวัติราคา: เพดานแถวที่โหลด (ล่าสุดก่อน) — เกินแล้วบอกบนจอ ไม่ตัดเงียบ */

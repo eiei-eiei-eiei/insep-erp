@@ -11,6 +11,8 @@ import { WhtBaseField } from "./WhtBaseField";
 import { VatModeCard } from "./VatModeCard";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { MissingInvoiceWarn } from "./MissingInvoiceWarn";
+import { BillDetailBody, type BillDetailData } from "./BillDetail";
+import { billCardText } from "@/lib/accounting/billInfo";
 import type { Bootstrap } from "./types";
 import { Card, Combobox, Field, NumBox, SaveButton, Select, TextInput, fmt, useSaver, useRead, LoadError } from "./ui";
 import { Modal, ModalCancel } from "@/lib/shared/ui";
@@ -28,7 +30,6 @@ import { whtIssuedEditNote } from "@/lib/accounting/whtCancel";
 import { SkeletonTable, SkeletonText, Button } from "@/lib/shared/page";
 
 type Bills = Awaited<ReturnType<typeof searchBillsAction>>;
-type Detail = Awaited<ReturnType<typeof getBillDetailAction>>;
 // searchBills คืน Tx[] แต่ raw มีคอลัมน์เพิ่ม (po_group_id/transfer_id ฯลฯ) — cast เพื่ออ่านตอนคุมสิทธิ์แก้
 type BillRow = Bills["rows"][number] & {
   po_group_id?: string | null; transfer_id?: string | null; installment_no?: number | null;
@@ -68,12 +69,12 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
   // D201 — ตัวเลือกช่วงเวลาตัวกลาง (ค่าเริ่มต้นเดือนนี้) แทนติ๊ก "เฉพาะเดือน X"
   const period = usePeriod(bangkokDateISO());
   const [includeVoid, setIncludeVoid] = useState(false);
-  const [detail, setDetail] = useState<Detail | null>(null);
+  const [detail, setDetail] = useState<BillDetailData | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   // F2-5 — แถวที่ล็อก: แก้ได้แค่หมวด/รายละเอียด
   const [metaRow, setMetaRow] = useState<Bills["rows"][number] | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
-  const { pending, run } = useSaver();
+  const { pending, run, setMsg } = useSaver();
   // viewer: ดูได้ แต่ซ่อนปุ่มแก้/ยกเลิก (กัน RLS error ตอนกดแล้วโดนปฏิเสธ)
   const { confirmNode, ask } = useConfirm();
   const readOnly = !can(toRole(boot.role), "acct.write");
@@ -104,7 +105,12 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
     [boot.contacts],
   );
 
-  async function openDetail(txId: string) { setDetail(null); setDetail(await getBillDetailAction(txId)); }
+  async function openDetail(txId: string) {
+    setDetail(null);
+    // D89 — อ่านไม่ได้ต้องฟ้อง (เดิมกด "ดู" แล้วเงียบ)
+    try { setDetail(await getBillDetailAction(txId)); }
+    catch { setMsg({ ok: false, text: 'โหลดรายละเอียดบิลไม่สำเร็จ — ลองกด "ดู" อีกครั้ง' }); }
+  }
   async function doVoid(txId: string) {
     if (!(await ask({ title: "ยกเลิกบิลนี้?", detail: "(soft-delete ทั้งกลุ่มถ้าเป็นงวด/โอน)", confirmText: "ยกเลิกบิล", cancelText: "กลับ", danger: true }))) return;
     run(() => voidTransactionAction(txId), "ยกเลิกเรียบร้อย", () => { setDetail(null); reload(); });
@@ -179,12 +185,12 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
             {/* Desktop: ตาราง */}
             <div className="hidden overflow-x-auto md:block">
               <table className="tbl">
-                <thead><tr className="text-left text-faint"><th>วันที่</th><th>เลขที่</th><th>ประเภท</th><th>คู่ค้า</th><th>รายละเอียด</th><th className="num">สุทธิ</th><th>สถานะ</th><th></th></tr></thead>
+                <thead><tr className="text-left text-faint"><th>วันที่</th><th>เลขที่</th><th>ประเภท</th><th>คู่ค้า</th><th>บัญชี</th><th>รายละเอียด</th><th className="num">สุทธิ</th><th>สถานะ</th><th></th></tr></thead>
                 <tbody>
                   {shown.map((r) => (
                     <tr key={r.tx_id}>
                       <td className="whitespace-nowrap">{d.date(r.transaction_date)}</td><td>{r.tx_id}</td><td>{r.type}</td>
-                      <td>{r.contact_name}</td><td>{r.description}</td><td className="num">{fmt(r.net_amount as number)}</td>
+                      <td>{r.contact_name}</td><td>{r.account_name}</td><td>{r.description}</td><td className="num">{fmt(r.net_amount as number)}</td>
                       <td>{r.status}{r.ap_ar_status ? ` (${r.ap_ar_status})` : ""}{statusExtra(r as BillRow)}</td>
                       <td className="whitespace-nowrap"><div className="flex flex-wrap gap-1">{billActions(r)}</div></td>
                     </tr>
@@ -195,12 +201,15 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
 
             {/* Mobile: การ์ด */}
             <div className="space-y-2 md:hidden">
-              {shown.map((r) => (
+              {shown.map((r) => {
+                const card = billCardText(r);
+                return (
                 <div key={r.tx_id} className="rounded-lg border border-line p-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="text-xs text-faint">{d.date(r.transaction_date)} · {r.tx_id}</div>
-                      <div className="truncate text-sm font-medium text-ink">{r.contact_name || "—"}</div>
+                      <div className="truncate text-sm font-medium text-ink">{card.title}</div>
+                      {card.accountLine && <div className="truncate text-xs text-faint">{card.accountLine}</div>}
                       <div className="truncate text-xs text-faint">{r.type} · {r.description}</div>
                     </div>
                     <div className="whitespace-nowrap text-right">
@@ -210,7 +219,8 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
                   </div>
                   <div className="mt-2 flex flex-wrap gap-1.5">{billActions(r)}</div>
                 </div>
-              ))}
+                );
+              })}
             </div>
             <LoadMore shown={rows.length} total={total} hasMore={total > rows.length} step={page.step} onMore={page.more} pending={refreshing} unit="บิล" />
           </>
@@ -219,23 +229,7 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
 
       {detail?.tx && (
         <Card title={`รายละเอียดบิล ${detail.tx.tx_id}`}>
-          <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm md:grid-cols-3">
-            <Info k="ประเภท" v={detail.tx.type} /><Info k="หมวดหมู่" v={detail.tx.category ?? "-"} /><Info k="บัญชี" v={detail.tx.account_name ?? "-"} />
-            <Info k="คู่ค้า" v={detail.tx.contact_name ?? "-"} />{(detail.tx as BillRow).advance_for_entity ? <Info k="สำรองจ่ายให้" v={`${(detail.tx as BillRow).advance_for_entity} · ${advanceStatusLabel(detail.tx.type, (detail.tx as BillRow).advance_status) || "-"}`} /> : null}<Info k="ใบกำกับ" v={detail.tx.tax_invoice_no ?? "-"} /><Info k="วันที่ใบกำกับ" v={d.date(detail.tx.tax_invoice_date as string | null) || "-"} />
-            <Info k="ยอดก่อนหัก" v={fmt(detail.tx.amount_after_discount as number)} /><Info k="VAT" v={fmt(detail.tx.vat_amount as number)} /><Info k="สุทธิ" v={fmt(detail.tx.net_amount as number)} />
-          </div>
-          {detail.items.length > 0 && (
-            <div className="overflow-x-auto">
-              <table className="tbl mt-3">
-                <thead><tr className="text-left text-faint"><th>รายการ</th><th>หมวด</th><th>งาน</th><th className="num">จำนวน</th><th className="num">ราคา(ex)</th><th className="num">รวม</th></tr></thead>
-                <tbody>
-                  {detail.items.map((it) => (
-                    <tr key={it.item_id as string}><td>{it.item_name as string}</td><td>{(it.item_category as string) ?? ""}</td><td>{(it.item_job as string) ?? ""}</td><td className="num">{fmt(it.quantity as number)}</td><td className="num">{fmt(it.ex_vat as number)}</td><td className="num">{fmt(it.total_price as number)}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <BillDetailBody detail={detail} entities={boot.entities} />
         </Card>
       )}
 
@@ -259,8 +253,6 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
       )}
     </div>
   );
-
-  function Info({ k, v }: { k: string; v: string }) { return <div><span className="text-faint">{k}: </span><span className="text-ink">{v}</span></div>; }
 }
 
 // ── F2-5 / D230 แถวที่ระบบล็อก: แก้หมวด/รายละเอียด/บัญชีเงินอย่างเดียว ─────────────────────
