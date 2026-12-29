@@ -76,8 +76,7 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
   return (
     <div>
       {/* D184 — หน้าตัวอย่างหัวหน้าจอ + แถบแท็บตัวกลาง (lib/shared/page) */}
-      <PageHeader icon={<IconLedger size={24} />} title="บัญชี">
-          {multiEntity && screenEntity && <ScreenEntityBadge entity={screenEntity} />}
+      <PageHeader icon={<IconLedger size={24} />} title="บัญชี" note={multiEntity && screenEntity && <ScreenEntityBadge entity={screenEntity} />}>
           {multiEntity && (
             <SegmentedToggle
               look="chip"

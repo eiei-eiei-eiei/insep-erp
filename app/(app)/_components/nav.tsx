@@ -6,42 +6,32 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { Route } from "next";
 import { signOut } from "../actions";
-import { ROLE_LABEL, type ModuleKey, type Role, type Workspace } from "@/lib/shared/workspaces";
-import type { EntityOption } from "@/lib/shared/entityWorkspace";
+import { ROLE_LABEL } from "@/lib/shared/workspaces";
 import { moduleOfPath, resolveModuleEntity, type ModuleEntities } from "@/lib/shared/moduleEntity";
 import { entityLogoOf } from "@/lib/shared/logo";
 import { EntitySwitcher } from "./EntitySwitcher";
 import { navSubItems } from "@/lib/shared/tabs";
 import { WORKSPACE_ICON, IconLogout, IconChevronDown, type IconKey } from "@/lib/shared/icons";
 import type { Branding } from "@/lib/shared/branding";
+import { NAV_LABEL, type NavKey } from "@/lib/shared/navBar";
+import { PageIcon } from "@/lib/shared/pageIcons";
+import { Modal } from "@/lib/shared/modal";
+import { Button } from "@/lib/shared/page";
 import { ModeToggle } from "./ModeToggle";
-import { can } from "@/lib/shared/roles";
+import { AppGrid } from "./AppGrid";
+import { BottomBar, useCurrentPage } from "./BottomBar";
+import { useShell } from "./shell";
+import type { Role } from "@/lib/shared/roles";
 
-export function Nav({
-  workspaces,
-  displayName,
-  role,
-  branding,
-  processes,
-  entityNav,
-}: {
-  workspaces: Workspace[];
-  displayName: string;
-  role: Role;
-  branding: Branding;
-  /** D78 — ประเภทสุราที่มีสินค้าจริง (ใช้ซ่อนแท็บผลิตของเส้นทางที่โรงนี้ไม่ได้ทำ) */
-  processes?: string[];
-  /** D187/D240 — กิจการของแต่ละแอป (layout ไม่ render ใหม่ตอนเปลี่ยนหน้า ⇒ ส่งครบทุกแอปแล้วเลือกตาม URL ที่นี่)
-   *  · `show` = แสดงตัวสลับไหม (layout ตัดสินด้วย showEntitySwitcher) */
-  entityNav: {
-    entities: (EntityOption & { logo_url: string | null })[];
-    shared: string | null;
-    defaults: ModuleEntities;
-    overrides: ModuleEntities;
-    scoped: readonly ModuleKey[];
-    show: boolean;
-  };
-}) {
+/**
+ * แถบบน + แถบล่าง + หน้ารวมแอป (โครงของทุกหน้าหลังล็อกอิน)
+ *
+ * · จอคอม (md+): แถบบน = แบรนด์ + เมนูโมดูลพร้อมดร็อปดาวน์ — ไม่เปลี่ยนจากเดิม
+ * · มือถือ ในแอป (D246): แถบบนติดขอบจอ = ชื่อหน้า · กิจการ · ปุ่มแอปทั้งหมด · แถบล่าง = หน้าของแอปนั้น (ผู้ใช้จัดเอง)
+ * · มือถือ หน้าแรก: แบรนด์ + ปุ่มโหมด/ออก เหมือนเดิม — ตัวหน้าเป็นวิดเจ็ตแอปอยู่แล้ว
+ */
+export function Nav({ branding }: { branding: Branding }) {
+  const { apps: items, displayName, role, processes, entityNav } = useShell();
   const pathname = usePathname();
   const appModule = moduleOfPath(pathname);
   // D240 — "ที่เลือกเองในแต่ละแอป": ตั้งต้นจาก server · ออกจากแอปแล้วล้างในเบราว์เซอร์ทันที (useModuleVisit)
@@ -55,20 +45,21 @@ export function Nav({
   const logoUrl = entityLogoOf(entityNav.entities, resolveModuleEntity(entityNav.entities, { ...entityNav, overrides, module: appModule }));
   const [noteSlot, setNoteSlot] = useState<HTMLElement | null>(null);
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
-
-  // รายการเมนู = workspace + ตั้งค่า (ถ้า main) — ใช้ทั้ง top (desktop) และ bottom-tab (มือถือ)
-  // ★ "สำรอง" ไม่ใช่เมนูแยกแล้ว — กลายเป็นแท็บหนึ่งในหน้าตั้งค่า (D63)
-  const items: { key: IconKey; href: string; label: string }[] = [
-    ...workspaces.map((w) => ({ key: w.key, href: w.href, label: w.label })),
-    ...(can(role, "admin") ? [{ key: "settings" as const, href: "/settings", label: "ตั้งค่า" }] : []),
-  ];
+  /** แอปที่เปิดอยู่ (null = หน้าแรก) */
+  const here = items.find((w) => isActive(w.href))?.key ?? null;
+  const [launcher, setLauncher] = useState(false);
+  // เข้าแอปอื่นแล้วป๊อปอัพต้องปิดเอง (Nav ไม่ถูก unmount)
+  useEffect(() => { setLauncher(false); }, [pathname]);
 
   const initials = displayName.trim().slice(0, 2);
 
   return (
     <>
-      <header className="border-b border-line bg-nav">
-        <div className="mx-auto flex max-w-6xl items-center gap-x-5 px-4 py-2.5">
+      {/* มือถือในแอป: ติดขอบบน · z ต้องสูงกว่าแถบล่าง (40) — กล่อง "กำลังโหลดกิจการ" ของตัวสลับอยู่ในนี้ ต้องคลุมแถบล่างด้วย
+          และต่ำกว่าป๊อปอัพ (50) · pt = เผื่อขอบบนของจอเมื่อเปิดแบบติดตั้งบน iPhone */}
+      <header data-app={here ?? undefined} className="group/top border-b border-line bg-nav pt-[env(safe-area-inset-top,0px)] data-app:max-md:sticky data-app:max-md:top-0 data-app:max-md:z-[45]">
+        <div className="mx-auto flex max-w-6xl items-center gap-x-5 px-4 py-2.5 group-data-app/top:max-md:gap-x-3 group-data-app/top:max-md:py-1.5">
+          {here && <PhoneTitle navKey={here} />}
           {/* 🪤 ชื่อแบรนด์ยาว (เช่น "บริษัท … จำกัด") ห้ามดันปุ่มฝั่งขวาตกจอ — ชื่อยอมย่อเป็น "…" (truncate)
               ปุ่มฝั่งขวาเป็น shrink-0 (D165) · ชื่อเต็มอยู่ใน title
               🪤 D206 — ชื่อต้องย่อ **ก่อน** เมนูตกบรรทัด (เดิมเมนูเป็น flex-1 ได้แค่ที่เหลือจากชื่อเต็ม ⇒ จอ ~1280
@@ -76,7 +67,7 @@ export function Nav({
                  · ชื่อ = flex-1 (ฐาน 0) + max-w-max: ได้เฉพาะที่ว่างหลังเมนูเต็มความกว้าง โตได้ไม่เกินความยาวชื่อจริง
                    (เมนูจึงอยู่ติดชื่อ ไม่ถูกดันไปขวา) · เหลือน้อยกว่า min-w-[6rem] ⇒ ชื่อหยุดที่ 6rem แล้วเมนูถึงเริ่มตกบรรทัด
                  · 🪤 ห้ามใช้ shrink-[มาก] แทน — เมนูยังโดนหดตามสัดส่วนเศษพิกเซล = ตกบรรทัด 1 ตัวอยู่ดี (เจอตอนเทส) */}
-          <Link href="/" title={branding.name} className="flex min-w-[6rem] max-w-max flex-1 items-center gap-2 text-ink pointer-coarse:min-h-[44px]">
+          <Link href="/" title={branding.name} className="flex min-w-[6rem] max-w-max flex-1 items-center gap-2 text-ink pointer-coarse:min-h-[44px] group-data-app/top:max-md:hidden">
             {logoUrl ? (
               // D205 — สูงคงที่ กว้างตามสัดส่วน (โลโก้แนวนอนเดิมถูกบีบเหลือ 22×11) · เพดานกว้างกันดันชื่อ
               <Image src={logoUrl} alt="" width={96} height={24} className="h-6 w-auto max-w-[6rem] shrink-0 rounded object-contain" unoptimized />
@@ -130,7 +121,7 @@ export function Nav({
             {/* D206 — ชื่อผู้ใช้ยาว (เช่น "เจ้าของบริษัท … จำกัด") เดิมไม่มีเพดาน กินที่จนเมนูตกบรรทัด
                 · แถบบนกว้างสุด max-w-6xl (1152px) ทุกจอ: เมนู 6 ตัว ~570 + ตัวสลับกิจการ 192 + ชื่อผู้ใช้ 192 + ปุ่ม = ไม่พอ
                 ⇒ จอที่มีเมนูบน (md+) เหลือแค่อักษรย่อ (ชื่อเต็ม + บทบาทอยู่ใน title) · จอ sm ที่ไม่มีเมนูบนยังโชว์ชื่อ */}
-            <span className="hidden items-center gap-2 sm:flex" title={`${displayName} · ${ROLE_LABEL[role]}`}>
+            <span className="hidden items-center gap-2 sm:flex group-data-app/top:max-md:hidden" title={`${displayName} · ${ROLE_LABEL[role]}`}>
               <span
                 aria-label={`${displayName} · ${ROLE_LABEL[role]}`}
                 className="grid h-6 w-6 shrink-0 place-items-center rounded bg-brand-soft text-[10px] font-bold text-brand"
@@ -142,8 +133,8 @@ export function Nav({
                 <span className="ml-1 text-xs text-faint">{ROLE_LABEL[role]}</span>
               </span>
             </span>
-            <ModeToggle tenantDefault={branding.defaultMode} />
-            <form action={signOut}>
+            <span className="contents group-data-app/top:max-md:hidden"><ModeToggle tenantDefault={branding.defaultMode} /></span>
+            <form action={signOut} className="group-data-app/top:max-md:hidden">
               <button
                 type="submit"
                 title="ออกจากระบบ"
@@ -153,35 +144,61 @@ export function Nav({
                 <IconLogout size={17} />
               </button>
             </form>
+            {here && (
+              <button
+                type="button"
+                aria-label="แอปทั้งหมด"
+                aria-haspopup="dialog"
+                onClick={() => setLauncher(true)}
+                className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-muted transition active:bg-raised md:hidden"
+              >
+                <PageIcon name="apps" size={24} />
+              </button>
+            )}
           </div>
         </div>
       </header>
       {/* D240 — แถบ "อยู่นอกกิจการเริ่มต้นของแอป" (EntitySwitcher วาดลงที่นี่) */}
       <div ref={setNoteSlot} />
 
-      {/* Bottom-tab — มือถือเท่านั้น
-          ★ ไม่มีดร็อปดาวน์ที่นี่โดยตั้งใจ: เมนูเด้งขึ้นจากขอบล่างจะบังเนื้อหาที่กำลังกรอก
-            และทุกหน้ามีแถบแท็บเลื่อนแนวนอนของตัวเองอยู่แล้ว */}
-      <nav className="fixed inset-x-0 bottom-0 z-40 flex border-t border-line bg-nav md:hidden">
-        {items.map((w) => {
-          const Icon = WORKSPACE_ICON[w.key];
-          const on = isActive(w.href);
-          return (
-            <Link
-              key={w.key}
-              href={w.href as Route}
-              aria-current={on ? "page" : undefined}
-              className={`flex flex-1 flex-col items-center gap-1 py-2 text-[10px] font-medium transition ${
-                on ? "text-brand" : "text-faint"
-              }`}
-            >
-              <Icon size={19} />
-              {w.label}
-            </Link>
-          );
-        })}
-      </nav>
+      {here && <BottomBar navKey={here} onApps={() => setLauncher(true)} />}
+      {launcher && <Launcher here={here} overrides={overrides} onClose={() => setLauncher(false)} />}
     </>
+  );
+}
+
+/** ชื่อแอป + ชื่อหน้า (มือถือ) — "ขาย" มีทั้งแอปขายและหน้าขายของบาร์ จึงต้องบอกทั้งคู่ */
+function PhoneTitle({ navKey }: { navKey: NavKey }) {
+  const page = useCurrentPage(navKey);
+  return (
+    <div className="min-w-[6rem] flex-1 leading-tight md:hidden">
+      <div className="truncate text-xs text-muted">{NAV_LABEL[navKey]}</div>
+      <div className="truncate text-base font-bold text-ink">{page?.label ?? NAV_LABEL[navKey]}</div>
+    </div>
+  );
+}
+
+/** ป๊อปอัพ "แอปทั้งหมด" — ปุ่มโหมด/ออกจากระบบของมือถืออยู่ที่นี่ (แถบบนเหลือที่ให้ชื่อหน้า) */
+function Launcher({ here, overrides, onClose }: { here: NavKey | null; overrides: ModuleEntities; onClose: () => void }) {
+  const { displayName, role, defaultMode } = useShell();
+  return (
+    <Modal
+      title="แอปทั้งหมด"
+      onClose={onClose}
+      size="lg"
+      footer={
+        <div className="flex w-full min-w-0 items-center gap-2">
+          <span className="min-w-0 flex-1 text-sm leading-tight">
+            <span className="block truncate text-ink">{displayName}</span>
+            <span className="block truncate text-xs text-muted">{ROLE_LABEL[role]}</span>
+          </span>
+          <ModeToggle tenantDefault={defaultMode} />
+          <form action={signOut}><Button type="submit">ออกจากระบบ</Button></form>
+        </div>
+      }
+    >
+      <AppGrid here={here} overrides={overrides} onHere={onClose} />
+    </Modal>
   );
 }
 

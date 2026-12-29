@@ -1,4 +1,5 @@
 import { can, type Cap, type Role } from "./roles";
+import type { PageIconKey } from "./pageIcons";
 
 /**
  * ทะเบียนแท็บย่อยของแต่ละ workspace — **แหล่งเดียว** ที่แถบเมนูด้านบนใช้ทำดร็อปดาวน์
@@ -15,6 +16,9 @@ import { can, type Cap, type Role } from "./roles";
 export type SubTab = {
   slug: string;
   label: string;
+  /** D246 — ชื่อสั้นใต้ไอคอนบนแถบล่างของมือถือ (จอ 320 · 5 ช่อง = ช่องละ 64px) */
+  short: string;
+  icon: PageIconKey;
   /**
    * ความสามารถที่ต้องมีถึงจะเห็นแท็บนี้ (ไม่ระบุ = ใครเข้า workspace นี้ได้ก็เห็น)
    * ★ ใช้กับแท็บที่ทำอะไรได้มากกว่าคนอื่น — โดยเฉพาะ **แท็บตั้งค่าของแต่ละโดเมน**
@@ -30,35 +34,35 @@ export type SubTab = {
 
 /** ผลิต — ลำดับตรงกับแถบแท็บใน ProductionApp */
 export const PRODUCTION_TABS: SubTab[] = [
-  { slug: "board", label: "กระดาน batch" },
-  { slug: "material", label: "วัตถุดิบ" },
-  { slug: "ferment", label: "ลงหมัก" },
-  { slug: "monitor", label: "ติดตามหมัก" },
-  { slug: "distill", label: "กลั่น", process: "สุรากลั่น" },
+  { slug: "board", label: "กระดาน batch", short: "กระดาน", icon: "board" },
+  { slug: "material", label: "วัตถุดิบ", short: "วัตถุดิบ", icon: "leaf" },
+  { slug: "ferment", label: "ลงหมัก", short: "ลงหมัก", icon: "pot" },
+  { slug: "monitor", label: "ติดตามหมัก", short: "ติดตาม", icon: "thermo" },
+  { slug: "distill", label: "กลั่น", short: "กลั่น", icon: "still", process: "สุรากลั่น" },
   // D94 — โรงที่กลั่นรอบเดียวไม่ต้องใช้ แต่ **ไม่ซ่อน** เพราะไม่มีธงไหนบอกได้ว่าโรงนี้กลั่นซ้ำไหม
   //   (การซ่อนก็คือการเดา — หลักเดียวกับ liquor_type ว่างใน D78/D80)
-  { slug: "redistill", label: "กลั่นซ้ำ", process: "สุรากลั่น" },
-  { slug: "dilute", label: "ปรุง/ปรับดีกรี", process: "สุรากลั่น" },
-  { slug: "draw", label: "รินน้ำสุราแช่", process: "สุราแช่" },
-  { slug: "pack", label: "บรรจุ/จ่าย" },
-  { slug: "history", label: "ประวัติ/เทียบ" },
-  { slug: "stock", label: "สต็อก" },
-  { slug: "excise", label: "รายงานสรรพสามิต" },
-  { slug: "master", label: "จัดการข้อมูล", cap: "prod.write" },
+  { slug: "redistill", label: "กลั่นซ้ำ", short: "กลั่นซ้ำ", icon: "redo", process: "สุรากลั่น" },
+  { slug: "dilute", label: "ปรุง/ปรับดีกรี", short: "ปรุง", icon: "drop", process: "สุรากลั่น" },
+  { slug: "draw", label: "รินน้ำสุราแช่", short: "ริน", icon: "pour", process: "สุราแช่" },
+  { slug: "pack", label: "บรรจุ/จ่าย", short: "บรรจุ", icon: "bottle" },
+  { slug: "history", label: "ประวัติ/เทียบ", short: "ประวัติ", icon: "compare" },
+  { slug: "stock", label: "สต็อก", short: "สต็อก", icon: "box" },
+  { slug: "excise", label: "รายงานสรรพสามิต", short: "รายงาน", icon: "doc" },
+  { slug: "master", label: "จัดการข้อมูล", short: "ข้อมูล", icon: "gear", cap: "prod.write" },
 ];
 
 /** บัญชี — ลำดับตรงกับแถบแท็บใน AccountingApp */
 export const ACCOUNTING_TABS: SubTab[] = [
-  { slug: "entry", label: "บันทึก" },
-  { slug: "dashboard", label: "แดชบอร์ด" },
-  { slug: "accounts", label: "บัญชี & เงินสด" },
-  { slug: "apar", label: "ลูกหนี้-เจ้าหนี้" },
-  { slug: "bills", label: "ค้นบิล" },
-  { slug: "installments", label: "แบ่งงวด" },
-  { slug: "price-history", label: "ประวัติราคา" },
+  { slug: "entry", label: "บันทึก", short: "บันทึก", icon: "pen" },
+  { slug: "dashboard", label: "แดชบอร์ด", short: "แดชบอร์ด", icon: "chart" },
+  { slug: "accounts", label: "บัญชี & เงินสด", short: "บัญชีเงิน", icon: "wallet" },
+  { slug: "apar", label: "ลูกหนี้-เจ้าหนี้", short: "ลูก-เจ้าหนี้", icon: "swap" },
+  { slug: "bills", label: "ค้นบิล", short: "ค้นบิล", icon: "receipt" },
+  { slug: "installments", label: "แบ่งงวด", short: "แบ่งงวด", icon: "calendar" },
+  { slug: "price-history", label: "ประวัติราคา", short: "ราคา", icon: "tag" },
   // D218 — "เช็คราคา" (price-check) ยุบเข้าหน้าบันทึกเป็นประเภทหนึ่ง · ลิงก์เก่า AccountingApp พามาหน้าบันทึก
-  { slug: "tax-docs", label: "เอกสารสรรพากร" },
-  { slug: "settings", label: "ตั้งค่า", cap: "acct.config" },
+  { slug: "tax-docs", label: "เอกสารสรรพากร", short: "สรรพากร", icon: "doc" },
+  { slug: "settings", label: "ตั้งค่า", short: "ตั้งค่า", icon: "gear", cap: "acct.config" },
 ];
 
 /**
@@ -66,23 +70,23 @@ export const ACCOUNTING_TABS: SubTab[] = [
  * role คุมว่าเห็นแท็บไหน (เดิมอยู่ในฟังก์ชัน tabsForRole ของ SalesApp)
  */
 export const SALES_TABS: SubTab[] = [
-  { slug: "create", label: "＋ สร้างใบเสนอราคา", cap: "sales.write" },
+  { slug: "create", label: "＋ สร้างใบเสนอราคา", short: "เสนอราคา", icon: "pen", cap: "sales.write" },
   // D86 — ขายหน้าร้าน (POS) · 🪤 ห้ามย้ายไปเป็นตัวแรก: SalesApp ใช้ allowed[0]
   //       เป็นแท็บปริยาย → วางแรกเมื่อไหร่ หน้าแรกของทุกคนเปลี่ยนทันที
-  { slug: "pos", label: "ขายหน้าร้าน", cap: "sales.write" },
-  { slug: "orders", label: "จัดการออเดอร์" },
-  { slug: "warehouse", label: "คลังจัดส่ง", cap: "sales.write" },
-  { slug: "sync", label: "ประวัติเชื่อมระบบ", cap: "sales.write" },
-  { slug: "manage", label: "จัดการข้อมูล", cap: "sales.config" },
+  { slug: "pos", label: "ขายหน้าร้าน", short: "หน้าร้าน", icon: "cart", cap: "sales.write" },
+  { slug: "orders", label: "จัดการออเดอร์", short: "ออเดอร์", icon: "receipt" },
+  { slug: "warehouse", label: "คลังจัดส่ง", short: "คลัง", icon: "truck", cap: "sales.write" },
+  { slug: "sync", label: "ประวัติเชื่อมระบบ", short: "ประวัติ", icon: "swap", cap: "sales.write" },
+  { slug: "manage", label: "จัดการข้อมูล", short: "ข้อมูล", icon: "gear", cap: "sales.config" },
 ];
 
 /** เงินเดือน — เข้าได้ต้องมี `pay.read` อยู่แล้ว · แท็บตั้งค่าการคำนวณต้อง `pay.config` เพิ่ม */
 export const PAYROLL_TABS: SubTab[] = [
-  { slug: "period", label: "งวดจ่าย" },
-  { slug: "report", label: "รายงาน" },
-  { slug: "filing", label: "เอกสารยื่น" },
-  { slug: "employees", label: "พนักงาน" },
-  { slug: "config", label: "ตั้งค่าการคำนวณ", cap: "pay.config" },
+  { slug: "period", label: "งวดจ่าย", short: "งวดจ่าย", icon: "calendar" },
+  { slug: "report", label: "รายงาน", short: "รายงาน", icon: "chart" },
+  { slug: "filing", label: "เอกสารยื่น", short: "เอกสาร", icon: "doc" },
+  { slug: "employees", label: "พนักงาน", short: "พนักงาน", icon: "people" },
+  { slug: "config", label: "ตั้งค่าการคำนวณ", short: "ตั้งค่า", icon: "gear", cap: "pay.config" },
 ];
 
 /**
@@ -95,16 +99,16 @@ export const PAYROLL_TABS: SubTab[] = [
  *    ตั้งเลขพร้อมเพย์ไม่ได้ = ปุ่ม QR ปิดตายตลอดกาล และเทสกับแอปธนาคารจริงไม่ได้เลย
  */
 export const BAR_TABS: SubTab[] = [
-  { slug: "pos", label: "ขาย", cap: "bar.write" },
-  { slug: "stock", label: "สต็อก" },
-  { slug: "menu", label: "เมนู & สูตร" },
+  { slug: "pos", label: "ขาย", short: "ขาย", icon: "glass", cap: "bar.write" },
+  { slug: "stock", label: "สต็อก", short: "สต็อก", icon: "box" },
+  { slug: "menu", label: "เมนู & สูตร", short: "เมนู", icon: "book" },
   // D129 — ลองชงสูตรใหม่/ทำคอนเทนต์ ตัดสต็อก → ต้องเขียนได้ (ตัวเลขทุนซ่อนจากคนที่ไม่มี bar.config ที่ชั้น data)
-  { slug: "lab", label: "ห้องทดลอง", cap: "bar.write" },
-  { slug: "history", label: "ประวัติบิล" },
-  { slug: "customer", label: "ลูกค้า" },
+  { slug: "lab", label: "ห้องทดลอง", short: "ทดลอง", icon: "flask", cap: "bar.write" },
+  { slug: "history", label: "ประวัติบิล", short: "ประวัติ", icon: "receipt" },
+  { slug: "customer", label: "ลูกค้า", short: "ลูกค้า", icon: "people" },
   // 🚨 แดชบอร์ดโชว์ **ต้นทุนและกำไร** → ต้อง `bar.config` · พนักงานบาร์ต้องไม่เห็น
-  { slug: "dashboard", label: "แดชบอร์ด", cap: "bar.config" },
-  { slug: "settings", label: "ตั้งค่าบาร์", cap: "bar.config" },
+  { slug: "dashboard", label: "แดชบอร์ด", short: "แดชบอร์ด", icon: "chart", cap: "bar.config" },
+  { slug: "settings", label: "ตั้งค่าบาร์", short: "ตั้งค่า", icon: "gear", cap: "bar.config" },
 ];
 
 export const WORKSPACE_TABS: Record<string, SubTab[]> = {
@@ -119,17 +123,17 @@ export const WORKSPACE_TABS: Record<string, SubTab[]> = {
  * แท็บของหน้าตั้งค่ากลาง — เป็น **route จริง** ไม่ใช่ ?tab=
  * (แต่ละแท็บดึงข้อมูลคนละชุด แยกหน้าจึงโหลดเฉพาะที่ใช้ · ผู้ใช้ทั้งหมดต้องเป็น role main)
  */
-export const SETTINGS_TABS: { slug: string; label: string; href: string }[] = [
-  { slug: "company", label: "กิจการ", href: "/settings/company" },
-  { slug: "numbering", label: "เลขเอกสาร", href: "/settings/numbering" },
+export const SETTINGS_TABS: { slug: string; label: string; short: string; icon: PageIconKey; href: string }[] = [
+  { slug: "company", label: "กิจการ", short: "กิจการ", icon: "home", href: "/settings/company" },
+  { slug: "numbering", label: "เลขเอกสาร", short: "เลขที่", icon: "hash", href: "/settings/numbering" },
   // D205 — เดิม "แบรนด์" (/settings/branding → redirect) · หน้าตาแอป + รูปแบบวันที่ · โลโก้ย้ายไป "กิจการ"
-  { slug: "app", label: "แอป", href: "/settings/app" },
-  { slug: "notify", label: "แจ้งเตือน", href: "/settings/notify" },
-  { slug: "users", label: "ผู้ใช้", href: "/settings/users" },
+  { slug: "app", label: "แอป", short: "แอป", icon: "sliders", href: "/settings/app" },
+  { slug: "notify", label: "แจ้งเตือน", short: "แจ้งเตือน", icon: "bell", href: "/settings/notify" },
+  { slug: "users", label: "ผู้ใช้", short: "ผู้ใช้", icon: "people", href: "/settings/users" },
   // D194 — ทาง Y เฟส 7: คัดลอกของตั้งต้น (บาร์ทั้งชุด · กติกาเงินเดือน) จากอีกกิจการเข้ากิจการบนแถบบน
-  { slug: "import", label: "นำเข้าจากอีกกิจการ", href: "/settings/import" },
-  { slug: "history", label: "ประวัติการแก้ไข", href: "/settings/history" },
-  { slug: "data", label: "สำรองข้อมูล", href: "/settings/data" },
+  { slug: "import", label: "นำเข้าจากอีกกิจการ", short: "นำเข้า", icon: "inbox", href: "/settings/import" },
+  { slug: "history", label: "ประวัติการแก้ไข", short: "ประวัติ", icon: "clock", href: "/settings/history" },
+  { slug: "data", label: "สำรองข้อมูล", short: "สำรอง", icon: "save", href: "/settings/data" },
 ];
 
 /**

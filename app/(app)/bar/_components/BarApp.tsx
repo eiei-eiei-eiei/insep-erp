@@ -97,10 +97,10 @@ export function BarApp({ entity, boot }: { entity: ScreenEntity; boot: BarBoot }
     <div>
       {/* 🐛 D96 — เดิมเป็นอิโมจิ 🍸 ทั้งที่ D43 เลิกใช้อิโมจิทั้งแอปไปแล้ว
           (อิโมจิเปลี่ยนหน้าตาตาม OS · ปรับสีตาม token ไม่ได้ · ดู "ทำเล่น" ตอนเดโมขาย) */}
-      <PageHeader icon={<IconGlass size={24} />} title="บาร์">
+      <PageHeader icon={<IconGlass size={24} />} title="บาร์" note={<>
         <ScreenEntityBadge entity={entity} />
         <span className="text-faint">บทบาท <b>{ROLE_LABEL[role]}</b></span>
-      </PageHeader>
+      </>} />
 
       {/* ★ D191 — กิจการนี้ไม่มีบาร์ แต่กิจการอื่นมี (เช่น DB เจ้าของ: บาร์อยู่ EID02) ⇒ บอก + ปุ่มสลับ
           ไม่บล็อก — กิจการนี้อาจตั้งใจเริ่มบาร์ใหม่ */}

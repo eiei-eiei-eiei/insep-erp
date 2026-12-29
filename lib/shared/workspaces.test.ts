@@ -81,9 +81,15 @@ describe("เงินเดือน (โมดูลที่ 4) — เปิ
 
 describe("D133 — หน้าแรกไม่โชว์โมดูลที่ไม่ได้ซื้อ", () => {
   it("หน้าแรกใช้ workspacesFor ตัวเดียวกับแถบเมนู (ไม่มีการ์ดเทา/กุญแจ)", () => {
-    const src = fs.readFileSync("app/(app)/page.tsx", "utf8");
-    expect(src).toContain("workspacesFor(");
-    expect(src).not.toMatch(/workspacesWithLock|IconLock|locked/);
+    // D246 — หน้าแรก = <AppGrid> ที่อ่านรายการแอปจาก layout (ชุดเดียวกับแถบเมนู) ไม่กรองเองซ้ำ
+    const home = fs.readFileSync("app/(app)/page.tsx", "utf8");
+    const grid = fs.readFileSync("app/(app)/_components/AppGrid.tsx", "utf8");
+    expect(home).toContain("<AppGrid />");
+    expect(grid).toMatch(/const \{ apps,[^}]*\} = useShell\(\)/);
+    expect(grid).toContain("apps.map(");
+    const layout = fs.readFileSync("app/(app)/layout.tsx", "utf8");
+    expect(layout).toMatch(/const apps: ShellApp\[\] = \[\s*\.\.\.workspacesFor\(role, tenant\?\.modules_enabled/);
+    for (const src of [home, grid]) expect(src).not.toMatch(/workspacesWithLock|IconLock|locked/);
   });
 
   it("ซื้อแค่บัญชี = หน้าแรกเห็นแค่บัญชี (ไม่มีผลิต/บาร์ให้งง)", () => {

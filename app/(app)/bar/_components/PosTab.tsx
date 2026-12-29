@@ -706,7 +706,7 @@ export function PosTab({ boot, onReload }: { boot: BarBoot; onReload: () => Prom
         </div>
 
         {/* ───────── ขวา (จอกว้าง) / แถบล่าง (จอแคบ): ถาด + ยอด ───────── */}
-        <div className="fixed inset-x-0 bottom-14 z-30 md:bottom-0 lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-4 lg:z-auto lg:self-start">
+        <div className="fixed inset-x-0 bottom-(--tabbar) z-30 lg:sticky lg:inset-x-auto lg:bottom-auto lg:top-4 lg:z-auto lg:self-start">
           {/* แถบยุบ — จอแคบเท่านั้น · เห็นยอดตลอดโดยไม่ต้องเลื่อนหา */}
           {!sheet && (
             <TextBtn tone="inherit"

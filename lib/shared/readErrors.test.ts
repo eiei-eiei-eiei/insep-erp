@@ -37,7 +37,6 @@ const OK: Record<string, number> = {
   "app/(app)/bar/actions.ts": 1,
   "app/(app)/bar/data.ts": 2,
   "app/(app)/layout.tsx": 6,
-  "app/(app)/page.tsx": 2,
   "app/(app)/production/excise-actions.ts": 1,
   "app/(app)/sales/actions.ts": 2,
   "app/(app)/sales/data.ts": 2,

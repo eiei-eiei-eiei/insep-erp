@@ -12,6 +12,7 @@ import {
 } from "@/lib/shared/moduleEntity";
 import type { ModuleKey } from "@/lib/shared/workspaces";
 import { mapDbError } from "@/lib/shared/dbError";
+import { isPrefKey } from "@/lib/shared/uiPrefs";
 import { LOGO_PURPOSES, type LogoPurpose } from "@/lib/shared/logo";
 import { uploadLogoFile } from "@/lib/shared/logoStorage";
 
@@ -102,6 +103,20 @@ export async function switchEntityAction(
   // ทุกหน้าต้องโหลดข้อมูลใหม่ของกิจการที่สลับไป
   revalidatePath("/", "layout");
   return { ok: true, entityId: confirmed, scope: null };
+}
+
+/**
+ * D246 — บันทึกค่าหน้าจอ 1 ค่าของผู้ใช้เอง (แถบล่าง · ลำดับแอป) · `null` = กลับไปใช้ค่าเริ่มต้น
+ * ★ ไม่ revalidate — จอที่กดเปลี่ยนไปแล้ว (`ShellProvider`) โหลดหน้าใหม่ทั้งชุดเพราะสลับไอคอนไม่คุ้ม
+ */
+export async function saveUiPrefAction(key: string, value: unknown): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!isPrefKey(key)) return { ok: false, error: "ไม่รู้จักค่าหน้าจอนี้ — รีเฟรชหน้าแล้วลองใหม่" };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("fn_set_ui_pref", { p_key: key, p_value: value ?? null });
+  if (!error) return { ok: true };
+  // โค้ดขึ้นก่อน migration 0144 — ใช้แถบเริ่มต้นได้ตามปกติ แค่ยังจำที่จัดเองไม่ได้
+  if (error.code === "PGRST202") return { ok: false, error: "ยังจำแบบที่จัดไว้ไม่ได้ — ฐานข้อมูลยังไม่ได้อัปเดต แจ้งผู้ดูแลระบบ" };
+  return { ok: false, error: `บันทึกไม่ได้ (กลับไปเป็นแบบเดิมแล้ว): ${mapDbError(error)}` };
 }
 
 /**

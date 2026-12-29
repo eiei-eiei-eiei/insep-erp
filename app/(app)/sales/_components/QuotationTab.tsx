@@ -429,7 +429,7 @@ export function QuotationTab({
 
       {/* Mobile: แถบตะกร้าลอยล่างจอ (เพิ่มของแล้วเห็นยอด + กระโดดไปตะกร้า) */}
       {items.length > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-2 border-t border-line bg-card/95 px-4 py-2 shadow-lg backdrop-blur lg:hidden">
+        <div className="fixed inset-x-0 bottom-(--tabbar) z-30 flex items-center justify-between gap-2 border-t border-line bg-card/95 px-4 py-2 shadow-lg backdrop-blur lg:hidden">
           <span className="text-sm text-muted"><IconCart size={14} className="mr-1 inline align-[-2px]" />{items.length} รายการ · <b className="text-warn">฿{fmt(totals.grandTotal)}</b></span>
           <Button onClick={() => cartRef.current?.scrollIntoView({ behavior: "smooth" })} tone="primary">ดูตะกร้า / บันทึก</Button>
         </div>

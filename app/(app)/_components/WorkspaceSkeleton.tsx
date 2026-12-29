@@ -9,11 +9,12 @@ export function WorkspaceSkeleton() {
     <div>
       <SlowLoadNotice />
       <div className="animate-pulse" aria-label="กำลังโหลด" role="status">
-        <div className="mb-4 flex items-center gap-3">
+        {/* มือถือ: ชื่อหน้า/แท็บอยู่บนแถบบน-ล่างแล้ว (D246) */}
+        <div className="mb-4 flex items-center gap-3 max-md:hidden">
           <div className="h-8 w-8 rounded bg-line" />
           <div className="h-7 w-40 rounded bg-line" />
         </div>
-        <div className="mb-5 flex flex-wrap gap-2 border-b border-line pb-2">
+        <div className="mb-5 flex flex-wrap gap-2 border-b border-line pb-2 max-md:hidden">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="h-8 w-24 rounded-lg bg-raised" />
           ))}

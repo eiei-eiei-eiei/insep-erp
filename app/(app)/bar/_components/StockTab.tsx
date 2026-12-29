@@ -1,7 +1,7 @@
 "use client";
 
 import { showToast } from "@/lib/shared/toast";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { BarBoot } from "../data";
 import type { BarItem } from "@/lib/bar/types";
@@ -32,6 +32,7 @@ import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { ListCard } from "@/lib/shared/listCard";
 import { usePhone } from "@/lib/shared/usePhone";
+import { arrive } from "@/lib/shared/scrollMemory";
 
 /**
  * สต็อกบาร์ (D96 · D103 · D104)
@@ -75,6 +76,21 @@ export function StockTab({ boot, onReload }: { boot: BarBoot; onReload: () => Pr
     params.set("view", v);
     window.history.replaceState(null, "", `${window.location.pathname}?${params.toString()}`);
   };
+  // D246 — แถบล่างของมือถือพาเข้าส่วนตรง ๆ ด้วย ?tab=stock&view=… (แท็บนี้ mount ค้างอยู่ ต้องตาม URL เอง)
+  //   · มาแท็บสต็อกแบบไม่ระบุส่วน = คงส่วนที่เปิดค้างไว้ แล้วเขียนลง URL ให้แถบล่างเน้นปุ่มถูกอัน
+  const onStock = sp.get("tab") === "stock";
+  const urlView = sp.get("view");
+  useEffect(() => {
+    if (!onStock || !canWrite) return;
+    if (urlView === null) setView(view);
+    else {
+      const v = parseStockView(urlView);
+      if (views.includes(v)) setViewState(v);
+    }
+    // ตามเฉพาะตอน URL เปลี่ยน — ใส่ view ด้วย = เขียน URL ทับส่วนที่เพิ่งกดในหน้า
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onStock, urlView, canWrite]);
+  useLayoutEffect(() => { arrive(); }, [view]);
   const [dirty, setDirty] = useState<Record<StockView, boolean>>({ items: false, receive: false, count: false, prep: false });
   const markDirty = useCallback(
     (v: StockView, d: boolean) => setDirty((p) => (p[v] === d ? p : { ...p, [v]: d })),

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { tabUrlToWrite } from "@/lib/shared/tabUrlSync";
 import { usePathname, useSearchParams } from "next/navigation";
 import { labelFromSlug } from "@/lib/shared/tabs";
 import { WORKSPACES } from "@/lib/shared/workspaces";
 import { usePageTitle } from "@/lib/shared/pageGuardHost";
+import { arrive } from "@/lib/shared/scrollMemory";
 
 /**
  * ผูกแท็บของ workspace เข้ากับ `?tab=<slug>` บน URL
@@ -51,6 +52,9 @@ export function useTabUrl(
     // setTab เป็น setState ที่ identity คงที่ · ตั้งใจไม่ใส่ใน deps เพื่อไม่ให้ยิงรอบเกิน
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [urlSlug, workspaceKey]);
+
+  // D246 — มาจากแถบล่างของมือถือ: แท็บใหม่โผล่พร้อมตำแหน่งเลื่อนเดิมของมัน (มาทางอื่น = ไม่ทำอะไร)
+  useLayoutEffect(() => { arrive(); }, [tab]);
 
   // 2) state → URL
   // 🐞 D211 — เทียบกับ URL จริงตอนนี้ (`window.location.search`) เท่านั้น · เดิมจำ slug ที่เขียนเองไว้ใน ref

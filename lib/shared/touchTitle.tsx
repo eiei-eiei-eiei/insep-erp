@@ -60,7 +60,7 @@ export function TouchTitles() {
 
   if (!text) return null;
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-20 z-[70] flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar)+1.5rem)] z-[70] flex justify-center px-4">
       <div role="status" className="max-w-sm rounded-lg border border-line bg-card px-3 py-2 text-xs leading-relaxed text-ink shadow-lg">
         {text}
       </div>

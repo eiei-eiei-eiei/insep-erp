@@ -21,6 +21,8 @@
  * · **Tab วนอยู่ในป๊อปอัพ** · ปิดแล้วโฟกัสกลับไปปุ่มที่เปิดมัน
  * · **ล็อกหน้าหลังไม่ให้เลื่อน** · เนื้อหายาวเลื่อนในฉากของป๊อปอัพเอง (ไม่ถูกตัดเมื่อคีย์บอร์ดมือถือเด้ง)
  * · มือถือ = แผ่นเลื่อนขึ้นจากขอบล่างเต็มความกว้าง · จอ `sm` ขึ้นไป = กล่องกลางจอ
+ *   D246: หัวและปุ่มท้ายอยู่กับที่ เลื่อนเฉพาะเนื้อหา · **ลากหัวแผ่นขึ้น = เต็มจอ** (แตะขีดบนหัวแผ่นก็ได้)
+ *   · คีย์บอร์ดขึ้น = แผ่นขยับขึ้นมาอยู่เหนือคีย์บอร์ด ปุ่มบันทึกไม่จมหาย
  * · **ปุ่มย้อนกลับของมือถือ = ปิดป๊อปอัพบนสุด** ไม่ใช่ออกจากหน้า (D244 · `backClose.ts`)
  * · **ลากหัวแผ่นลง = ปิด** บนมือถือ (D244) — เฉพาะป๊อปอัพที่กดพื้นหลังแล้วปิดได้อยู่แล้ว (`sheetDraggable`)
  *
@@ -28,12 +30,14 @@
  *    (ลากคลุมข้อความในช่องแล้วปล่อยเมาส์นอกกล่อง เบราว์เซอร์ยิง click ไปที่พื้นหลัง = ปิดเองกลางคัน · D73)
  */
 
-import { useEffect, useId, useRef } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { addBackLayer } from "./backClose";
 import { IconClose } from "./icons";
 import { enterSubmits, trapTab, FOCUSABLE, TYPEABLE } from "./keyboard";
+import { reducedMotion } from "./flip";
 import { useNoFling } from "./noFling";
-import { sheetDragCloses, sheetDraggable } from "./swipe";
+import { sheetDraggable, sheetSettle } from "./swipe";
 
 /** ป๊อปอัพที่เปิดอยู่ เรียงตามลำดับเปิด — ตัวท้ายสุดคือตัวบนสุดที่รับ Esc/Tab */
 const stack: symbol[] = [];
@@ -55,6 +59,9 @@ function unlockScroll() {
   document.body.style.overflow = prevOverflow;
   document.body.style.paddingRight = prevPadRight;
 }
+
+/** จอที่ป๊อปอัพเป็นแผ่นล่าง (ต่ำกว่า sm) */
+const SHEET_QUERY = "(max-width: 639px)";
 
 const SIZES = {
   sm: "sm:max-w-sm",
@@ -87,6 +94,7 @@ export type ModalProps = {
 
 export function Modal({ title, onClose, onSubmit, busy = false, size = "md", footer, dismissable = true, backdropClose = true, top = false, children }: ModalProps) {
   const panel = useRef<HTMLDivElement>(null);
+  const back = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // เก็บค่าล่าสุดไว้ใน ref — listener ผูกครั้งเดียวตอนเปิด ไม่ผูกใหม่ทุก render
   const live = useRef({ onClose, dismissable, busy });
@@ -195,35 +203,95 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
     onSubmit();
   }
 
-  // ── ลากหัวแผ่นลงเพื่อปิด (เฉพาะตอนเป็นแผ่นล่าง = จอ < sm) ──
-  const canDrag = sheetDraggable({ dismissable, backdropClose, busy });
-  const drag = useRef<{ id: number; y: number; dy: number; ly: number; lt: number; v: number } | null>(null);
+  // คีย์บอร์ดมือถือทับขอบล่างของจอโดยไม่บอกหน้าเว็บ ⇒ ย่อฉากให้เหลือเท่าส่วนที่มองเห็น แผ่นจึงอยู่เหนือคีย์บอร์ด
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const box = back.current;
+    if (!vv || !box) return;
+    let up = false;
+    const fit = () => {
+      // ซูมด้วยสองนิ้วก็ทำให้ส่วนที่มองเห็นเล็กลงเหมือนกัน — ไม่ใช่คีย์บอร์ด ห้ามยุ่ง
+      const kb = vv.scale > 1.01 ? 0 : document.documentElement.clientHeight - vv.height;
+      const now = kb > 120 && window.matchMedia(SHEET_QUERY).matches;
+      box.style.top = now ? `${vv.offsetTop}px` : "";
+      box.style.bottom = now ? "auto" : "";
+      box.style.height = now ? `${vv.height}px` : "";
+      if (now && !up && panel.current?.contains(document.activeElement)) document.activeElement?.scrollIntoView({ block: "nearest" });
+      up = now;
+    };
+    fit();
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    return () => {
+      vv.removeEventListener("resize", fit);
+      vv.removeEventListener("scroll", fit);
+    };
+  }, []);
+
+  // ── ลากหัวแผ่น: ขึ้น = เต็มจอ · ลง = กลับมาพอดีเนื้อหา / ปิด (เฉพาะตอนเป็นแผ่นล่าง = จอ < sm) ──
+  const [full, setFull] = useState(false);
+  const closable = sheetDraggable({ dismissable, backdropClose, busy });
+  /** กล่องยืนยัน (`top`) สั้น ๆ ไม่มีอะไรให้ดูเต็มจอ */
+  const canFull = !top;
+  const canDrag = closable || canFull;
+  const autoH = useRef(0);
+  const drag = useRef<{ id: number; y: number; h0: number; h: number; ly: number; lt: number; v: number; grip: boolean } | null>(null);
   const head = useRef<HTMLDivElement>(null);
   useNoFling(head, () => drag.current !== null, canDrag);
+  /** วางแผ่นที่ `to` แล้วเลื่อนจากตำแหน่งที่มองเห็นตอนนี้ */
+  function land(to: boolean) {
+    const el = panel.current;
+    if (!el) return;
+    const from = { h: el.getBoundingClientRect().height, y: new DOMMatrix(getComputedStyle(el).transform).m42 };
+    el.style.height = el.style.maxHeight = el.style.transform = "";
+    if (!full) autoH.current = el.getBoundingClientRect().height;
+    flushSync(() => setFull(to));
+    if (reducedMotion()) return;
+    el.animate(
+      [
+        { height: `${from.h}px`, maxHeight: "none", transform: `translateY(${from.y}px)` },
+        { height: `${el.getBoundingClientRect().height}px`, maxHeight: "none", transform: "none" },
+      ],
+      { duration: 200, easing: "cubic-bezier(.2,.8,.2,1)" },
+    );
+  }
   function dragStart(e: React.PointerEvent) {
-    if (!canDrag || e.button !== 0 || (e.target as Element).closest("button,a")) return;
-    if (!window.matchMedia("(max-width: 639px)").matches) return;
-    drag.current = { id: e.pointerId, y: e.clientY, dy: 0, ly: e.clientY, lt: e.timeStamp, v: 0 };
+    const t = e.target as Element;
+    const grip = !!t.closest("[data-grip]");
+    if (!canDrag || e.button !== 0 || (!grip && t.closest("button,a"))) return;
+    if (!window.matchMedia(SHEET_QUERY).matches || !panel.current) return;
+    const h = panel.current.getBoundingClientRect().height;
+    if (!full) autoH.current = h;
+    drag.current = { id: e.pointerId, y: e.clientY, h0: h, h, ly: e.clientY, lt: e.timeStamp, v: 0, grip };
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* นิ้วหลุดไปแล้ว */ }
   }
+  const fullH = () => panel.current?.parentElement?.clientHeight ?? window.innerHeight;
   function dragMove(e: React.PointerEvent) {
     const g = drag.current;
-    if (!g || g.id !== e.pointerId || !panel.current) return;
+    const el = panel.current;
+    if (!g || g.id !== e.pointerId || !el) return;
     g.v = (e.clientY - g.ly) / Math.max(1, e.timeStamp - g.lt);
     g.ly = e.clientY;
     g.lt = e.timeStamp;
-    g.dy = Math.max(0, e.clientY - g.y);
-    panel.current.style.transition = "none";
-    panel.current.style.transform = g.dy ? `translateY(${g.dy}px)` : "";
+    const want = g.h0 - (e.clientY - g.y);
+    // เต็มจอไม่ได้ = ไม่โตเกินเนื้อหา · ปิดไม่ได้ = ลงต่ำกว่าเนื้อหาแล้วหนืด
+    g.h = Math.min(canFull ? fullH() : autoH.current, want);
+    const below = Math.max(0, autoH.current - g.h);
+    el.style.maxHeight = "none";
+    el.style.height = `${Math.max(g.h, autoH.current)}px`;
+    el.style.transform = below ? `translateY(${closable ? below : below / 6}px)` : "";
   }
   function dragEnd(e: React.PointerEvent) {
     const g = drag.current;
     drag.current = null;
     if (!g || !panel.current) return;
-    // เด้งกลับที่เดิมเสมอ — ถ้าผู้เรียกปิดจริง แผ่นถูกถอดออกไปเอง · ถ้าไม่ยอมปิด ต้องไม่ค้างกลางทาง
-    panel.current.style.transition = "transform .18s ease-out";
-    panel.current.style.transform = "";
-    if (e.type === "pointerup" && sheetDragCloses(g)) onClose();
+    if (e.type !== "pointerup") return land(full);
+    // แตะขีดบนหัวแผ่นเฉย ๆ = สลับเต็มจอ
+    if (g.grip && Math.abs(g.ly - g.y) < 5) return land(canFull && !full);
+    const to = sheetSettle({ h: g.h, auto: autoH.current, full: fullH(), v: g.v, wasFull: full, closable });
+    // เด้งกลับที่เดิมเสมอแม้สั่งปิด — ถ้าผู้เรียกปิดจริง แผ่นถูกถอดออกไปเอง · ถ้าไม่ยอมปิด ต้องไม่ค้างกลางทาง
+    land(to === "full");
+    if (to === "close") onClose();
   }
 
   function onBackdrop(e: React.MouseEvent) {
@@ -232,10 +300,11 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
 
   return (
     <div
-      className={`fixed inset-0 overflow-y-auto overscroll-contain bg-overlay/50 ${top ? "z-[60]" : "z-50"}`}
+      ref={back}
+      className={`fixed inset-0 overflow-y-auto overscroll-contain bg-overlay/50 max-sm:overflow-hidden ${top ? "z-[60]" : "z-50"}`}
       onMouseDown={onBackdrop}
     >
-      <div className="flex min-h-full items-end justify-center sm:items-center sm:p-4" onMouseDown={onBackdrop}>
+      <div className="flex min-h-full items-end justify-center max-sm:h-full sm:items-center sm:p-4" onMouseDown={onBackdrop}>
         <div
           ref={panel}
           role="dialog"
@@ -243,7 +312,9 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
           aria-labelledby={titleId}
           tabIndex={-1}
           onKeyDown={onPanelKey}
-          className={`sheet w-full min-w-0 rounded-t-lg border border-line bg-card pb-[env(safe-area-inset-bottom)] shadow-xl outline-none sm:rounded-lg sm:pb-0 ${SIZES[size]}`}
+          className={`sheet w-full min-w-0 border border-line bg-card pb-[env(safe-area-inset-bottom)] shadow-xl outline-none max-sm:flex max-sm:flex-col sm:rounded-lg sm:pb-0 ${
+            full ? "max-sm:h-full max-sm:pt-[env(safe-area-inset-top)]" : "rounded-t-2xl max-sm:max-h-[92%]"
+          } ${SIZES[size]}`}
         >
           <div
             ref={head}
@@ -251,9 +322,20 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
             onPointerMove={dragMove}
             onPointerUp={dragEnd}
             onPointerCancel={dragEnd}
-            className={`relative flex items-start gap-3 border-b border-line-soft px-4 py-3 sm:px-5 ${canDrag ? "max-sm:touch-none max-sm:pt-5" : ""}`}
+            className={`relative flex shrink-0 items-start gap-3 max-sm:items-center border-b border-line-soft px-4 py-3 sm:px-5 ${canDrag ? "max-sm:touch-none max-sm:pt-5" : ""}`}
           >
-            {canDrag && <span aria-hidden className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-line sm:hidden" />}
+            {canFull ? (
+              // นิ้ว: จัดการที่ dragEnd (จับ pointer ไว้ตั้งแต่แตะ ปุ่มจึงไม่ได้ click) · คีย์บอร์ด/โปรแกรมอ่านหน้าจอ: click ที่ detail = 0
+              <button
+                type="button"
+                data-grip
+                aria-label={full ? "ย่อป๊อปอัพ" : "ขยายเต็มจอ"}
+                onClick={(e) => { if (e.detail === 0) land(!full); }}
+                className="absolute left-1/2 top-0 grid h-5 w-28 -translate-x-1/2 touch-none place-items-center sm:hidden"
+              >
+                <span aria-hidden className="h-1 w-10 rounded-full bg-line" />
+              </button>
+            ) : canDrag && <span aria-hidden className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-line sm:hidden" />}
             <h2 id={titleId} className="min-w-0 flex-1 text-base font-semibold text-ink">
               {title}
             </h2>
@@ -269,9 +351,9 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
               </button>
             )}
           </div>
-          {children ? <div className="px-4 py-4 sm:px-5">{children}</div> : null}
+          {children ? <div className="px-4 py-4 max-sm:flex-auto max-sm:overflow-y-auto max-sm:overscroll-contain sm:px-5">{children}</div> : null}
           {footer && (
-            <div className="flex flex-wrap justify-end gap-2 border-t border-line-soft px-4 py-3 sm:px-5">{footer}</div>
+            <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-line-soft px-4 py-3 sm:px-5">{footer}</div>
           )}
         </div>
       </div>

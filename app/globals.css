@@ -419,6 +419,54 @@ body {
   }
 }
 
+/* ── โครงมือถือ (D246) ─────────────────────────────────────────────────────
+   --tabbar = ความสูงแถบล่างที่ผู้ใช้เลือก (1 หรือ 2 แถว) รวมขอบล่างของ iPhone · จอคอม/หน้าที่ไม่มีแถบ = 0
+   ของที่ลอยติดขอบล่างทุกชิ้นต้องวางบนค่านี้ (bottom-(--tabbar)) ห้ามเขียนตัวเลขเอง */
+:root {
+  --tabbar: 0px;
+}
+@media (max-width: 767px) {
+  :root:has([data-bottombar="1"]) {
+    --tabbar: calc(59px + env(safe-area-inset-bottom, 0px));
+  }
+  :root:has([data-bottombar="2"]) {
+    --tabbar: calc(105px + env(safe-area-inset-bottom, 0px));
+  }
+}
+/* ของที่กดค้างได้ — ไม่ให้เบราว์เซอร์ขึ้นเมนู/ลากลิงก์/คลุมตัวหนังสือแทรก */
+.no-callout,
+.no-callout * {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+/* ไอคอนที่กำลังถูกลาก (หน้ารวมแอป · จัดแถบล่าง) */
+[data-fly] {
+  position: relative;
+  z-index: 10;
+  pointer-events: none;
+  opacity: 0.92;
+  filter: drop-shadow(0 8px 14px rgb(0 0 0 / 0.28));
+}
+.nav-tile[data-fly] .nav-name {
+  visibility: hidden;
+}
+.nav-tile[data-over] .nav-sq {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+/* 🪤 iPhone ซูมทั้งหน้าเองเมื่อแตะช่องกรอกที่ตัวหนังสือเล็กกว่า 16px แล้วไม่ซูมกลับ — เฉพาะ iOS (-webkit-touch-callout)
+   อยู่นอก @layer โดยตั้งใจ ให้ชนะ text-sm ของช่อง */
+@supports (-webkit-touch-callout: none) {
+  @media (max-width: 767px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px;
+    }
+  }
+}
+
 /* ข้อความตัวอย่างในช่องกรอก — ค่าปริยายของ Tailwind คือสีตัวอักษร 50% ซึ่งจางเกินไปในโหมดมืด (D173) */
 ::placeholder {
   color: var(--color-faint);

@@ -51,10 +51,10 @@ export function SalesApp({ boot, entity }: { boot: SalesBoot; entity: ScreenEnti
     // ทาง Y (D190) — ทุกแท็บอ่าน useScreenEntity() แล้วส่ง entityId ไปกับทุกปุ่มบันทึก
     <ScreenEntityProvider value={entity}>
     <div>
-      <PageHeader icon={<IconCart size={24} />} title="ขาย">
+      <PageHeader icon={<IconCart size={24} />} title="ขาย" note={<>
         <ScreenEntityBadge entity={entity} />
         <span className="text-faint">บทบาท <b>{ROLE_LABEL[role]}</b></span>
-      </PageHeader>
+      </>} />
 
       {/* ★ ตัดสินจากสิทธิ์ ไม่ใช่เทียบชื่อบทบาท — เพิ่มบทบาทอ่านอย่างเดียวตัวใหม่แล้วต้องขึ้นเอง */}
       {!canWrite && (

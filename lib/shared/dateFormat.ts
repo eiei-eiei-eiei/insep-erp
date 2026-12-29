@@ -49,7 +49,7 @@ export const DATE_FORMAT_LABEL: Record<DateFormat, string> = {
   iso: "ปี-เดือน-วัน ค.ศ. (มาตรฐานสากล)",
 };
 
-const TH_MONTHS_ABBR = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+export const TH_MONTHS_ABBR = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
 const TH_WEEKDAYS_ABBR = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
 
 type YMD = { y: number; m: number; d: number }; // m = 1..12

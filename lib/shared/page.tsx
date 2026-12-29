@@ -17,18 +17,27 @@ import { useEffect, useRef, useState } from "react";
 export function PageHeader({
   icon,
   title,
+  note,
   children,
 }: {
   icon: React.ReactNode;
   title: string;
+  /** ป้ายบอกสถานะ (กิจการ · บทบาท) — มือถือไม่แสดง: แถบบนที่ติดขอบจอบอกอยู่แล้ว (D246) */
+  note?: React.ReactNode;
   /** ตัวเลือกของหน้า ชิดขวา */
   children?: React.ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-      <span className="text-brand">{icon}</span>
-      <h1 className="text-2xl font-bold text-ink">{title}</h1>
-      {children && <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 text-sm">{children}</div>}
+    // D246 — มือถือ: ชื่อโมดูลอยู่บนแถบบนแล้ว เหลือไว้ให้โปรแกรมอ่านหน้าจอ · ไม่มีตัวเลือกของหน้า = ไม่กินที่เลย
+    <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 md:mb-4 ${children ? "max-md:mb-3" : ""}`}>
+      <span className="text-brand max-md:hidden">{icon}</span>
+      <h1 className="text-2xl font-bold text-ink max-md:sr-only">{title}</h1>
+      {(note || children) && (
+        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 text-sm">
+          {note && <span className="contents max-md:hidden">{note}</span>}
+          {children}
+        </div>
+      )}
     </div>
   );
 }
@@ -83,7 +92,8 @@ export function ModuleTabs<T extends string>({
     }
   }, [active]);
   return (
-    <div className="relative mb-5 -mx-4 border-b border-line">
+    // D246 — มือถือใช้แถบล่าง (ผู้ใช้จัดเอง) แทนแถบแท็บเลื่อนแนวนอน
+    <div className="relative mb-5 -mx-4 border-b border-line max-md:hidden">
       <div ref={bar} role="tablist" aria-label={label} className="tabbar relative flex gap-1 overflow-x-auto px-4">
         {tabs.map((t) => {
           const on = t === active;

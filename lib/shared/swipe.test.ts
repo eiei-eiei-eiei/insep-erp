@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { SWIPE_BTN_W, SWIPE_MAX_BTNS, sheetDragCloses, sheetDraggable, swipeIntent, swipeOffset, swipeOpens } from "./swipe";
+import { SWIPE_BTN_W, SWIPE_MAX_BTNS, sheetDragCloses, sheetDraggable, sheetSettle, swipeIntent, swipeOffset, swipeOpens } from "./swipe";
 
 /** D244 — กติกาการปัดการ์ด / ลากแผ่นล่าง */
 describe("swipeIntent — ปัด หรือ เลื่อนหน้า", () => {
@@ -69,4 +69,26 @@ it("🪤 ทุกที่ที่ลากด้วยนิ้ว (setPointe
   for (const f of draggable) expect(readFileSync(f, "utf8"), f).toMatch(/^\s*useNoFling\(/m);
   // onTouchMove ของ React เป็น passive — ถ้าเลิกผูกเองแบบ passive: false การกันจะเงียบไปเฉย ๆ
   expect(readFileSync("lib/shared/noFling.ts", "utf8")).toMatch(/addEventListener\("touchmove", stop, \{ passive: false \}\)/);
+});
+
+/** D246 — ลากหัวแผ่นขึ้น = เต็มจอ */
+describe("sheetSettle — ปล่อยนิ้วแล้วแผ่นหยุดที่ไหน", () => {
+  const at = { auto: 400, full: 800, v: 0, wasFull: false, closable: true };
+  it("ลากขึ้นพอประมาณ = เต็มจอ · ขยับนิดเดียว = กลับที่เดิม", () => {
+    expect(sheetSettle({ ...at, h: 520 })).toBe("full");
+    expect(sheetSettle({ ...at, h: 440 })).toBe("auto");
+  });
+  it("สะบัดขึ้นสั้น ๆ ก็เต็มจอ", () => expect(sheetSettle({ ...at, h: 430, v: -0.8 })).toBe("full"));
+  it("ลากลงต่ำกว่าเนื้อหา = ปิด (กติกาเดิมของ D244)", () => {
+    expect(sheetSettle({ ...at, h: 200 })).toBe("close");
+    expect(sheetSettle({ ...at, h: 390 })).toBe("auto");
+  });
+  it("🚨 ป๊อปอัพที่ปิดด้วยการลากไม่ได้ ลากลงแค่ไหนก็ไม่ปิด", () => {
+    expect(sheetSettle({ ...at, h: 50, v: 3, closable: false })).toBe("auto");
+  });
+  it("🚨 จากเต็มจอสะบัดลง = กลับมาพอดีเนื้อหา ไม่ใช่ปิด", () => {
+    expect(sheetSettle({ ...at, h: 700, v: 1.2, wasFull: true })).toBe("auto");
+    expect(sheetSettle({ ...at, h: 760, wasFull: true })).toBe("full");
+    expect(sheetSettle({ ...at, h: 640, wasFull: true })).toBe("auto");
+  });
 });

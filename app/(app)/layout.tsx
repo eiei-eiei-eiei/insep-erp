@@ -6,6 +6,7 @@ import { TouchTitles } from "@/lib/shared/touchTitle";
 import { PageGuards } from "@/lib/shared/pageGuardHost";
 import { createClient } from "@/lib/supabase/server";
 import { workspacesFor } from "@/lib/shared/workspaces";
+import { parseUiPrefs } from "@/lib/shared/uiPrefs";
 import { ENTITY_SCOPED_MODULES, showEntitySwitcher, type EntityOption } from "@/lib/shared/entityWorkspace";
 import { MODULE_ENTITY_COOKIE, MODULE_ENTITY_KIND, moduleDefaultsFromSettings, parseOverrides } from "@/lib/shared/moduleEntity";
 import { can, toRole } from "@/lib/shared/roles";
@@ -16,6 +17,7 @@ import { processesOf } from "@/lib/production/calc";
 import { DATE_FORMAT_KIND, DOC_DATE_FORMAT_KIND, dateFormatsFromSettings } from "@/lib/shared/dateFormat";
 import { DateFormatProvider } from "@/lib/shared/dateFormatContext";
 import { Nav } from "./_components/nav";
+import { ShellProvider, type ShellApp } from "./_components/shell";
 import { BillingNotice } from "./_components/billing-notice";
 
 /**
@@ -91,9 +93,12 @@ export default async function AppLayout({
   // ★ D240: layout ไม่ render ใหม่ตอนเปลี่ยนหน้า ⇒ ห้ามถามกิจการ "ของหน้านี้" ที่นี่ — ส่งข้อมูลครบทุกแอปให้ Nav เลือกตาม URL
   // ★ D205: อ่านทุกครั้ง (เดิมอ่านเฉพาะเมื่อมีโมดูลทำตามกิจการ) — โลโก้แถบเมนูเป็นของกิจการที่เลือกอยู่
   // 🚨 อ่านไม่สำเร็จ = ไม่แสดงตัวสลับ + ไม่มีโลโก้ (ไม่ล็อกผู้ใช้ออกจากแอปเพราะของแต่งหน้า) — กิจการที่ใช้จริงตัดสินใน DB อยู่ดี
-  const [{ data: ents }, { data: sharedEntity }] = await Promise.all([
+  const [{ data: ents }, { data: sharedEntity }, uiPrefs] = await Promise.all([
     supabase.from("entities").select("entity_id, name, logo_url").order("entity_id"),
     (await createClient({ module: null })).rpc("my_current_entity"),
+    // D246 — แถบล่าง/ลำดับแอปที่ผู้ใช้จัดเอง · 🚨 แยกคิวรีจาก profiles ข้างบนโดยตั้งใจ:
+    //   โค้ดขึ้นก่อน migration 0144 แล้วขอคอลัมน์ที่ยังไม่มี = คิวรีนั้นพังทั้งแถว → บทบาทหาย เมนูหายเกลี้ยง
+    supabase.from("profiles").select("ui_prefs").eq("id", user.id).maybeSingle(),
   ]);
   const entRows = (ents ?? []) as (EntityOption & { logo_url: string | null })[];
   const branding = brandingFromSettings(settings);
@@ -113,26 +118,37 @@ export default async function AppLayout({
       ? ((tenant?.billing_due_on as string | null) ?? null)
       : null;
 
+  // ★ "สำรอง" ไม่ใช่เมนูแยกแล้ว — กลายเป็นแท็บหนึ่งในหน้าตั้งค่า (D63)
+  const apps: ShellApp[] = [
+    ...workspacesFor(role, tenant?.modules_enabled as string[] | null).map((w) => ({ key: w.key, href: w.href, label: w.label })),
+    ...(can(role, "admin") ? [{ key: "settings" as const, href: "/settings", label: "ตั้งค่า" }] : []),
+  ];
+
   return (
     <DateFormatProvider value={dateFormats}>
+      <ShellProvider
+        apps={apps}
+        role={role}
+        processes={processesOf((prodTypes ?? []).map((p) => p.liquor_type as string | null))}
+        displayName={displayName}
+        defaultMode={branding.defaultMode}
+        entityNav={entityNav}
+        initialPrefs={parseUiPrefs(uiPrefs.data?.ui_prefs)}
+        // 42703 = ยังไม่มีคอลัมน์ (0144 ยังไม่ลง) = ยังไม่เคยมีใครจัด ไม่ใช่อ่านพลาด
+        prefsFailed={!!uiPrefs.error && uiPrefs.error.code !== "42703"}
+      >
       <div data-brand={branding.color} className="min-h-screen bg-page text-ink">
         <BillingNotice dueOn={billingDueOn} todayISO={bangkokDateISO()} />
-        <Nav
-          workspaces={workspacesFor(role, tenant?.modules_enabled as string[] | null)}
-          displayName={displayName}
-          role={role}
-          branding={branding}
-          processes={processesOf((prodTypes ?? []).map((p) => p.liquor_type as string | null))}
-          entityNav={entityNav}
-        />
-        {/* pb ล่างบนมือถือ กันเนื้อหาโดน bottom-tab บัง */}
-        <main className="mx-auto max-w-6xl px-4 py-6 pb-24 md:pb-6"><ContentSlot>{children}</ContentSlot></main>
+        <Nav branding={branding} />
+        {/* pb = ความสูงแถบล่างจริง (--tabbar · จอคอม = 0) กันเนื้อหาโดนบัง */}
+        <main className="mx-auto max-w-6xl px-4 py-6 pb-[calc(var(--tabbar)+1.5rem)] max-md:pt-4"><ContentSlot>{children}</ContentSlot></main>
         {/* D134 — ป้ายแจ้งผลลอยบนกลางจอ (ทุกหน้าที่ใช้ useSaver/showToast) */}
         <ToastHost />
         {/* D173 — จอสัมผัส: แตะของที่มี title (ไม่ใช่ปุ่ม) แล้วเห็นข้อความ */}
         <TouchTitles />
         <PageGuards />
       </div>
+      </ShellProvider>
     </DateFormatProvider>
   );
 }

@@ -186,9 +186,10 @@ describe("D229 — ตัวกลางได้ 44px เฉพาะจอส�
   });
 
   it("ช่องพิมพ์ที่เขียนคลาสเอง (ไม่ผ่าน inputCls) ก็สูง 44 บนจอสัมผัส", () => {
-    // ★ ดร็อปดาวน์หัวข้อตั้งค่า (จอเล็ก) + เมนูข้าง (แท็บเล็ต) · inputCls ของการ์ดตั้งค่า · ช่องหมวดบิล · ช่องจำนวนขาย · หน้าล็อกอิน
+    // ★ เมนูข้างของหน้าตั้งค่า (แท็บเล็ต) — ดร็อปดาวน์จอเล็กไม่มีแล้ว ใช้แถบล่าง (D246) · inputCls ของการ์ดตั้งค่า · ช่องหมวดบิล · ช่องจำนวนขาย · หน้าล็อกอิน
     const tabs = code("app/(app)/settings/_components/settings-tabs.tsx");
-    expect(tabs.match(/pointer-coarse:min-h-\[44px\]/g)?.length).toBe(2);
+    expect(tabs.match(/pointer-coarse:min-h-\[44px\]/g)?.length).toBe(1);
+    expect(tabs).not.toContain("<select");
     const st = code("lib/shared/settings.tsx");
     expect(st.match(/const inputCls =\s*"([^"]*)"/)?.[1]).toContain("pointer-coarse:min-h-[44px]");
     expect(st).toMatch(/text-left text-sm transition pointer-coarse:min-h-\[44px\]/);

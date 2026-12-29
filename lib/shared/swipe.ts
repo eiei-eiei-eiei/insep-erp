@@ -53,3 +53,18 @@ export function sheetDragCloses(p: { dy: number; v: number }): boolean {
 export function sheetDraggable(m: { dismissable: boolean; backdropClose: boolean; busy: boolean }): boolean {
   return m.dismissable && m.backdropClose && !m.busy;
 }
+
+/**
+ * ลากหัวแผ่นแล้วปล่อย — แผ่นไปหยุดที่ไหน (D246: ลากขึ้นดูเต็มจอได้)
+ * · `h` = ความสูงที่เห็นตอนปล่อย · `auto` = สูงตามเนื้อหา · `full` = เต็มจอ · `wasFull` = เริ่มลากจากเต็มจอ
+ * · ขยับพอประมาณ (หรือสะบัด) ไปทางไหนก็ไปหยุดทางนั้น ไม่ต้องลากถึงครึ่งจอ — แผ่นเตี้ย ๆ ครึ่งจอคือนิ้วโป้งเอื้อมไม่ถึง
+ * 🚨 จากเต็มจอสะบัดลงครั้งเดียว = กลับมาพอดีเนื้อหา ไม่ใช่ปิด · ปิดได้เฉพาะที่ `closable`
+ */
+export function sheetSettle(p: { h: number; auto: number; full: number; v: number; wasFull: boolean; closable: boolean }): "auto" | "full" | "close" {
+  if (p.closable && sheetDragCloses({ dy: p.auto - p.h, v: p.v })) return "close";
+  if (p.h <= p.auto) return "auto";
+  if (p.v < -0.4) return "full";
+  if (p.v > 0.4) return "auto";
+  const step = Math.min(100, (p.full - p.auto) / 2);
+  return p.wasFull ? (p.full - p.h > step ? "auto" : "full") : (p.h - p.auto > step ? "full" : "auto");
+}

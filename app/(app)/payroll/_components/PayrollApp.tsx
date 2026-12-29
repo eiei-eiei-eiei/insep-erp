@@ -81,9 +81,7 @@ export function PayrollApp({
     // ทาง Y (D192) — งวด/พนักงาน/กติกา/ค่าตั้ง เป็นของกิจการนี้ · ทุกแท็บอ่าน entityId จาก Provider
     <ScreenEntityProvider value={entity}>
     <div>
-      <PageHeader icon={<IconPeople size={24} />} title="เงินเดือน">
-        <ScreenEntityBadge entity={entity} />
-      </PageHeader>
+      <PageHeader icon={<IconPeople size={24} />} title="เงินเดือน" note={<ScreenEntityBadge entity={entity} />} />
 
       {/* ★ D192 — กิจการนี้ยังไม่มีงวด/พนักงาน แต่กิจการอื่นมี ⇒ บอก + ปุ่มสลับ
           ไม่บล็อก — กิจการนี้อาจตั้งใจเริ่มทำเงินเดือนใหม่ */}

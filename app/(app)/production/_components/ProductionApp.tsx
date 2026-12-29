@@ -84,9 +84,7 @@ export function ProductionApp({
   return (
     <ScreenEntityProvider value={entity}>
     <div>
-      <PageHeader icon={<IconStill size={24} />} title="ผลิต">
-        <ScreenEntityBadge entity={entity} />
-      </PageHeader>
+      <PageHeader icon={<IconStill size={24} />} title="ผลิต" note={<ScreenEntityBadge entity={entity} />} />
       <ModuleTabs tabs={TABS} active={tab} onPick={setTab} label="แท็บของผลิต" />
       {readOnly && <p className="mb-4 rounded-lg bg-raised px-3 py-2 text-sm text-muted">{readOnly}</p>}
 
