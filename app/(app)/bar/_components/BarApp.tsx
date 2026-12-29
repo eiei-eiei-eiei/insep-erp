@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { BarBoot } from "../data";
 import { reloadBarAction } from "../actions";
+import { useBarData } from "./useBarData";
 import { PosTab } from "./PosTab";
 import { StockTab } from "./StockTab";
 import { MenuTab } from "./MenuTab";
@@ -23,6 +24,7 @@ import { ScreenEntityBadge, ScreenEntityProvider } from "@/lib/shared/screenEnti
 import { barElsewhereHint } from "@/lib/bar/entityHint";
 import { Button } from "@/lib/shared/page";
 import { showToast } from "@/lib/shared/toast";
+import { PullRefresh } from "@/lib/shared/pullRefresh";
 
 /**
  * เปลือกของโมดูลบาร์ (D96)
@@ -45,11 +47,8 @@ export function BarApp({ entity, boot }: { entity: ScreenEntity; boot: BarBoot }
    *   🪤 อย่า "แก้" ด้วยการให้แต่ละแท็บ reload ตัวเองตอนถูกเปิด — จะยิง RPC ซ้ำทุกครั้งที่สลับแท็บ
    *      และยังแก้ไม่ตรงจุด (ปัญหาคือมีสำเนาหลายชุด ไม่ใช่จังหวะโหลด)
    */
-  const [data, setData] = useState(boot);
   // ★ D191: โหลดใหม่ "ของกิจการของจอ" เสมอ (ไม่ใช่กิจการที่เลือกตอนนี้) — แท็บค้างจะไม่ได้ข้อมูลอีกกิจการมาโชว์ใต้ป้ายเก่า
-  const reload = useCallback(async () => {
-    setData(await reloadBarAction(entity.entityId));
-  }, [entity.entityId]);
+  const { data, rev, stale, reload, asked } = useBarData(boot, () => reloadBarAction(entity.entityId));
 
   // ป้าย "บาร์อยู่กิจการอื่น — สลับไป?" (สเปกส่วนที่ 11) — ปุ่มสลับใช้ทางเดียวกับตัวสลับบนแถบบน
   const router = useRouter();
@@ -94,7 +93,7 @@ export function BarApp({ entity, boot }: { entity: ScreenEntity; boot: BarBoot }
   return (
     // ทาง Y (D191) — ทุกแท็บส่ง boot.entityId (= กิจการของจอ) ไปกับทุก action
     <ScreenEntityProvider value={entity}>
-    <div>
+    <PullRefresh onRefresh={reload}>
       {/* 🐛 D96 — เดิมเป็นอิโมจิ 🍸 ทั้งที่ D43 เลิกใช้อิโมจิทั้งแอปไปแล้ว
           (อิโมจิเปลี่ยนหน้าตาตาม OS · ปรับสีตาม token ไม่ได้ · ดู "ทำเล่น" ตอนเดโมขาย) */}
       <PageHeader icon={<IconGlass size={24} />} title="บาร์" note={<>
@@ -126,9 +125,17 @@ export function BarApp({ entity, boot }: { entity: ScreenEntity; boot: BarBoot }
         />
       )}
 
+      {/* D247 — บันทึกแล้ว/กลับเข้าแอปแล้วแต่โหลดของใหม่ไม่ได้: ยังใช้ต่อได้ แต่ต้องรู้ว่าเลขบนจออาจเก่า */}
+      {stale && (
+        <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
+          <span className="min-w-0 flex-1">ข้อมูลบนจออาจไม่ล่าสุด — โหลดใหม่ไม่สำเร็จ: {stale}</span>
+          <Button size="sm" tone="secondary" onClick={() => void reload()}>ลองใหม่</Button>
+        </div>
+      )}
+
       {allowed.includes("pos") && visited.has("pos") && (
         <div className={show("pos")}>
-          <PosTab boot={data} onReload={reload} />
+          <PosTab boot={data} onReload={reload} rev={rev} asked={asked} />
         </div>
       )}
       {allowed.includes("stock") && visited.has("stock") && (
@@ -166,7 +173,7 @@ export function BarApp({ entity, boot }: { entity: ScreenEntity; boot: BarBoot }
           <BarSettingsTab boot={data} onReload={reload} />
         </div>
       )}
-    </div>
+    </PullRefresh>
     </ScreenEntityProvider>
   );
 }

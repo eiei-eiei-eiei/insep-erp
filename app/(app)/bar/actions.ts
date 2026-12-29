@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import { mapDbError } from "@/lib/shared/dbError";
+import { mapDbError, thrownText } from "@/lib/shared/dbError";
 import { DATE_FORMAT_KIND, DEFAULT_SCREEN_FORMAT, localizeSqlDates, toDateFormat } from "@/lib/shared/dateFormat";
 import { barTotals } from "@/lib/bar/totals";
 import { businessDate } from "@/lib/bar/businessDate";
@@ -28,7 +28,7 @@ import { garnishPayload, type GarnishDraft } from "@/lib/bar/quickPick";
 import type { ReceiveRecord } from "@/lib/bar/receiveHistory";
 import { can } from "@/lib/shared/roles";
 import { currentRole } from "@/lib/shared/guard";
-import { getBarBootstrap } from "./data";
+import { getBarBootstrap, type BarBoot } from "./data";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
 import { cleanupLogoFiles } from "@/lib/shared/logoStorage";
 import { sanitizeEntityId } from "@/lib/shared/entityWorkspace";
@@ -1622,10 +1622,20 @@ export async function voidSaleAction(entityId: string, saleNo: string): Promise<
   return rpc("fn_bar_void_sale", { p_entity: entity, p_sale_no: saleNo });
 }
 
-/** โหลดข้อมูลใหม่ทั้งก้อน — ใช้หลังบันทึกเพื่อให้สต็อก/บิลบนจอตรงกับ DB */
-/** โหลดข้อมูลทั้งหน้าใหม่ — ของกิจการของจอ (ไม่ใช่กิจการที่เลือกตอนนี้ · แท็บค้างจะได้ของว่างแทนของอีกกิจการ) */
-export async function reloadBarAction(entityId: string) {
-  return getBarBootstrap(entityId);
+/**
+ * โหลดข้อมูลทั้งหน้าใหม่ — ของกิจการของจอ (ไม่ใช่กิจการที่เลือกตอนนี้)
+ * 🚨 D247 — ถามด่านกิจการก่อน: จอค้างกิจการเก่าอ่านได้ 0 แถวเงียบ ๆ (RLS) ⇒ เดิมทั้งจอว่าง
+ *    และหน้าขายจะเข้าใจว่า "บิลถูกปิดจากอีกเครื่อง" — ตอนนี้โหลดเองบ่อยขึ้น (กลับเข้าแอป/ดึงลง) ยิ่งเจอง่าย
+ * ★ คืนผล ไม่โยน — ข้อความไทยที่โยนจาก action ไปไม่ถึงจอตอน production (D245)
+ */
+export async function reloadBarAction(entityId: string): Promise<{ ok: true; data: BarBoot } | { ok: false; error: string }> {
+  const { err } = await reader(entityId);
+  if (err) return { ok: false, error: err };
+  try {
+    return { ok: true, data: await getBarBootstrap(entityId) };
+  } catch (e) {
+    return { ok: false, error: thrownText(e) };
+  }
 }
 
 /**

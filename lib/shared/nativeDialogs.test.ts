@@ -110,3 +110,9 @@ describe("D134 — ผลการบันทึกขึ้นเป็นป�
     expect(c).toMatch(/if \(m\) \{\s*overridden\.current = true;\s*showToast\(m\)/);
   });
 });
+
+it("ป้ายแจ้งผลบนมือถือทับแถบชื่อแอป ไม่บังแถบบิล/หมวดที่ค้างใต้แถบบน · ป้ายเรื่องเดียวกันแทนที่กัน (D247)", () => {
+  const s = readFileSync("lib/shared/toast.tsx", "utf8");
+  expect(s).toMatch(/className="[^"]*max-md:top-\[calc\(env\(safe-area-inset-top\)\+0\.25rem\)\]/);
+  expect(s).toMatch(/!\(m\.tag && p\.tag === m\.tag\)/);
+});

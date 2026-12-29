@@ -36,6 +36,7 @@ import { addBackLayer } from "./backClose";
 import { IconClose } from "./icons";
 import { enterSubmits, trapTab, FOCUSABLE, TYPEABLE } from "./keyboard";
 import { reducedMotion } from "./flip";
+import { swallowTap } from "./hold";
 import { useNoFling } from "./noFling";
 import { sheetDraggable, sheetSettle } from "./swipe";
 
@@ -264,6 +265,9 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
     if (!full) autoH.current = h;
     drag.current = { id: e.pointerId, y: e.clientY, h0: h, h, ly: e.clientY, lt: e.timeStamp, v: 0, grip };
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* นิ้วหลุดไปแล้ว */ }
+    // 🪤 ปล่อยนิ้วแล้วแผ่นเปลี่ยนขนาดทันที แต่เบราว์เซอร์ยังส่ง mousedown/click ตามมาที่จุดเดิม ⇒ โดนพื้นหลัง (แผ่นปิดเอง
+    //    ของที่พิมพ์ไว้หาย) หรือโดนปุ่มที่เลื่อนมาใต้นิ้ว — แอนิเมชันบังไว้เกือบทุกครั้ง เห็นตอนเครื่องช้า/เปิดลดการเคลื่อนไหว
+    swallowTap();
   }
   const fullH = () => panel.current?.parentElement?.clientHeight ?? window.innerHeight;
   function dragMove(e: React.PointerEvent) {
@@ -288,6 +292,8 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
     if (e.type !== "pointerup") return land(full);
     // แตะขีดบนหัวแผ่นเฉย ๆ = สลับเต็มจอ
     if (g.grip && Math.abs(g.ly - g.y) < 5) return land(canFull && !full);
+    // แตะหัวแผ่น = เก็บคีย์บอร์ด (เบราว์เซอร์ทำให้เองถ้าไม่ได้กลืนการแตะไว้ที่ dragStart)
+    if (Math.abs(g.ly - g.y) < 5) panel.current.focus({ preventScroll: true });
     const to = sheetSettle({ h: g.h, auto: autoH.current, full: fullH(), v: g.v, wasFull: full, closable });
     // เด้งกลับที่เดิมเสมอแม้สั่งปิด — ถ้าผู้เรียกปิดจริง แผ่นถูกถอดออกไปเอง · ถ้าไม่ยอมปิด ต้องไม่ค้างกลางทาง
     land(to === "full");

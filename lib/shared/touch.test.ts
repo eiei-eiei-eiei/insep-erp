@@ -251,6 +251,11 @@ describe("D229 — ปุ่มเขียนเองนอกบาร์ย�
     "app/(app)/settings/_components/AppDisplayCard.tsx",
     // D231 — บาร์ 11 ไฟล์ (ปุ่มเขียนเองทั้งหมด → TextBtn tone="inherit" คงคลาสเดิม ⇒ จอคอมไม่เปลี่ยน · จอสัมผัสได้ 44)
     "app/(app)/bar/_components/PosTab.tsx",
+    "app/(app)/bar/_components/PosParts.tsx",
+    "app/(app)/bar/_components/PosPhone.tsx",
+    "app/(app)/bar/_components/PosSheets.tsx",
+    "app/(app)/bar/_components/PosNotes.tsx",
+    "app/(app)/bar/_components/PosDialogs.tsx",
     "app/(app)/bar/_components/StockTab.tsx",
     "app/(app)/bar/_components/MenuTab.tsx",
     "app/(app)/bar/_components/HistoryTab.tsx",

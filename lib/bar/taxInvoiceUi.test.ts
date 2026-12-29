@@ -112,10 +112,14 @@ describe("จอ (อ่านซอร์ส)", () => {
   });
 
   it("แท็บขาย: ปุ่มออกใบหลังรับเงิน ไม่ซ่อนเมื่อออกไม่ได้ (เทา + เหตุผล · Q10)", () => {
-    const src = read(`${BAR}_components/PosTab.tsx`);
+    const src = read(`${BAR}_components/PosParts.tsx`);
     expect(src).toMatch(/disabled=\{busy \|\| Boolean\(taxWhy\)\} onClick=\{onTaxIssue\}/);
     expect(src).toContain("ออกใบกำกับภาษีเต็มรูปไม่ได้: {taxWhy}");
-    expect(src).toContain("replacedBy: justClosed.taxInv?.taxNo ?? null");
+    const wired = read(`${BAR}_components/PosDialogs.tsx`);
+    expect(wired).toContain("replacedBy: justClosed.taxInv?.taxNo ?? null");
+    expect(wired).toMatch(/taxWhy=\{issueBlockReason\(/);
+    // จอคอมกับมือถือใช้แผงเดียวกัน (D247)
+    for (const f of ["PosTab.tsx", "PosSheets.tsx"]) expect(read(`${BAR}_components/${f}`), f).toContain("<ClosedInfo p={p} />");
   });
 
   it("🪤 A4 เปิดหน้าต่างแบบ sync (ไม่มี await ก่อน window.open — popup ถูกบล็อก)", () => {

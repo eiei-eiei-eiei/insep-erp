@@ -9,7 +9,10 @@
  */
 import { useEffect, useMemo, useRef } from "react";
 
-/** กลืน mousedown/click ที่ตามมาจากนิ้วที่ยังแตะอยู่ — หยุดเองหลังปล่อยนิ้วไม่นาน */
+/**
+ * กลืน mousedown/click ที่ตามมาจากนิ้วที่ยังแตะอยู่ — หยุดเองหลังปล่อยนิ้วไม่นาน
+ * หรือทันทีที่แตะครั้งใหม่ (การแตะครั้งถัดไปต้องติดเสมอ)
+ */
 export function swallowTap(): () => void {
   const kill = (e: Event) => { e.stopPropagation(); e.preventDefault(); };
   let t: ReturnType<typeof setTimeout> | undefined;
@@ -18,11 +21,14 @@ export function swallowTap(): () => void {
     for (const k of ["mousedown", "mouseup", "click"]) window.removeEventListener(k, kill, true);
     window.removeEventListener("pointerup", up, true);
     window.removeEventListener("pointercancel", up, true);
+    window.removeEventListener("pointerdown", next, true);
   };
+  const next = (e: PointerEvent) => { if (e.isPrimary) stop(); };
   const up = () => { clearTimeout(t); t = setTimeout(stop, 350); };
   for (const k of ["mousedown", "mouseup", "click"]) window.addEventListener(k, kill, true);
   window.addEventListener("pointerup", up, true);
   window.addEventListener("pointercancel", up, true);
+  window.addEventListener("pointerdown", next, true);
   t = setTimeout(stop, 15000); // นิ้วหลุดไปโดยไม่มี event (สลับแอปกลางคัน) — ห้ามกลืนการแตะไปตลอด
   return stop;
 }

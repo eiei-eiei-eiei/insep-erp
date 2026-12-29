@@ -141,11 +141,11 @@ describe("B30 แก้บิลในประวัติ — editSaleProblem 
 describe("D163 — ต่อสายครบทุกชั้น (อ่านซอร์ส)", () => {
   it("จอเก็บเงินเปิดมาที่ โอน/QR (ผู้ใช้สั่ง)", () => {
     expect(DEFAULT_PAY_METHOD).toBe(TRANSFER_METHOD);
-    expect(read("app/(app)/bar/_components/PosTab.tsx")).toContain("useState<string>(DEFAULT_PAY_METHOD)");
+    expect(read("app/(app)/bar/_components/PosParts.tsx")).toContain("useState<string>(DEFAULT_PAY_METHOD)");
   });
 
   it("🚨 ปุ่มยืนยันรับเงินเทาจนกว่าจะเลือกวัน — ห้ามเลือกวันให้ก่อน", () => {
-    const src = read("app/(app)/bar/_components/PosTab.tsx");
+    const src = read("app/(app)/bar/_components/PosParts.tsx");
     expect(src).toContain("useState<string | null>(null)");
     expect(src).toContain("Boolean(dayChoice && !pickDay)");
   });

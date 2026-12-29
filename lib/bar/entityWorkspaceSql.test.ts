@@ -355,7 +355,8 @@ describe("D191 · ฝั่งแอป", () => {
   });
 
   it("โหลดใหม่ของกิจการของจอ · ค่าตั้งอ่านผ่าน settings_for() ของกิจการ", () => {
-    expect(actions).toMatch(/return getBarBootstrap\(entityId\)/);
+    // D247 — ถามด่านกิจการก่อนโหลด: จอค้างกิจการเก่าต้องได้ประโยค ไม่ใช่จอว่าง
+    expect(actions).toMatch(/function reloadBarAction\(entityId: string\)[\s\S]{0,200}const \{ err \} = await reader\(entityId\);\s*if \(err\) return \{ ok: false, error: err \};[\s\S]{0,80}data: await getBarBootstrap\(entityId\)/);
     expect(actions).toMatch(/readSettings\(supabase, \["bar_revenue_account", "bar_income_cat"\], entity\)/);
     const data = strip(fs.readFileSync("app/(app)/bar/data.ts", "utf8"));
     expect(data).toMatch(/readSettings\(supabase, BAR_SETTING_KINDS, entityId\)/);

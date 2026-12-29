@@ -97,7 +97,7 @@ describe("จอบาร์ (อ่านซอร์ส)", () => {
   const DIR = "app/(app)/bar/_components";
   const src = (f: string) => readFileSync(`${DIR}/${f}`, "utf8").replace(/\r\n/g, "\n");
   it("ยกเลิกรายการในบิลถามก่อนเสมอ ทั้งบิลที่เปิดอยู่และในประวัติ (ปัดแล้วพลาดง่ายกว่ากดปุ่ม)", () => {
-    for (const f of ["PosTab.tsx", "HistoryTab.tsx"]) {
+    for (const f of ["usePos.tsx", "HistoryTab.tsx"]) {
       const s = src(f);
       const at = s.indexOf("voidLineAction(entityId");
       expect(at, f).toBeGreaterThan(0);
@@ -105,9 +105,11 @@ describe("จอบาร์ (อ่านซอร์ส)", () => {
     }
   });
   it("เอาออกจากถาดมีปุ่มเลิกทำ · key ของแถวไม่ใช่ลำดับ", () => {
-    const s = src("PosTab.tsx");
-    expect(s).toMatch(/onClick=\{undoDrop\}[^>]*>เลิกทำ</);
-    expect(s).toMatch(/key=\{trayKeys\[i\]\}/);
+    // จอคอม + แผ่นบิลบนมือถือ (D247)
+    for (const f of ["PosTab.tsx", "PosSheets.tsx"]) {
+      expect(src(f), f).toMatch(/onClick=\{(?:p\.)?undoDrop\}[^>]*>เลิกทำ</);
+      expect(src(f), f).toMatch(/key=\{(?:p\.)?trayKeys\[i\]\}/);
+    }
   });
   it("แผ่นรายละเอียดบิลอยู่ก่อนป๊อปอัพอื่นใน DOM (ไม่งั้นป๊อปอัพถัดไปจมข้างใต้) · ปิดเมื่อออกจากแท็บ", () => {
     const s = src("HistoryTab.tsx");

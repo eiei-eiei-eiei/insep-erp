@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { swallowTap } from "./hold";
 import { SWIPE_BTN_W, SWIPE_MAX_BTNS, sheetDragCloses, sheetDraggable, sheetSettle, swipeIntent, swipeOffset, swipeOpens } from "./swipe";
 
 /** D244 — กติกาการปัดการ์ด / ลากแผ่นล่าง */
@@ -69,6 +70,43 @@ it("🪤 ทุกที่ที่ลากด้วยนิ้ว (setPointe
   for (const f of draggable) expect(readFileSync(f, "utf8"), f).toMatch(/^\s*useNoFling\(/m);
   // onTouchMove ของ React เป็น passive — ถ้าเลิกผูกเองแบบ passive: false การกันจะเงียบไปเฉย ๆ
   expect(readFileSync("lib/shared/noFling.ts", "utf8")).toMatch(/addEventListener\("touchmove", stop, \{ passive: false \}\)/);
+});
+
+/** D247 — แตะขีดบนหัวแผ่นตอนเต็มจอ แล้วแผ่นปิดเอง (ของที่พิมพ์ไว้หาย): click ที่ตามมาไปโดนพื้นหลังที่โผล่มาใต้นิ้ว */
+describe("swallowTap — กลืนเฉพาะการแตะที่ตามมาจากนิ้วเดิม", () => {
+  // EventTarget ของ Node ไม่รู้จัก removeEventListener(…, true) แบบเบราว์เซอร์ (ตัวฟังค้าง) — แปลงให้เป็น { capture }
+  class FakeWindow extends EventTarget {
+    override removeEventListener(k: string, f: EventListener, o?: boolean | EventListenerOptions) {
+      super.removeEventListener(k, f, typeof o === "boolean" ? { capture: o } : o);
+    }
+  }
+  const fire = (type: string, isPrimary = true) => {
+    const e = Object.assign(new Event(type, { cancelable: true }), { isPrimary });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  afterEach(() => vi.unstubAllGlobals());
+  it("หลังปล่อยนิ้ว click ของนิ้วเดิมถูกกลืน · แตะครั้งใหม่ต้องติดทันที", () => {
+    vi.stubGlobal("window", new FakeWindow());
+    swallowTap();
+    fire("pointerup");
+    expect([fire("mousedown"), fire("click")]).toEqual([true, true]);
+    fire("pointerdown");
+    expect([fire("mousedown"), fire("click")]).toEqual([false, false]);
+  });
+  it("นิ้วที่สองแตะระหว่างที่นิ้วแรกยังค้าง = ยังกลืนอยู่", () => {
+    vi.stubGlobal("window", new FakeWindow());
+    const stop = swallowTap();
+    fire("pointerdown", false);
+    expect(fire("click")).toBe(true);
+    stop();
+    expect(fire("click")).toBe(false);
+  });
+  it("หัวป๊อปอัพเรียกตั้งแต่เริ่มแตะ (ตอนปล่อยนิ้วช้าไป — แผ่นเปลี่ยนขนาดแล้ว)", () => {
+    const s = readFileSync("lib/shared/modal.tsx", "utf8");
+    const f = s.slice(s.indexOf("function dragStart"), s.indexOf("function dragMove"));
+    expect(f).toMatch(/^\s*swallowTap\(\);/m);
+  });
 });
 
 /** D246 — ลากหัวแผ่นขึ้น = เต็มจอ */

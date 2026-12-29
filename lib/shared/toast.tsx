@@ -17,11 +17,19 @@
  *   ⚠️ สำเร็จบางส่วน / ❌ ไม่สำเร็จ → **ค้างจนกด ✕** (ต้องอ่านเหตุผล · D79 บันทึกได้บางส่วน ≠ สำเร็จ)
  *
  * 🚨 ตำแหน่ง: บนกลางจอ — ไม่วางล่างเพราะหน้าขายบาร์บนมือถือมีถาดติดขอบล่าง (ผู้ใช้เลือก)
+ *    · มือถือ (D247): ทับแถบชื่อแอป ไม่ใช่ใต้แถบ — ใต้แถบบนเป็นที่ของแถบบิล/หมวดที่ต้องกดต่อทันที
+ *      และโชว์ทีละป้าย (ล่าสุด) — ซ้อนสองป้ายแล้วป้ายล่างลงมาทับแถบบิล · ป้ายแดงที่ถูกบังกลับมาเองเมื่อป้ายเขียวหมดเวลา
  * 🚨 z-index สูงกว่าป๊อปอัพ (z-50) และกล่องยืนยัน (z-60) — บันทึกจากในป๊อปอัพก็ต้องเห็น
  */
 import { useEffect, useRef, useState } from "react";
 
-export type ToastMsg = { ok: boolean; text: string; warn?: boolean };
+export type ToastMsg = {
+  ok: boolean;
+  text: string;
+  warn?: boolean;
+  /** เรื่องเดียวกัน = ป้ายใหม่แทนป้ายเก่า · เรื่องนั้นจบแล้วเรียก `hideToast(tag)` (ป้ายแดงเก่าที่ไม่จริงแล้วห้ามค้าง) */
+  tag?: string;
+};
 
 const EVENT = "app-toast";
 
@@ -35,6 +43,12 @@ export function toastLife(m: ToastMsg): number | null {
 export function showToast(m: ToastMsg): void {
   if (typeof window === "undefined" || !m.text) return;
   window.dispatchEvent(new CustomEvent<ToastMsg>(EVENT, { detail: m }));
+}
+
+/** เก็บป้ายของเรื่องที่จบไปแล้ว เช่น "ส่งไม่สำเร็จ" หลังส่งใหม่ผ่าน (D247) */
+export function hideToast(tag: string): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<ToastMsg>(EVENT, { detail: { ok: true, text: "", tag } }));
 }
 
 type Item = ToastMsg & { id: number };
@@ -51,10 +65,14 @@ export function ToastHost() {
     const timers = new Set<ReturnType<typeof setTimeout>>();
     function onToast(e: Event) {
       const m = (e as CustomEvent<ToastMsg>).detail;
+      if (!m.text) {
+        setItems((prev) => prev.filter((p) => p.tag !== m.tag));
+        return;
+      }
       const id = ++seq.current;
       setItems((prev) => {
         // ข้อความเดียวกันซ้ำติดกัน (กดรัว) = แทนที่ ไม่ซ้อน
-        const rest = prev.filter((p) => !(p.text === m.text && p.ok === m.ok && !!p.warn === !!m.warn));
+        const rest = prev.filter((p) => !(m.tag && p.tag === m.tag) && !(p.text === m.text && p.ok === m.ok && !!p.warn === !!m.warn));
         return [...rest, { ...m, id }].slice(-MAX);
       });
       const life = toastLife(m);
@@ -77,7 +95,7 @@ export function ToastHost() {
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 top-16 z-[70] flex flex-col items-center gap-2 px-4"
+      className="pointer-events-none fixed inset-x-0 top-16 z-[70] flex flex-col items-center gap-2 px-4 max-md:top-[calc(env(safe-area-inset-top)+0.25rem)] max-md:px-2"
     >
       {items.map((t) => {
         const tone = t.warn
@@ -90,7 +108,7 @@ export function ToastHost() {
           <div
             key={t.id}
             role={t.ok && !t.warn ? "status" : "alert"}
-            className={`pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-lg border px-3 py-2 text-sm shadow-lg ${tone}`}
+            className={`pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-lg border px-3 py-2 text-sm shadow-lg max-md:not-last:hidden ${tone}`}
           >
             <span aria-hidden>{icon}</span>
             <span className="flex-1 whitespace-pre-line">{t.text}</span>

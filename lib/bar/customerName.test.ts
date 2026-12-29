@@ -62,7 +62,7 @@ describe("🚩 ชื่อเล่นห้ามหลุดลงกระ�
 
   it("🚨 จุดที่ประกอบ `buyer` ส่งลง `buildReceipt()` ต้องใช้ชื่อจริงล้วน", () => {
     for (const f of [
-      "app/(app)/bar/_components/PosTab.tsx",
+      "app/(app)/bar/_components/usePos.tsx",
       "app/(app)/bar/_components/HistoryTab.tsx",
     ]) {
       const src = read(f);
