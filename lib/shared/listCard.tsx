@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "./page";
 import { Modal } from "./modal";
 import { IconMore } from "./icons";
+import { useNoFling } from "./noFling";
 import { menuNotes, quickActions, type RowAction } from "./rowAction";
 import { SWIPE_BTN_W, SWIPE_MAX_BTNS, swipeIntent, swipeOffset, swipeOpens } from "./swipe";
 
@@ -86,6 +87,9 @@ export function ListCard({
     setOpen(next);
     move(next ? -w : 0, true);
   }, [move]);
+
+  // ปัดแล้วกดปุ่มที่เผยออกมาต้องติดตั้งแต่ครั้งแรก
+  useNoFling(face, () => Boolean(drag.current?.on), width > 0);
 
   // แตะที่อื่น = ปิด (เปิดค้างได้ทีละใบ)
   useEffect(() => {

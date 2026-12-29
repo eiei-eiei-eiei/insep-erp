@@ -1,3 +1,5 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { SWIPE_BTN_W, SWIPE_MAX_BTNS, sheetDragCloses, sheetDraggable, swipeIntent, swipeOffset, swipeOpens } from "./swipe";
 
@@ -56,4 +58,15 @@ describe("แผ่นล่าง — ลากลงปิด", () => {
     expect(sheetDraggable({ dismissable: true, backdropClose: true, busy: true })).toBe(false);
     expect(sheetDraggable({ dismissable: false, backdropClose: true, busy: false })).toBe(false);
   });
+});
+
+/** เจ้าของเจอบนมือถือจริง 2026-12-29: ปัดแล้วกดปุ่มทันทีไม่ติด — เบราว์เซอร์กลืน click ของการแตะที่ "หยุดการไถล" */
+it("🪤 ทุกที่ที่ลากด้วยนิ้ว (setPointerCapture) ต้องกันการไถลด้วย useNoFling", () => {
+  const files = ["app", "lib"].flatMap((d) =>
+    (readdirSync(d, { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx")).map((f) => join(d, f)));
+  const draggable = files.filter((f) => /\.setPointerCapture\(/.test(readFileSync(f, "utf8")));
+  expect(draggable.length).toBeGreaterThanOrEqual(2);
+  for (const f of draggable) expect(readFileSync(f, "utf8"), f).toMatch(/^\s*useNoFling\(/m);
+  // onTouchMove ของ React เป็น passive — ถ้าเลิกผูกเองแบบ passive: false การกันจะเงียบไปเฉย ๆ
+  expect(readFileSync("lib/shared/noFling.ts", "utf8")).toMatch(/addEventListener\("touchmove", stop, \{ passive: false \}\)/);
 });

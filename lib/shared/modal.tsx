@@ -32,6 +32,7 @@ import { useEffect, useId, useRef } from "react";
 import { addBackLayer } from "./backClose";
 import { IconClose } from "./icons";
 import { enterSubmits, trapTab, FOCUSABLE, TYPEABLE } from "./keyboard";
+import { useNoFling } from "./noFling";
 import { sheetDragCloses, sheetDraggable } from "./swipe";
 
 /** ป๊อปอัพที่เปิดอยู่ เรียงตามลำดับเปิด — ตัวท้ายสุดคือตัวบนสุดที่รับ Esc/Tab */
@@ -197,6 +198,8 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
   // ── ลากหัวแผ่นลงเพื่อปิด (เฉพาะตอนเป็นแผ่นล่าง = จอ < sm) ──
   const canDrag = sheetDraggable({ dismissable, backdropClose, busy });
   const drag = useRef<{ id: number; y: number; dy: number; ly: number; lt: number; v: number } | null>(null);
+  const head = useRef<HTMLDivElement>(null);
+  useNoFling(head, () => drag.current !== null, canDrag);
   function dragStart(e: React.PointerEvent) {
     if (!canDrag || e.button !== 0 || (e.target as Element).closest("button,a")) return;
     if (!window.matchMedia("(max-width: 639px)").matches) return;
@@ -243,6 +246,7 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
           className={`sheet w-full min-w-0 rounded-t-lg border border-line bg-card pb-[env(safe-area-inset-bottom)] shadow-xl outline-none sm:rounded-lg sm:pb-0 ${SIZES[size]}`}
         >
           <div
+            ref={head}
             onPointerDown={dragStart}
             onPointerMove={dragMove}
             onPointerUp={dragEnd}
