@@ -245,7 +245,8 @@ export function EntryTab({ boot, entityId, ambiguous, screenEntityId = null, sta
     if (!name || nameMatches.length === 0) { setRecentBills([]); setShowRecent(false); return; }
     let alive = true;
     const h = setTimeout(() => {
-      getRecentBillsByContactAction(name, 5, effEntity, resolvedContactId).then((r) => { if (alive) { setRecentBills(r); setShowRecent(r.length > 0); } });
+      getRecentBillsByContactAction(name, 5, effEntity, resolvedContactId).then((r) => { if (alive) { setRecentBills(r); setShowRecent(r.length > 0); } })
+        .catch(() => { if (alive) { setRecentBills([]); setShowRecent(false); } }); // D245 — ไม่งั้นค้างบิลของคู่ค้าคนก่อน กดแล้วเติมค่าผิดคน
     }, 300);
     return () => { alive = false; clearTimeout(h); };
   }, [contactName, effEntity, nameMatches.length, resolvedContactId]);

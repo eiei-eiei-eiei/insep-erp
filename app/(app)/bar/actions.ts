@@ -1187,12 +1187,14 @@ export async function saveCustomerAction(entityId: string, input: {
   if (input.customerId) {
     // ★ ถ้าเคยยินยอมอยู่แล้วและยังยินยอมอยู่ **อย่าเขียนวันที่ทับ** — วันที่ต้องเป็น
     //   ตอนที่ได้รับความยินยอมครั้งแรก ไม่ใช่ตอนที่เผลอกดบันทึกโปรไฟล์
-    const { data: cur } = await supabase
+    const { data: cur, error: curErr } = await supabase
       .from("bar_customer")
       .select("consent_marketing, consent_at")
       .eq("entity_id", entity)
       .eq("customer_id", input.customerId)
       .maybeSingle();
+    // D245 — อ่านไม่ได้ = ไม่บันทึก (เดิมถือว่าเพิ่งยินยอม แล้วเขียนวันที่ยินยอมครั้งแรกทับ)
+    if (curErr) return { ok: false, error: mapDbError(curErr) };
     if (consent && cur?.consent_marketing && cur.consent_at) row.consent_at = cur.consent_at as string;
 
     const { error } = await supabase

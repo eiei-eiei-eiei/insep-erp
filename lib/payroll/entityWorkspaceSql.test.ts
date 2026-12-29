@@ -380,18 +380,25 @@ describe("D192 · ฝั่งแอป", () => {
     for (const n of SHARED) expect(fns.map(nameOf), n).toContain(n);
   });
 
+  // ★ D245: ตารางที่มีรหัส (ช่องกรอก/รายการ/ตัวแปร/ขาลงบัญชี) เขียนผ่าน saveCodedRow()
+  const WRITE = /\.(insert|update|delete|upsert)\(|saveEntitySetting\(|saveCodedRow\(/;
+
   it("เขียนตรงเข้าตาราง (insert/update/delete/upsert/ค่าตั้ง) ผ่าน writer() → guardScreenEntity ก่อนเสมอ", () => {
-    const writers = fns.filter((f) => !SHARED.includes(nameOf(f)) && /\.(insert|update|delete|upsert)\(|saveEntitySetting\(/.test(f));
+    const writers = fns.filter((f) => !SHARED.includes(nameOf(f)) && WRITE.test(f));
     expect(writers.length, "positive control").toBeGreaterThanOrEqual(17);
     for (const f of writers) {
       const name = nameOf(f);
       expect(f, name).toMatch(/await writer\(entityId, "pay\.(write|config)"\)/);
-      expect(f.indexOf("await writer("), name).toBeLessThan(f.search(/\.(insert|update|delete|upsert)\(|saveEntitySetting\(/));
+      expect(f.indexOf("await writer("), name).toBeLessThan(f.search(WRITE));
     }
     expect(actions).toMatch(/await guardScreenEntity\(supabase, entity, cap\)/);
   });
 
   it("เขียนตรง: ทุก insert/upsert ใส่ entity_id ของจอ · ทุก update/delete กรอง entity_id (ยกเว้นชุดอัตรา)", () => {
+    // D245 — ตัวกลางใส่ entity_id ให้ (พฤติกรรมอยู่ใน codedRow.test.ts) · ผู้เรียกต้องส่งกิจการที่ผ่านด่านแล้ว
+    const coded = [...actions.matchAll(/saveCodedRow\(([^,]*, \{[^,]*,)/g)];
+    expect(coded.length).toBe(4);
+    for (const m of coded) expect(m[1]).toBe("supabase, { entity,");
     for (const f of fns.filter((x) => !SHARED.includes(nameOf(x)))) {
       for (const m of f.matchAll(/\.from\("(\w+)"\)\s*\.(insert|upsert)\(([\s\S]{0,200})/g)) {
         expect(m[3], `${nameOf(f)} ${m[1]}.${m[2]}`).toMatch(/entity_id: entity|\.\.\.row, emp_id: empId, entity_id: entity/);

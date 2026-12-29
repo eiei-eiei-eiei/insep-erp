@@ -269,7 +269,7 @@ export async function getEditHistory(f: EditHistoryFilter = {}): Promise<{
 
   // ใครแก้ — user_id เป็น uuid ที่ผู้ใช้อ่านไม่รู้เรื่อง ต้องแปลงเป็นชื่อคน
   const nameOf = new Map(
-    (profiles.data ?? []).map((p: { id: string; display_name: string | null; username: string | null }) => [
+    (mustRead(profiles, "ชื่อผู้แก้ไข") ?? []).map((p: { id: string; display_name: string | null; username: string | null }) => [
       p.id,
       p.display_name || p.username || "",
     ]),

@@ -61,7 +61,9 @@ export async function getBootstrap() {
     role = p?.role ?? "viewer";
   }
 
-  const s = settings.data ?? [];
+  // 🚨 D245 — อ่านไม่ได้ต้อง throw (หน้า error มีปุ่มลองใหม่): เดิมได้ลิสต์ว่าง = ไม่มีบัญชีเงิน/คู่ค้าให้เลือก
+  //    และหมวดที่ส่งของเข้าสต็อกผลิตตกไปใช้ค่าปริยายแทนที่ตั้งไว้
+  const s = mustRead(settings, "ค่าตั้งบัญชี") ?? [];
   const byKind = (k: string) => s.filter((x) => x.kind === k).map((x) => x.value as string);
   // 🚨 D124 — ไม่อ่านค่าตั้ง "บัญชีในระบบภาษี" (kind tax_account) แล้ว (ภาษีขึ้นกับกิจการ + เอกสาร ไม่ใช่บัญชี) แถวเก่าใน DB ทิ้งไว้ได้ ไม่มีใครอ่าน
   // D80: หมวดที่จุดชนวนรับวัตถุดิบเข้าสต็อกผลิต — ตั้งเองได้ ไม่ตั้ง = ค่าปริยายในโค้ด
@@ -71,10 +73,10 @@ export async function getBootstrap() {
 
   return {
     role,
-    entities: entities.data ?? [],
-    accounts: accounts.data ?? [],
-    contacts: contacts.data ?? [],
-    materials: materials.data ?? [],
+    entities: mustRead(entities, "รายชื่อกิจการ") ?? [],
+    accounts: mustRead(accounts, "บัญชีเงิน") ?? [],
+    contacts: mustRead(contacts, "ทะเบียนคู่ค้า") ?? [],
+    materials: mustRead(materials, "รายชื่อวัตถุดิบ") ?? [],
     expenseCats: byKind("expense_cat"),
     incomeCats: byKind("income_cat"),
     whtRates: byKind("wht_rate"),
@@ -587,7 +589,9 @@ export async function getInstallmentGroup(poGroupId: string) {
     supabase.from("transactions").select(TX_COLS).eq("po_group_id", poGroupId).eq("status", "ปกติ"),
     supabase.from("transaction_items").select("*").eq("tx_id", poGroupId).order("item_id"),
   ]);
-  const rows = ((grp.data ?? []) as unknown as (Tx & { installment_no: number; due_date: string; po_group_id: string })[]).sort(
+  // 🚨 D245 — อ่านไม่ได้ ≠ "ไม่พบกลุ่มงวด" / กลุ่มที่ไม่มีรายการสินค้า
+  const itemRows = mustRead(items, "รายการในกลุ่มงวด");
+  const rows = (mustRead(grp, "กลุ่มงวด") as unknown as (Tx & { installment_no: number; due_date: string; po_group_id: string })[]).sort(
     (a, b) => (Number(a.installment_no) || 0) - (Number(b.installment_no) || 0),
   );
   if (rows.length === 0) return null;
@@ -620,7 +624,7 @@ export async function getInstallmentGroup(poGroupId: string) {
       whtRate: Number(first.wht_rate) || 0,
       transactionDate: first.transaction_date ?? "",
     },
-    items: items.data ?? [],
+    items: itemRows,
     installments,
     totalBase: Math.round(totalBase * 100) / 100,
     anyPaid: installments.some((x) => x.paid),
@@ -749,6 +753,8 @@ export async function getTaxPayBoard(period: string, entityId: string) {
   const txs = txAll as unknown as Tx[];
   // 🚨 D89 — ว่าง = ป้าย "ยังไม่ได้สร้างแบบ" ทั้งที่สร้างแล้ว และยอดยกไปเพี้ยน
   const summaryRows = mustRead(summariesRes, "ยอดภาษีที่ยื่นไว้");
+  // D245 — อ่านกิจการไม่ได้เดิมถือว่า "จด VAT" เสมอ (กำหนดยื่น ภพ.30 โผล่กับกิจการที่ไม่จด)
+  const entityRow = mustRead(entityRes, "ข้อมูลกิจการ");
   const summaries = summaryRows as unknown as TaxSummaryRow[];
   const fwdIn = previousVat(period, entityId, summaries);
   const tr = taxReport(period, entityId, fwdIn, txs, contactMap);
@@ -801,7 +807,7 @@ export async function getTaxPayBoard(period: string, entityId: string) {
 
   const rows = taxDueBoard({
     period,
-    isVat: (entityRes.data?.is_vat ?? true) !== false,
+    isVat: (entityRow?.is_vat ?? true) !== false,
     filings,
     summaryNetPayable: summaryOfPeriod ? Number(summaryOfPeriod.net_payable) || 0 : null,
     summaryCarry: summaryOfPeriod ? Number(summaryOfPeriod.forwarded_vat_out) || 0 : null,
@@ -840,7 +846,7 @@ export async function getTaxPayBoard(period: string, entityId: string) {
      * 🚨 ส่ง null ตามจริง **ห้ามเติมค่าปริยายที่นี่** หน้าจอต้องรู้ว่ายังไม่ตั้งเพื่อบอกผู้ใช้
      *    (ค่าปริยายที่มองไม่เห็น = กับดัก D80)
      */
-    filingMethod: toFilingMethod(entityRes.data?.filing_method),
+    filingMethod: toFilingMethod(entityRow?.filing_method),
     filings,
   };
 }

@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { Field, IconBtn, NumBox, SaveButton, Select, SuggestInput, TextInput, useSaver, Modal, ModalCancel, useConfirm, TextBtn, ToggleChip, Help } from "@/lib/shared/ui";
 import { CAP_KEYS, CAP_LABEL, DEFAULT_ALLOWANCE_CAPS, hasOwnCaps } from "@/lib/payroll/allowance";
 import { isRegularPay } from "@/lib/payroll/taxYear";
+import { componentUsers, deleteBlockedText, inputUsers, variableUsers } from "@/lib/payroll/refs";
+import { showToast } from "@/lib/shared/toast";
 import { ListEmpty, ListRow, SettingsCard, SettingsList, SettingsShell } from "@/lib/shared/settings";
 import { IconEdit, IconPlus, IconTrash } from "@/lib/shared/icons";
 import { usePhone } from "@/lib/shared/usePhone";
@@ -79,7 +81,9 @@ function useAskDelete() {
   // 🪤 D134 — เดิมใช้ window.confirm() ซึ่งเบราว์เซอร์บล็อกแล้วคืน false เงียบ ๆ = ปุ่มลบตายทั้งหน้า
   //    เป็น hook แล้ว ⇒ ทุกการ์ดที่เรียกต้องวาง `{confirmNode}` ไม่งั้นกดลบแล้วค้าง
   const { confirmNode, ask } = useConfirm();
-  async function askDelete(what: string, then: () => void) {
+  /** `blocked` = เหตุผลที่ลบไม่ได้ (D245) — บอกทันที ไม่ถาม "ลบ?" ก่อนแล้วค่อยปฏิเสธ */
+  async function askDelete(what: string, then: () => void, blocked?: string | null) {
+    if (blocked) { showToast({ ok: false, text: blocked }); return; }
     if (await ask({ title: `ลบ${what}?`, detail: "ลบแล้วกู้คืนไม่ได้", confirmText: "ลบ", danger: true })) then();
   }
   return { confirmNode, askDelete };
@@ -343,7 +347,7 @@ function Inputs({ config }: { config: PayrollConfig }) {
               <IconBtn
                 tone="red"
                 disabled={pending}
-                onClick={() => askDelete(`ช่อง "${i.label}"`, () => run(() => deletePayInputAction(entityId, i.code), "ลบแล้ว", () => { setOrder(null); router.refresh(); }))}
+                onClick={() => askDelete(`ช่อง "${i.label}"`, () => run(() => deletePayInputAction(entityId, i.code), "ลบแล้ว", () => { setOrder(null); router.refresh(); }), deleteBlockedText(inputUsers(i.code, config)))}
                 aria-label={`ลบ ${i.label}`}
                 title="ลบช่องนี้"
               ><IconTrash size={16} /></IconBtn>
@@ -686,7 +690,7 @@ function Formulas({ config, employees }: { config: PayrollConfig; employees: Emp
               <IconBtn
                 tone="red"
                 disabled={pending}
-                onClick={() => askDelete(`ตัวแปร "${v.name}"`, () => run(() => deletePayVariableAction(entityId, v.code), "ลบแล้ว", () => router.refresh()))}
+                onClick={() => askDelete(`ตัวแปร "${v.name}"`, () => run(() => deletePayVariableAction(entityId, v.code), "ลบแล้ว", () => router.refresh()), deleteBlockedText(variableUsers(v.code, config)))}
                 aria-label={`ลบ ${v.name}`}
                 title="ลบตัวแปรนี้"
               ><IconTrash size={16} /></IconBtn>
@@ -734,7 +738,7 @@ function Formulas({ config, employees }: { config: PayrollConfig; employees: Emp
                 <IconBtn
                   tone="red"
                   disabled={pending}
-                  onClick={() => askDelete(`รายการ "${c.name}"`, () => run(() => deletePayComponentAction(entityId, c.code), "ลบแล้ว", () => router.refresh()))}
+                  onClick={() => askDelete(`รายการ "${c.name}"`, () => run(() => deletePayComponentAction(entityId, c.code), "ลบแล้ว", () => router.refresh()), deleteBlockedText(componentUsers(c.code, config)))}
                   aria-label={`ลบ ${c.name}`}
                   title="ลบรายการนี้"
                 ><IconTrash size={16} /></IconBtn>

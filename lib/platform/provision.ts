@@ -353,7 +353,7 @@ export async function resetUserPassword(db: SupabaseClient, userId: string): Pro
  * ★ กรอง `is_platform` ออก — แถวนั้นมีไว้ผูกบัญชีแอดมินเอง ไม่ใช่ลูกค้า
  */
 export async function listTenants(db: SupabaseClient): Promise<TenantRow[]> {
-  const [{ data: tenants, error: tErr }, { data: entities }, { data: profiles }, { data: settings }] =
+  const [{ data: tenants, error: tErr }, { data: entities, error: eErr }, { data: profiles, error: pErr }, { data: settings, error: sErr }] =
     await Promise.all([
       db
         .from("tenants")
@@ -365,6 +365,9 @@ export async function listTenants(db: SupabaseClient): Promise<TenantRow[]> {
       db.from("app_settings").select("tenant_id, value").eq("kind", "brand_color"),
     ]);
   if (tErr) fail(`อ่านรายชื่อลูกค้า: ${tErr.message}`);
+  // D245 — อ่านไม่ได้ ≠ ลูกค้ารายนี้ไม่มีกิจการ/ไม่มีผู้ใช้
+  const partErr = eErr ?? pErr ?? sErr;
+  if (partErr) fail(`อ่านกิจการ/ผู้ใช้ของลูกค้า: ${partErr.message}`);
 
   const byTenant = <T extends { tenant_id: string }>(rows: T[] | null, id: string) =>
     (rows ?? []).filter((r) => r.tenant_id === id);

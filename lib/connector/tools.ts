@@ -493,6 +493,7 @@ function registerAccountingTools(server: McpServer, ctx: Ctx): void {
       const j = await loadJobs(ctx, entity_id, { id: contact_id, name: contact_name });
       if (typeof j === "string") return text(j, true);
       const wht = await db.from("app_settings").select("value").eq("kind", "wht_rate").order("sort");
+      if (wht.error) return text("อ่านอัตราหัก ณ ที่จ่ายไม่สำเร็จ: " + mapDbError(wht.error), true);
       let recent: unknown[] = [];
       const who = String(contact_id || contact_name || "").trim();
       if (who) {

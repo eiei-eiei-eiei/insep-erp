@@ -55,7 +55,8 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
   useUnsaved(!!(v1 || c1 || c2 || v2 || water), "ปรุง/ปรับดีกรี");
 
   function loadRecent() { void recentList.load(); }
-  function refreshRemaining() { if (productName) getRemainingDistillVolAction(productName).then(setRemaining); }
+  // D245 — อ่านไม่ได้ = ไม่รู้ (ซ่อน) ห้ามค้างยอดก่อนบันทึกไว้
+  function refreshRemaining() { if (productName) getRemainingDistillVolAction(productName).then(setRemaining).catch(() => setRemaining(null)); }
   // โหลดครั้งแรกครั้งเดียว (loadRecent อ่านจำนวนที่โหลดไว้ล่าสุดเอง · D202)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadRecent(); }, []);
@@ -144,7 +145,7 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
       "บันทึกปรุง/ปรับดีกรีเรียบร้อย",
       () => {
         setV1(""); setC1(""); setC2(""); setV2(""); setWater(""); setNote("");
-        if (productName) getRemainingDistillVolAction(productName).then(setRemaining);
+        refreshRemaining();
         loadRecent();
       },
     );

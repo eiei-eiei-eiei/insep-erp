@@ -25,6 +25,17 @@ const SHIPPED_STATUSES = ["ส่งของแล้วรอชำระย�
 
 export const isSent = (status: string) => SENT_STATUSES.includes(status);
 
+/** คำถามก่อนยกเลิกใบแจ้งหนี้ของงวด (D245 — เดิมกดแล้วยกเลิกทันที เลขหายจากงวดโดยไม่มีทางเรียกคืน) */
+export function voidInvoiceConfirm(i: { seq: number; invNo: string }) {
+  return {
+    title: `ยกเลิกใบแจ้งหนี้งวดที่ ${i.seq}?`,
+    detail: `เลข ${i.invNo} จะถูกเอาออกจากงวดนี้ พิมพ์ซ้ำไม่ได้อีก — ถ้าส่งให้ลูกค้าไปแล้วต้องแจ้งลูกค้าด้วย\nออกใบใหม่ของงวดนี้ได้ภายหลัง`,
+    confirmText: "ยกเลิกใบแจ้งหนี้",
+    cancelText: "กลับ",
+    danger: true as const,
+  };
+}
+
 export type Installment = {
   seq: number;
   label: string;

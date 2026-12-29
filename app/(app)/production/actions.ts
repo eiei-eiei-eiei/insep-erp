@@ -298,12 +298,14 @@ export async function startDistillRunAction(input: {
   const { supabase, err } = await writer(input.entityId);
   if (err) return fail(err);
   // potNo ถัดไป = max ของ batch + 1 (P8) · ★ D189: batch นับต่อกิจการ — หม้อของ batch เดียวกันคนละโรงไม่ปนกัน
-  const { data: rows } = await supabase
+  const { data: rows, error: potErr } = await supabase
     .from("log_distill_run")
     .select("pot_no")
     .eq("entity_id", input.entityId)
     .eq("is_redistill", input.isRedistill ?? false)
     .eq("batch", input.batch);
+  // 🚨 D245 — อ่านไม่ได้ = ไม่เริ่มหม้อ (เดิมได้ "หม้อที่ 1" ซ้ำกับหม้อที่กลั่นไปแล้ว · ตารางนี้ไม่มี unique กันไว้)
+  if (potErr) return fail(`ยังไม่ได้เริ่มกลั่น — อ่านเลขหม้อที่ผ่านมาไม่ได้: ${mapDbError(potErr)}`);
   const maxPot = (rows ?? []).reduce(
     (m, r) => Math.max(m, Number(r.pot_no) || 0),
     0,

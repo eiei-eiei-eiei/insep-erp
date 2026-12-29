@@ -31,6 +31,18 @@ export function mapDbError(err: { code?: string | null; message?: string | null 
   }
 }
 
+/**
+ * ข้อความของสิ่งที่ throw มาถึงหน้าจอ (ใช้ใน `catch` ของ component)
+ *
+ * 🪤 D245 — ข้อความไทยที่ `mustRead` โยนใน server action **ไปไม่ถึงจอตอน production**: Next.js แทนด้วยประโยคอังกฤษ
+ *    ยาว ๆ ("An error occurred in the Server Components render…") ส่วนเน็ตหลุดได้ "Failed to fetch"
+ *    ⇒ สองแบบนี้ใช้ข้อความของเราแทน · error อื่น (สร้าง PDF · ข้อความไทยของเราเอง) ใช้ของเดิม
+ */
+export function thrownText(e: unknown, fallback = "โหลดข้อมูลไม่สำเร็จ — ตรวจอินเทอร์เน็ตแล้วลองใหม่"): string {
+  const m = e instanceof Error ? e.message : "";
+  return !m || /Server Components render|Failed to fetch|Load failed|NetworkError/i.test(m) ? fallback : m;
+}
+
 /** ผลลัพธ์ของ query จาก supabase-js เท่าที่ `mustRead` ต้องใช้ */
 export type ReadResult<T> = { data: T | null; error: { code?: string | null; message?: string | null } | null };
 

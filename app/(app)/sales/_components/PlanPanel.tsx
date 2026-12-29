@@ -2,14 +2,14 @@
 
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { Modal, ModalCancel } from "@/lib/shared/ui";
+import { Modal, ModalCancel, useConfirm } from "@/lib/shared/ui";
 import { showToast } from "@/lib/shared/toast";
 import { fmt, NumInput, TextInput, todayISO, useSaver } from "./ui";
 import type { OrderRow } from "./types";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import {
-  isLocked, isSent, nextUnpaid, planError, rowsFromPlan, type Installment, type PlanRowInput,
+  isLocked, isSent, nextUnpaid, planError, rowsFromPlan, voidInvoiceConfirm, type Installment, type PlanRowInput,
 } from "@/lib/sales/installments";
 import { amountsVat } from "@/lib/sales/docVat";
 import { issueInstallmentInvoiceAction, setOrderPlanAction, voidInstallmentInvoiceAction } from "../actions";
@@ -56,8 +56,10 @@ export function PlanPanel({
   const [invoiceFor, setInvoiceFor] = useState<Installment | null>(null);
   const [replan, setReplan] = useState(false);
   const voidSaver = useSaver();
+  const { confirmNode, ask } = useConfirm();
 
-  function voidInvoice(i: Installment) {
+  async function voidInvoice(i: Installment) {
+    if (!(await ask(voidInvoiceConfirm(i)))) return;
     voidSaver.run(() => voidInstallmentInvoiceAction(entityId, order.quNo, i.seq), `ยกเลิกใบแจ้งหนี้งวดที่ ${i.seq} แล้ว`, onChanged);
   }
 
@@ -114,7 +116,7 @@ export function PlanPanel({
                       {!i.paid && i.invNo && <button className={sec} onClick={() => onPrint(`invoice-installment:${i.seq}`)}>ใบแจ้งหนี้</button>}
                       {/* D235 — พนักงานขายเห็นปุ่มเทา (เหตุผลใต้ตาราง) · หัวหน้ากดได้ */}
                       {managerButtonState({ canConfig, canWrite, relevant: !i.paid && !!i.invNo && !closed }) !== "hidden" && (
-                        <button className={sec} disabled={voidSaver.pending || !canConfig} onClick={() => voidInvoice(i)}>ยกเลิกใบแจ้งหนี้</button>
+                        <button className={sec} disabled={voidSaver.pending || !canConfig} onClick={() => void voidInvoice(i)}>ยกเลิกใบแจ้งหนี้</button>
                       )}
                       {isNext && canWrite && !i.invNo && <button className={sec} onClick={() => setInvoiceFor(i)}>ออกใบแจ้งหนี้</button>}
                       {isNext && canWrite && <button className={pri} onClick={() => onReceive(i)}>รับชำระงวดที่ {i.seq}</button>}
@@ -142,8 +144,9 @@ export function PlanPanel({
         </div>
       )}
 
-      {/* D226 (B3) — ป๊อปอัพทั้ง 2 ไปวางที่ body (portal): PlanPanel อยู่ในการ์ด/แถวตาราง (กรอบ overflow) ·
+      {/* D226 (B3) — ป๊อปอัพทั้งหมดไปวางที่ body (portal): PlanPanel อยู่ในการ์ด/แถวตาราง (กรอบ overflow) ·
           D244: จอวาดการ์ดหรือตารางอย่างเดียว (`usePhone`) ย่อขยายข้าม md = ถอดทั้งป๊อปอัพ หน้าไม่ล็อกเลื่อนค้าง */}
+      {confirmNode && createPortal(<>{confirmNode}</>, document.body)}
       {invoiceFor && createPortal(
         <InstallmentInvoiceDialog
           order={order}

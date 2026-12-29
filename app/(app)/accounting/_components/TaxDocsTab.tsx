@@ -1,5 +1,6 @@
 "use client";
 
+import { thrownText } from "@/lib/shared/dbError";
 import { useConfirm } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { showToast } from "@/lib/shared/toast";
@@ -124,11 +125,14 @@ export function TaxDocsTab({
 
   function reload() {
     if (!realEntity) { setWht(null); setFwd(null); return; }
-    getWhtBundleAction(period, realEntity).then(setWht);
-    getForwardedVatAction(period, realEntity).then(setFwd);
-    listTaxSummariesAction(realEntity).then(setSummaries);
-    getReportRunsAction(period, realEntity).then(setRuns);
-    getMissingInvoicesAction(period, realEntity).then(setMissing);
+    // D245 — โหลดซ้ำหลังสร้าง/ลบแบบไม่ได้ = จอยังโชว์ชุดเก่าอยู่ ต้องขึ้นแถบแดง
+    const bad = () => setLoadErr(true);
+    setLoadErr(false);
+    getWhtBundleAction(period, realEntity).then(setWht).catch(bad);
+    getForwardedVatAction(period, realEntity).then(setFwd).catch(bad);
+    listTaxSummariesAction(realEntity).then(setSummaries).catch(bad);
+    getReportRunsAction(period, realEntity).then(setRuns).catch(bad);
+    getMissingInvoicesAction(period, realEntity).then(setMissing).catch(bad);
   }
   useEffect(() => {
     if (!active) return;
@@ -169,7 +173,7 @@ export function TaxDocsTab({
         : { ok: false, warn: true, text: `บันทึกยอด ภพ.30 แล้ว แต่ติ๊กเช็กลิสต์ไม่สำเร็จ — ${mark.error ?? ""} (ปุ่มบันทึกจ่ายจะยังกดไม่ได้จนกว่าจะติ๊กผ่าน)` });
       reload();
       setPayReload((n) => n + 1);
-    } catch (e) { if (w) w.close(); setMsg({ ok: false, text: e instanceof Error ? e.message : "ผิดพลาด" }); }
+    } catch (e) { if (w) w.close(); setMsg({ ok: false, text: thrownText(e) }); }
     setBusy(false);
   }
   async function genPnd() {
@@ -189,7 +193,7 @@ export function TaxDocsTab({
       //    ต้องอ่านกลับจากเซิร์ฟเวอร์เสมอ
       reload();
       setPayReload((n) => n + 1);
-    } catch (e) { if (w) w.close(); setMsg({ ok: false, text: e instanceof Error ? e.message : "ผิดพลาด" }); }
+    } catch (e) { if (w) w.close(); setMsg({ ok: false, text: thrownText(e) }); }
     setBusy(false);
   }
 
@@ -223,7 +227,7 @@ export function TaxDocsTab({
         pndType: h.pndType, seq: h.incomeSeq, otherDesc: h.incomeType, amount: h.baseAmount, whtAmount: h.whtAmount,
         dateText: print.dateText, bahtText: print.bahtText, issueDateISO: h.issueDate,
       }, w);
-    } catch (e) { if (w) w.close(); setMsg({ ok: false, text: e instanceof Error ? e.message : "ผิดพลาด" }); }
+    } catch (e) { if (w) w.close(); setMsg({ ok: false, text: thrownText(e) }); }
     setBusy(false);
   }
 
@@ -396,7 +400,7 @@ function IssueRow({ p, entityId, onIssued, onBuild, setMsg, canWrite }: {
             // 🚨 D162 — เดิม error ตรงนี้ถูกทิ้งเงียบ ๆ (onOk แบบ async ไม่มีใครรอ) = แท็บเปล่าค้าง ไม่มีอะไรบอก
             //    บันทึกได้ แต่พิมพ์ไม่ได้ = สำเร็จบางส่วน → เหลือง ไม่ใช่เขียว (D79)
             w?.close();
-            const why = e instanceof Error ? e.message : "ผิดพลาด";
+            const why = thrownText(e);
             setMsg({ ok: false, warn: true, text: `บันทึก 50ทวิ เลขที่ ${no} แล้ว แต่สร้าง PDF ไม่ได้ (${why}) — กด พิมพ์ซ้ำ ที่รายการ "ออกแล้วเดือนนี้" (อย่ากดออกใหม่)` });
           }
         })();

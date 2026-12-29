@@ -114,7 +114,9 @@ export function FermentTab({
         setRows([{ material_id: "", amount: "" }]);
         setContainerQty("");
         setVolPerTank("");
-        getNextBatchNumberAction(entityId, date).then(setBatch);
+        // D245 — อ่านเลขถัดไปไม่ได้: ห้ามค้างเลขที่เพิ่งบันทึกไป
+        setBatchErr(false);
+        getNextBatchNumberAction(entityId, date).then(setBatch).catch(() => { setBatch(""); setBatchErr(true); });
         loadRecent();
       },
     );

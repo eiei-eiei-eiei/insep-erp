@@ -127,7 +127,9 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
   const [lotLimit, setLotLimit] = useState<number>(LIST_STEP.redistillLots);
   const lotLimitRef = useRef<number>(LIST_STEP.redistillLots);
   const [lotsMore, setLotsMore] = useState(false);
-  const load = useCallback(async (lim?: number) => {
+  // D245 — อ่านไม่ได้ ≠ "ยังไม่มีล็อต"
+  const [lotsErr, setLotsErr] = useState(false);
+  const readLots = useCallback(async (lim?: number) => {
     const want = lim ?? lotLimitRef.current;
     const r = await getRedistillLotsAction(want + 1);
     const cut = splitMore(r.lots as unknown as RedistillLot[], want);
@@ -146,6 +148,10 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
       );
     } else setMats({});
   }, []);
+  const load = useCallback(async (lim?: number) => {
+    setLotsErr(false);
+    try { await readLots(lim); } catch { setLotsErr(true); }
+  }, [readLots]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { getNextLotNumberAction(entityId, drawDate).then(setNewLot).catch(() => setNewLot("")); }, [drawDate, entityId]);
@@ -393,8 +399,9 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
       </Card>}
 
       <Card title="ล็อตกลั่นซ้ำ">
+        <LoadError err={lotsErr} onRetry={() => void load()} what="ล็อตกลั่นซ้ำ" />
         {lots.length === 0 ? (
-          <p className="text-sm text-faint">ยังไม่มีล็อต</p>
+          !lotsErr && <p className="text-sm text-faint">ยังไม่มีล็อต</p>
         ) : (<>
           {phone && <div className="space-y-2">
             {lots.map((l) => {

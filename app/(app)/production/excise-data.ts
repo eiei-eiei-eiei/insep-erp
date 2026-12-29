@@ -153,7 +153,7 @@ export async function getExciseOptions(entityId: string) {
   }
 
   return {
-    entities: entities.data ?? [],
+    entities: mustRead(entities, "กิจการ"),
     materials,
     products: rows,
     productNames,

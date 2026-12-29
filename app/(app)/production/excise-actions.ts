@@ -21,12 +21,13 @@ export async function getExciseOptionsAction(entityId: string) {
 /** checklist "เดือนนี้สร้างรายงาน ภส. ครบยัง" (report_runs — FLOW sec 6) */
 export async function getExciseReportRunsAction(month: string, entityId: string): Promise<Record<string, string>> {
   const supabase = await createClient();
-  const { data } = await supabase
+  // D245 — อ่านไม่ได้ ≠ "ยังไม่ได้สร้างฟอร์ม"
+  const data = mustRead(await supabase
     .from("report_runs")
     .select("report_key, created_at")
     .eq("month", month)
     .eq("entity_id", entityId)
-    .order("created_at", { ascending: false });
+    .order("created_at", { ascending: false }), "เช็กลิสต์ฟอร์มของเดือนนี้");
   const out: Record<string, string> = {};
   for (const r of data ?? []) {
     const k = r.report_key as string;

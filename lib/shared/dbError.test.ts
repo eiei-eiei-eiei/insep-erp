@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mapDbError, mustRead } from "./dbError";
+import { mapDbError, mustRead, thrownText } from "./dbError";
 
 describe("mapDbError — ฝั่งเขียน (ของเดิม ต้องไม่ขยับ)", () => {
   it("SQLSTATE ที่รู้จักได้ข้อความไทย", () => {
@@ -76,5 +76,21 @@ describe("mustRead", () => {
 
   it("label โผล่ในข้อความเสมอ — ผู้ใช้ต้องรู้ว่าอะไรพัง ไม่ใช่ 'เกิดข้อผิดพลาด' ลอย ๆ", () => {
     expect(() => mustRead({ data: null, error: { code: "42P01" } }, "ประวัติชำระภาษี")).toThrow(/ประวัติชำระภาษี/);
+  });
+});
+
+describe("thrownText — ข้อความของ error ที่มาถึงจอ (D245)", () => {
+  it("🪤 ประโยคอังกฤษที่ Next.js ใส่แทนตอน production และเน็ตหลุด = ใช้ข้อความไทยของเรา", () => {
+    const next = "An error occurred in the Server Components render. The specific message is omitted in production builds to avoid leaking sensitive details.";
+    for (const m of [next, "Failed to fetch", "Load failed", "NetworkError when attempting to fetch resource.", ""]) {
+      expect(thrownText(new Error(m)), m).toMatch(/^โหลดข้อมูลไม่สำเร็จ/);
+      expect(thrownText(new Error(m), "โหลดบิลไม่สำเร็จ"), m).toBe("โหลดบิลไม่สำเร็จ");
+    }
+    expect(thrownText("ไม่ใช่ Error")).toMatch(/^โหลดข้อมูลไม่สำเร็จ/);
+  });
+
+  it("error อื่น (ข้อความไทยของเราเอง · สร้าง PDF ล้ม) = ใช้ข้อความเดิม ไม่กลบเหตุ", () => {
+    expect(thrownText(new Error("โหลด template ล้มเหลว: a.pdf"), "x")).toBe("โหลด template ล้มเหลว: a.pdf");
+    expect(thrownText(new Error("WinAnsi cannot encode"), "x")).toBe("WinAnsi cannot encode");
   });
 });

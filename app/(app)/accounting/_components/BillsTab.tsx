@@ -1,5 +1,6 @@
 "use client";
 
+import { thrownText } from "@/lib/shared/dbError";
 import { useConfirm, SearchInput, SuggestInput, TextBtn } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -422,7 +423,7 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
       setLoading(false);
     }).catch((e: unknown) => {
       // อ่านไม่ได้ต้องฟ้อง ไม่ใช่ค้างที่ "กำลังโหลด…" ตลอดกาล (D89)
-      if (alive) { setLoading(false); setMsg({ ok: false, text: e instanceof Error ? e.message : "โหลดบิลไม่สำเร็จ" }); }
+      if (alive) { setLoading(false); setMsg({ ok: false, text: thrownText(e, "โหลดบิลไม่สำเร็จ") }); }
     });
     return () => { alive = false; };
   }, [txId, setMsg]);

@@ -255,13 +255,16 @@ export async function GET(req: NextRequest) {
   }) {
     if (o.items.length === 0) return;
 
-    const { data: done } = await admin
+    const { data: done, error: doneErr } = await admin
       .from("integration_log")
       .select("idempotency_key")
       .eq("tenant_id", o.tenant.id)
       .eq("action", o.action)
       .eq("status", "ok")
       .in("idempotency_key", o.items.map((i) => i.r.key));
+    // D245 — อ่านไม่ได้ = **ยังส่ง** (ตั้งใจ): แต่ละจังหวะเตือนมีวันเดียว ข้ามไป = ไม่มีรอบสอง
+    //   แย่สุดคือได้ข้อความซ้ำเมื่อมีคนยิง cron ซ้ำวันเดียวกัน · แต่ต้องเห็นใน report ไม่ใช่เงียบ
+    if (doneErr) report.push({ tenant: o.tenant.slug, job: o.job, sent: false, keys: [], lines: [`ERROR: อ่านประวัติการส่งไม่สำเร็จ ส่งต่อโดยไม่กันซ้ำ — ${doneErr.message}`] });
     const sentKeys = new Set((done ?? []).map((d) => String(d.idempotency_key)));
     const fresh = o.items.filter((i) => !sentKeys.has(i.r.key));
     if (fresh.length === 0) return;
@@ -395,13 +398,15 @@ export async function GET(req: NextRequest) {
       if (!text) continue; // ไม่มีอะไรค้าง = เงียบ
 
       const key = barReminderKey(today, entityId);
-      const { data: done } = await admin
+      const { data: done, error: doneErr } = await admin
         .from("integration_log")
         .select("idempotency_key")
         .eq("tenant_id", t.id)
         .eq("action", BAR_POST_REMINDER_ACTION)
         .eq("status", "ok")
         .eq("idempotency_key", key);
+      // D245 — อ่านไม่ได้ = ยังส่ง (เหตุผลเดียวกับ sendByStage) แต่ต้องเห็นใน report
+      if (doneErr) report.push({ tenant: t.slug, job: "bar", sent: false, keys: [], lines: [`ERROR: อ่านประวัติการส่งไม่สำเร็จ ส่งต่อโดยไม่กันซ้ำ — ${doneErr.message}`] });
       if ((done ?? []).length > 0) continue; // ส่งไปแล้ววันนี้
 
       if (dry) {

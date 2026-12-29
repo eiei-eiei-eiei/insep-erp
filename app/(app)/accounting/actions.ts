@@ -96,9 +96,11 @@ export async function getWht50ContextAction(entityId: string, contactName: strin
     supabase.from("entities").select("name, tax_id, branch, address").eq("entity_id", entityId).maybeSingle(),
     contactP,
   ]);
-  const c = contact.data?.[0];
+  // 🚨 D245 — อ่านไม่ได้ = ไม่ออกใบ (เดิมได้ใบ 50ทวิ ที่ชื่อ/เลขภาษีของผู้หัก-ผู้ถูกหักว่าง โดยไม่มีอะไรฟ้อง)
+  const e = mustRead(ent, "ข้อมูลกิจการ");
+  const c = mustRead(contact, "ข้อมูลคู่ค้า")?.[0];
   return {
-    entInfo: { name: ent.data?.name ?? "", taxId: ent.data?.tax_id ?? "", address: ent.data?.address ?? "" },
+    entInfo: { name: e?.name ?? "", taxId: e?.tax_id ?? "", address: e?.address ?? "" },
     payee: { name: c?.name ?? contactName, taxId: c?.tax_id ?? "", address: c?.address ?? "" },
   };
 }
@@ -401,8 +403,12 @@ export async function cancelWhtAction(input: {
 /** ดึงวันที่จ่าย (payment_date) ของ tx สำหรับ reprint 50ทวิ */
 export async function getTxPaymentDateAction(txId: string): Promise<string | null> {
   const supabase = await db();
-  const { data } = await supabase.from("transactions").select("payment_date, transaction_date").eq("tx_id", txId).maybeSingle();
-  return (data?.payment_date as string) ?? (data?.transaction_date as string) ?? null;
+  // D245 — อ่านไม่ได้ต้องฟ้อง: ผู้เรียกถือ null เป็น "ใช้วันที่ออกใบแทน" ⇒ ใบพิมพ์ซ้ำได้วันที่จ่ายผิด
+  const data = mustRead<{ payment_date: string | null; transaction_date: string | null } | null>(
+    await supabase.from("transactions").select("payment_date, transaction_date").eq("tx_id", txId).maybeSingle(),
+    "วันที่จ่ายของบิล",
+  );
+  return data?.payment_date ?? data?.transaction_date ?? null;
 }
 
 // ── เพิ่มคู่ค้า (contacts) ────────────────────────────────────────────────────
@@ -540,7 +546,8 @@ export async function saveBankAccountAction(input: {
     return { ok: true, data: { updated: true, renamed } };
   }
 
-  const { data: dup } = await supabase.from("bank_accounts").select("account_id").eq("account_name", name).maybeSingle();
+  const { data: dup, error: dupErr } = await supabase.from("bank_accounts").select("account_id").eq("account_name", name).maybeSingle();
+  if (dupErr) return fail(mapDbError(dupErr));
   if (dup) return fail(`มีบัญชีชื่อ "${name}" อยู่แล้ว — กด แก้ไข ที่แถวนั้นแทน`);
   const { data: seq, error: e } = await supabase.rpc("next_serial", { p_key: "BANK_ACC" });
   if (e) return fail(mapDbError(e));

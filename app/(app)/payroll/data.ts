@@ -120,9 +120,18 @@ export async function getPayrollConfig(entityId: string): Promise<{
     supabase.from("contacts").select("name").order("name").limit(500),
   ]);
 
+  // 🚨 D245 — กติกาที่ใช้คิดเงิน อ่านไม่ได้ต้อง throw (D89): เดิมทิ้ง error แล้วได้ลิสต์ว่าง
+  //    ⇒ กด "คำนวณ & บันทึก" แล้วเงินเดือนถูกคิดใหม่**โดยไม่มีรายการเพิ่ม/หัก** ทับของเดิม ขึ้น "บันทึกแล้ว" ตามปกติ
+  const inputRows = mustRead(inputs, "ช่องที่ต้องกรอก") ?? [];
+  const compRows = mustRead(comps, "รายการเพิ่ม/หัก") ?? [];
+  const allVars = mustRead(vars, "ตัวแปรและสูตรวันทำงาน") ?? [];
+  const legRows = mustRead(legs, "ขาลงบัญชี") ?? [];
+  const rateRows = mustRead(rates, "ชุดอัตราตามกฎหมาย") ?? [];
+  const acctRows = mustRead(accts, "บัญชีเงิน") ?? [];
+
   const list = (k: string) => rows.filter((r) => r.kind === k).map((r) => r.value as string);
   const one = (k: string) => list(k)[0] ?? "";
-  const varRows = (vars.data ?? []).map(toVariable);
+  const varRows = allVars.map(toVariable);
 
   return {
     settings: {
@@ -133,40 +142,45 @@ export async function getPayrollConfig(entityId: string): Promise<{
     groups: list("pay_group"),
     payAccount: one("payroll_pay_account"),
     // ★ D125: ตัดบัญชีที่ปิดใช้ออก แต่คงบัญชีที่ตั้งไว้แล้ว (บัญชีจ่ายหลัก + ของขาลงบัญชี)
-    bankAccounts: (accts.data ?? [])
+    bankAccounts: acctRows
       .filter((a) => a.active !== false || a.account_name === one("payroll_pay_account")
-        || (legs.data ?? []).some((l) => (l as { account_name?: string }).account_name === a.account_name))
+        || legRows.some((l) => (l as { account_name?: string }).account_name === a.account_name))
       .map((a) => a.account_name as string),
+    // ★ หมวด/ชื่อคู่ค้า = คำแนะนำในช่องพิมพ์เท่านั้น (พิมพ์เองได้) — อ่านไม่ได้แค่ไม่มีคำแนะนำ ไม่ควรทำให้เปิดหน้าไม่ได้
     expenseCategories: uniqSorted([
       ...list("expense_cat"),
       ...(cats.data ?? []).map((r) => r.category as string | null),
       // หมวดที่ตั้งไว้ในขาแล้วแต่ยังไม่เคยลงบัญชีจริง ต้องขึ้นเป็นตัวเลือกด้วย
-      ...(legs.data ?? []).map((r) => (r as { category?: string }).category ?? null),
+      ...legRows.map((r) => (r as { category?: string }).category ?? null),
     ]),
     contactNames: uniqSorted((contacts.data ?? []).map((c) => c.name as string | null)),
-    inputs: (inputs.data ?? []).map(toInput),
-    components: (comps.data ?? []).map(toComponent),
+    inputs: inputRows.map(toInput),
+    components: compRows.map(toComponent),
     variables: varRows.filter((v) => !v.workDaysFor),
     workDayRules: varRows.filter((v) => v.workDaysFor),
-    legs: (legs.data ?? []).map(toLeg),
-    rates: (rates.data ?? []).map(toRates),
+    legs: legRows.map(toLeg),
+    rates: rateRows.map(toRates),
   };
 }
 
+/** 🚨 D245 — อ่านไม่ได้ต้อง throw: ลิสต์ว่างทำให้ตัวบันทึกงวดข้ามพนักงานทุกคนแล้วขึ้น "บันทึกแล้ว" */
 export async function getEmployees(entityId: string): Promise<EmployeeRow[]> {
   const supabase = await createClient();
-  const { data } = await supabase.from("employees").select("*").eq("entity_id", entityId).order("emp_id");
+  const data = mustRead(
+    await supabase.from("employees").select("*").eq("entity_id", entityId).order("emp_id"),
+    "ทะเบียนพนักงาน",
+  );
   return (data ?? []).map(toEmployee);
 }
 
 export async function getPeriods(entityId: string): Promise<PeriodRow[]> {
   const supabase = await createClient();
-  const { data } = await supabase
+  const data = mustRead(await supabase
     .from("payroll_periods")
     .select("period_id, entity_id, year, month, work_days_std, pay_date, status, post_state")
     .eq("entity_id", entityId)
     .order("period_id", { ascending: false })
-    .limit(36);
+    .limit(36), "รายชื่องวดเงินเดือน");
   return (data ?? []).map(toPeriod);
 }
 
@@ -554,7 +568,9 @@ export async function getFilingPeriod(
     supabase.from("employees").select("emp_id, name, national_id, sso_no, address, sso_exempt").eq("entity_id", entityId),
   ]);
 
-  const period = p.data ? toPeriod(p.data) : null;
+  // D245 — อ่านงวดไม่ได้ ≠ "ไม่มีงวดนี้"
+  const pRow = mustRead<any>(p, "งวดเงินเดือน");
+  const period = pRow ? toPeriod(pRow) : null;
 
   // 🚨 งวดร่าง (ยังไม่ลงบัญชีสักขา) ห้ามออกเอกสารยื่น — D81
   //    คืน `period` ไว้ด้วยเสมอ เพื่อให้หน้าจอบอก**เหตุผล**ได้ ไม่ใช่ขึ้น "ไม่มีข้อมูล" ลอย ๆ

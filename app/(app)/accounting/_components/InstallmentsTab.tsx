@@ -1,6 +1,6 @@
 "use client";
 
-import { useConfirm } from "@/lib/shared/ui";
+import { LoadError, useConfirm } from "@/lib/shared/ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useEffect, useState } from "react";
 import { getInstallmentGroupAction, listInstallmentGroupsAction, voidTransactionAction } from "../actions";
@@ -21,14 +21,19 @@ export function InstallmentsTab({ canWrite }: { canWrite: boolean }) {
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
 
-  function refreshList() { listInstallmentGroupsAction().then(setList); }
+  // D245 — อ่านไม่ได้ต้องฟ้อง: เดิมรายชื่อว่างเฉย ๆ / ช่องกลุ่มค้างที่ "กำลังโหลด" ตลอดไป
+  const [listErr, setListErr] = useState(false);
+  const [groupErr, setGroupErr] = useState(false);
+  function refreshList() { setListErr(false); listInstallmentGroupsAction().then(setList).catch(() => setListErr(true)); }
   useEffect(() => { refreshList(); }, []);
 
   async function load(id: string) {
+    setGroupErr(false);
     if (!id) { setGroup(null); return; }
     setLoading(true);
-    setGroup(await getInstallmentGroupAction(id.trim()));
-    setLoading(false);
+    try { setGroup(await getInstallmentGroupAction(id.trim())); }
+    catch { setGroup(null); setGroupErr(true); }
+    finally { setLoading(false); }
   }
   async function doVoid() {
     if (!group) return;
@@ -58,8 +63,10 @@ export function InstallmentsTab({ canWrite }: { canWrite: boolean }) {
         </div>
       </Card>
 
+      <LoadError err={listErr} onRetry={refreshList} what="รายชื่อกลุ่มงวด" />
+      <LoadError err={groupErr} onRetry={() => void load(poId)} what="กลุ่มงวด" />
       {loading && <SkeletonTable rows={3} cols={5} what="กลุ่มงวด" />}
-      {group === null && !loading && poId && <p className="text-sm text-faint">— ไม่พบกลุ่มงวด —</p>}
+      {group === null && !loading && !groupErr && poId && <p className="text-sm text-faint">— ไม่พบกลุ่มงวด —</p>}
       {group && (
         <Card title={`กลุ่มงวด ${group.poGroupId} — ${group.header.contactName}`}>
           <div className="mb-2 grid grid-cols-2 gap-x-6 gap-y-1 text-sm md:grid-cols-3">

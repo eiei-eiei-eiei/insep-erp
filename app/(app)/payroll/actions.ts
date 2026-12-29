@@ -22,6 +22,8 @@ import {
   WORK_DAY_RULE_CODE, WORK_DAY_RULE_NAME, WORK_DAY_WAGE_TYPES, resolveWorkDays, storedOverride, workDayRuleError,
 } from "@/lib/payroll/workDays";
 import { isEmployedInPeriod } from "@/lib/payroll/employment";
+import { saveCodedRow } from "@/lib/payroll/codedRow";
+import { componentUsers, deleteBlockedText, inputUsers, methodUsesInputs, variableUsers } from "@/lib/payroll/refs";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
 import { sanitizeEntityId } from "@/lib/shared/entityWorkspace";
 import { PAYROLL_SETTING_KINDS, saveEntitySetting, type PayrollSettingKind } from "@/lib/shared/entitySettings";
@@ -103,20 +105,35 @@ export async function savePayInputAction(entityId: string, input: {
   const { supabase, entity, err } = await writer(entityId, "pay.config");
   if (err) return fail(err);
   // ★ ของใหม่ไม่ต้องคิดรหัสเอง · ของเดิมใช้รหัสเดิมเสมอ (ข้อมูลที่แช่ไว้อ้างรหัสนี้)
-  const code = input.code.trim() || (await nextCode(supabase, entity, "pay_inputs", "in"));
-  const { error } = await supabase.from("pay_inputs").upsert({
-    entity_id: entity,
-    code, label: input.label.trim(), unit: input.unit.trim() || null,
+  const e = await saveCodedRow(supabase, { entity, table: "pay_inputs", code: input.code, row: {
+    label: input.label.trim(), unit: input.unit.trim() || null,
     sort: input.sort, active: input.active, carry_forward: input.carryForward ?? false,
-  });
-  if (error) return fail(mapDbError(error));
+  } });
+  if (e) return fail(e);
   revalidatePath("/payroll");
   return { ok: true };
+}
+
+/**
+ * ด่านก่อนลบของที่สูตรอื่นอ้างได้ (D245) — คืนข้อความเมื่อห้ามลบ · null = ลบได้
+ * 🚨 เช็คไม่ได้ = ไม่ลบ (D245) · อ่านด้วยตัวเดียวกับที่หน้าตั้งค่า/ตัวคำนวณใช้ จะได้เห็นชุดเดียวกัน
+ */
+async function deleteBlocked(
+  entity: string,
+  usersOf: (cfg: Awaited<ReturnType<typeof getPayrollConfig>>) => string[],
+): Promise<string | null> {
+  try {
+    return deleteBlockedText(usersOf(await getPayrollConfig(entity)));
+  } catch (e) {
+    return `ยังไม่ได้ลบ — เช็คไม่ได้ว่ามีสูตรไหนใช้อยู่: ${(e as Error).message}`;
+  }
 }
 
 export async function deletePayInputAction(entityId: string, code: string): Promise<SaveResult> {
   const { supabase, entity, err } = await writer(entityId, "pay.config");
   if (err) return fail(err);
+  const blocked = await deleteBlocked(entity, (cfg) => inputUsers(code, cfg));
+  if (blocked) return fail(blocked);
   const { error } = await supabase.from("pay_inputs").delete().eq("entity_id", entity).eq("code", code);
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
@@ -127,28 +144,27 @@ export async function savePayComponentAction(entityId: string, c: PayComponent):
   if (!c.name.trim()) return fail("กรอกชื่อรายการที่จะขึ้นบนสลิป");
   const { supabase, entity, err } = await writer(entityId, "pay.config");
   if (err) return fail(err);
-  const code = c.code.trim() || (await nextCode(supabase, entity, "pay_components", "item"));
   if (c.method === "variable") {
     if (!c.variableCode) return fail("เลือกตัวแปรกลางที่จะใช้เป็นฐานก่อน");
     if (!c.multiplier) return fail("ใส่ตัวคูณ (เช่น 1.5 / 2 · ไม่คูณอะไรใส่ 1)");
   }
   if (c.method === "tier_table" && (c.tiers ?? []).length === 0) return fail("ใส่ขั้นบันไดอย่างน้อย 1 ขั้น");
 
-  const { error } = await supabase.from("pay_components").upsert({
-    entity_id: entity,
-    code, name: c.name.trim(), kind: c.kind, method: c.method,
+  const e = await saveCodedRow(supabase, { entity, table: "pay_components", code: c.code, row: {
+    name: c.name.trim(), kind: c.kind, method: c.method,
     amount: c.amount ?? 0, rate: c.rate ?? 0, multiplier: c.multiplier ?? 0,
     tiers: c.tiers ?? [],
-    input_keys: c.inputKeys ?? [], input_agg: c.inputAgg ?? "sum",
+    // D245 — วิธีคิดที่ไม่ใช้ช่องกรอก/ตัวแปร ไม่เก็บรหัสเก่าค้างไว้ (ลบช่องแล้วสลับวิธีคิดกลับ = อ้างของที่ไม่มีแล้ว)
+    input_keys: methodUsesInputs(c.method) ? c.inputKeys ?? [] : [], input_agg: c.inputAgg ?? "sum",
     group_codes: c.groupCodes ?? [],
     wage_types: c.wageTypes ?? [],
     taxable: c.taxable ?? true, sso_base: c.ssoBase ?? false,
     ot_base: c.otBase ?? false, prorate_base: c.prorateBase ?? false,
     regular: c.regular ?? null,
-    variable_code: c.variableCode ?? null,
+    variable_code: c.method === "variable" ? c.variableCode ?? null : null,
     sort: c.sort ?? 0, active: c.active ?? true,
-  });
-  if (error) return fail(mapDbError(error));
+  } });
+  if (e) return fail(e);
   revalidatePath("/payroll");
   return { ok: true };
 }
@@ -156,6 +172,8 @@ export async function savePayComponentAction(entityId: string, c: PayComponent):
 export async function deletePayComponentAction(entityId: string, code: string): Promise<SaveResult> {
   const { supabase, entity, err } = await writer(entityId, "pay.config");
   if (err) return fail(err);
+  const blocked = await deleteBlocked(entity, (cfg) => componentUsers(code, cfg));
+  if (blocked) return fail(blocked);
   const { error } = await supabase.from("pay_components").delete().eq("entity_id", entity).eq("code", code);
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
@@ -197,7 +215,6 @@ export async function savePayVariableAction(entityId: string, v: PayVariable): P
   if (!v.name.trim()) return fail("ตั้งชื่อตัวแปรที่คนอ่านรู้เรื่อง เช่น อัตราค่าล่วงเวลาต่อชั่วโมง");
   const { supabase, entity, err } = await writer(entityId, "pay.config");
   if (err) return fail(err);
-  const code = v.code.trim() || (await nextCode(supabase, entity, "pay_variables", "var"));
   if (v.source === "input" && !v.inputKey) return fail("เลือกช่องกรอกที่จะใช้เป็นตัวตั้ง");
 
   // 🚨 ด่านจริงของ "ชุดปิด" อยู่ตรงนี้ — anon key เป็นค่าสาธารณะ ยิง PostgREST ตรงได้
@@ -209,17 +226,16 @@ export async function savePayVariableAction(entityId: string, v: PayVariable): P
   }
   if (v.rounding && !VAR_ROUNDINGS.includes(v.rounding)) return fail("ค่าความละเอียดไม่ถูกต้อง");
 
-  const { error } = await supabase.from("pay_variables").upsert({
-    entity_id: entity,
-    code, name: v.name.trim(), source: v.source,
+  const e = await saveCodedRow(supabase, { entity, table: "pay_variables", code: v.code, row: {
+    name: v.name.trim(), source: v.source,
     const_value: v.constValue ?? 0, input_key: v.inputKey ?? null,
     // ★ เขียน op ลงไปเสมอ (ไม่ปล่อยว่างให้ไปพึ่งค่าปริยาย) — ข้อมูลที่อ่านแล้วเข้าใจได้เอง
     //   ปลอดภัยกว่าตอนมีคนมาไล่ดูใน DB ภายหลัง
     steps: steps.map((st) => ({ ...st, op: st.op ?? "div" })),
     rounding: v.rounding ?? "none",
     sort: v.sort ?? 0, active: v.active ?? true,
-  });
-  if (error) return fail(mapDbError(error));
+  } });
+  if (e) return fail(e);
   revalidatePath("/payroll");
   return { ok: true };
 }
@@ -227,12 +243,8 @@ export async function savePayVariableAction(entityId: string, v: PayVariable): P
 export async function deletePayVariableAction(entityId: string, code: string): Promise<SaveResult> {
   const { supabase, entity, err } = await writer(entityId, "pay.config");
   if (err) return fail(err);
-  // กันลบตัวแปรที่ยังมีรายการอ้างอยู่ — ลบแล้วรายการนั้นจะคิดได้ 0 เงียบ ๆ (รายการของกิจการเดียวกัน)
-  const { data: used } = await supabase
-    .from("pay_components").select("name").eq("entity_id", entity).eq("variable_code", code).limit(1);
-  if (used && used.length > 0) {
-    return fail(`ลบไม่ได้ — รายการ "${used[0].name}" ยังใช้ตัวแปรนี้อยู่`);
-  }
+  const blocked = await deleteBlocked(entity, (cfg) => variableUsers(code, cfg));
+  if (blocked) return fail(blocked);
   const { error } = await supabase.from("pay_variables").delete().eq("entity_id", entity).eq("code", code);
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
@@ -283,10 +295,8 @@ export async function savePayPostLegAction(entityId: string, l: PayPostLeg): Pro
   }
   const { supabase, entity, err } = await writer(entityId, "pay.config");
   if (err) return fail(err);
-  const code = l.code.trim() || (await nextCode(supabase, entity, "pay_post_legs", "leg"));
-  const { error } = await supabase.from("pay_post_legs").upsert({
-    entity_id: entity,
-    code, name: l.name.trim(), amount_source: l.amountSource,
+  const e = await saveCodedRow(supabase, { entity, table: "pay_post_legs", code: l.code, row: {
+    name: l.name.trim(), amount_source: l.amountSource,
     component_code: l.componentCode ?? null,
     split_by_employee: l.splitByEmployee ?? false,
     category: l.category.trim(),
@@ -294,8 +304,8 @@ export async function savePayPostLegAction(entityId: string, l: PayPostLeg): Pro
     contact_name: l.contactName?.trim() || null,
     suggest_day: l.suggestDay ?? 0,
     sort: l.sort ?? 0, active: l.active ?? true,
-  });
-  if (error) return fail(mapDbError(error));
+  } });
+  if (e) return fail(e);
   revalidatePath("/payroll");
   return { ok: true };
 }
@@ -379,6 +389,19 @@ export async function createPeriodAction(entityId: string, input: {
     .from("payroll_periods").select("status, work_days_std")
     .eq("entity_id", entity).eq("period_id", periodId).maybeSingle();
   if (existErr) return fail(mapDbError(existErr));
+  if (exist && exist.status !== "draft") {
+    return fail("งวดนี้ลงบัญชีไปแล้ว แก้วันทำงานมาตรฐานไม่ได้ — ต้องถอนการลงบัญชีก่อน");
+  }
+
+  // 🚨 D245 — อ่านทะเบียน + บรรทัดของงวดให้ครบ**ก่อน**เขียนงวด · อ่านไม่ได้ ≠ ไม่มีพนักงาน
+  //    (เดิมทิ้ง error ของทะเบียน ⇒ ได้งวดที่ไม่มีใครเลย ขึ้น "สำเร็จ")
+  //    ★ D192: พนักงานของกิจการของงวดเท่านั้น (FK บรรทัดงวด → พนักงาน พ่วงกิจการ · 0121)
+  const [{ data: emps, error: empsErr }, { data: rows, error: rowsErr }] = await Promise.all([
+    supabase.from("employees").select("emp_id, name, group_code, wage_type, start_date, end_date, active").eq("entity_id", entity),
+    supabase.from("payroll_items").select("emp_id, inputs").eq("entity_id", entity).eq("period_id", periodId),
+  ]);
+  if (empsErr) return fail(`ยังไม่ได้บันทึกงวด — อ่านทะเบียนพนักงานไม่ได้: ${mapDbError(empsErr)}`);
+  if (rowsErr) return fail(`ยังไม่ได้บันทึกงวด — อ่านรายการของงวดไม่ได้: ${mapDbError(rowsErr)}`);
 
   if (!exist) {
     const { error } = await supabase.from("payroll_periods").insert({
@@ -387,8 +410,6 @@ export async function createPeriodAction(entityId: string, input: {
       work_days_std: input.workDaysStd, pay_date: input.payDate || null,
     });
     if (error) return fail(mapDbError(error));
-  } else if (exist.status !== "draft") {
-    return fail("งวดนี้ลงบัญชีไปแล้ว แก้วันทำงานมาตรฐานไม่ได้ — ต้องถอนการลงบัญชีก่อน");
   } else {
     const { error } = await supabase.from("payroll_periods")
       .update({ work_days_std: input.workDaysStd, pay_date: input.payDate || null })
@@ -399,12 +420,6 @@ export async function createPeriodAction(entityId: string, input: {
   // เติมบรรทัดของคนที่ยังไม่มีในงวดนี้
   // 🚨 กรองด้วย **ช่วงเวลาที่เป็นลูกจ้างจริง** ไม่ใช่ธง active อย่างเดียว —
   //    คนที่ลาออกกลางเดือนยังต้องได้เงินงวดนั้น (ดูเหตุผลเต็มใน lib/payroll/employment)
-  //    ★ D192: พนักงานของกิจการของงวดเท่านั้น (FK บรรทัดงวด → พนักงาน พ่วงกิจการ · 0121)
-  const [{ data: emps }, { data: rows, error: rowsErr }] = await Promise.all([
-    supabase.from("employees").select("emp_id, name, group_code, wage_type, start_date, end_date, active").eq("entity_id", entity),
-    supabase.from("payroll_items").select("emp_id, inputs").eq("entity_id", entity).eq("period_id", periodId),
-  ]);
-  if (rowsErr) return fail(mapDbError(rowsErr));
   const have = new Set((rows ?? []).map((r) => r.emp_id as string));
 
   // D151/D152 — เปลี่ยนวันมาตรฐานของงวดเดิม: แถวที่ใช้สูตรตามเอง แถวที่แก้รายคนคงไว้
@@ -510,30 +525,37 @@ export async function savePeriodLinesAction(entityId: string, periodId: string, 
   const { supabase, entity, err } = await writer(entityId, "pay.write");
   if (err) return fail(err);
   // D197 — อ่านงวดไม่ได้ = getPeriodDetail throw · แปลงเป็นข้อความบนจอ (throw ใน server action ข้อความหายตอน production)
-  let period: PeriodRow | null;
-  let taxPrior: TaxPriorRow[];
+  // 🚨 D245 — งวด · กติกา · ทะเบียนพนักงาน อ่านให้ครบ**ก่อน**เขียนแถวแรก (ขาดอย่างใดอย่างหนึ่ง = ไม่บันทึกเลย)
+  let detail: Awaited<ReturnType<typeof getPeriodDetail>>;
+  let cfg: Awaited<ReturnType<typeof getPayrollConfig>>;
+  let employees: EmployeeRow[];
   try {
-    ({ period, taxPrior } = await getPeriodDetail(entity, periodId));
+    // ★ D192: กติกา/ค่าตั้งของกิจการของงวด (Q6) — สูตรคำนวณไม่เปลี่ยน เปลี่ยนแค่ "ชุดกติกาของบริษัทไหน"
+    [detail, cfg, employees] = await Promise.all([
+      getPeriodDetail(entity, periodId), getPayrollConfig(entity), getEmployees(entity),
+    ]);
   } catch (e) {
     return fail((e as Error).message);
   }
+  const { period, taxPrior } = detail;
   if (!period) return fail("ไม่พบงวด " + periodId);
   if (period.status !== "draft") {
     return fail("งวดนี้ลงบัญชีไปแล้วบางส่วน — ต้องถอนการลงบัญชีให้ครบก่อนถึงจะแก้ตัวเลขได้");
   }
 
-  // ★ D192: กติกา/ค่าตั้งของกิจการของงวด (Q6) — สูตรคำนวณไม่เปลี่ยน เปลี่ยนแค่ "ชุดกติกาของบริษัทไหน"
-  const cfg = await getPayrollConfig(entity);
   const periodEnd = lastDayISO(period.year, period.month);
   const rates = ratesOn(cfg.rates, periodEnd);
   if (!rates) return fail(`ยังไม่มีชุดอัตราที่มีผลถึงวันที่ ${periodEnd} — ไปตั้งที่แท็บตั้งค่าการคำนวณก่อน`);
 
   // ★ ใช้ตัวอ่านเดียวกับที่หน้าจอใช้ (mapper เดียวกัน) → ประกอบ Employee ได้เหมือนกันเป๊ะ
-  const empById = new Map((await getEmployees(entity)).map((e) => [e.empId, e]));
+  const empById = new Map(employees.map((e) => [e.empId, e]));
+  // 🚨 D245 — เดิมคนที่หาไม่เจอ (หรือถูกเอาออกจากงวดในอีกจอ) ถูกข้ามเงียบ ๆ แล้วขึ้น "บันทึกแล้ว"
+  const inPeriod = new Set(detail.items.map((i) => i.empId));
+  const missing = lines.filter((l) => !empById.has(l.empId) || !inPeriod.has(l.empId)).map((l) => l.empId);
+  if (missing.length > 0) return fail(`ยังไม่ได้บันทึก — ไม่พบ ${missing.join(", ")} ในงวดนี้แล้ว · รีเฟรชหน้านี้แล้วลองใหม่`);
 
   for (const ln of lines) {
-    const r = empById.get(ln.empId);
-    if (!r) continue;
+    const r = empById.get(ln.empId)!;
     // 🚨 server คิดวันทำงานเอง ไม่เชื่อค่าจากหน้าจอ · รายเดือนเต็มไม่มีค่าแก้รายคน
     const workDaysOverride = r.wageType === "monthly" ? null : ln.workDaysOverride;
     const workDays = resolveWorkDays(r.wageType, cfg.workDayRules, period.workDaysStd, ln.values, workDaysOverride);
@@ -781,31 +803,6 @@ export async function reorderPayInputsAction(entityId: string, codes: string[]):
 }
 
 /**
- * รหัสถัดไปของตารางตั้งค่า — **ผู้ใช้ไม่ต้องคิดรหัสเอง** (D72)
- *
- * ทำไมยังต้องมีรหัส: มันคือคีย์ที่ของอื่นอ้างถึง —
- * `pay_components.variable_code` · `pay_components.input_keys[]` · `pay_post_legs.component_code`
- * และที่สำคัญกว่านั้นคือ **`payroll_items.inputs`/`computed` ที่แช่ไว้แล้วอ้างด้วยรหัสนี้**
- * 🚨 จึงสร้างรหัสให้เฉพาะ**ของใหม่**เท่านั้น · ของที่บันทึกแล้วห้ามเปลี่ยนรหัสเด็ดขาด
- *    (เปลี่ยนเมื่อไหร่ = งวดเก่าอ่านค่าที่แช่ไว้ไม่เจอ แล้วยอดกลายเป็น 0 เงียบ ๆ)
- */
-async function nextCode(
-  supabase: Awaited<ReturnType<typeof createClient>>,
-  entity: string,
-  table: "pay_inputs" | "pay_variables" | "pay_components" | "pay_post_legs",
-  prefix: string,
-): Promise<string> {
-  // ★ D192: รหัสไม่ซ้ำ "ในกิจการ" (PK พ่วงกิจการ · Q6) — กิจการอื่นใช้รหัสเดียวกันได้
-  const { data } = await supabase.from(table).select("code").eq("entity_id", entity);
-  let max = 0;
-  for (const r of data ?? []) {
-    const m = /^([a-z_]+)(\d+)$/.exec(String((r as { code: string }).code ?? ""));
-    if (m && m[1] === prefix) max = Math.max(max, Number(m[2]));
-  }
-  return `${prefix}${max + 1}`;
-}
-
-/**
  * เอาพนักงาน 1 คนออกจากงวด (เฉพาะงวดร่าง)
  *
  * ทำไมต้องมี: ตัวกรองตอน "เติมพนักงาน" แก้เฉพาะ**การเติมครั้งใหม่** —
@@ -817,8 +814,9 @@ async function nextCode(
 export async function removePeriodLineAction(entityId: string, periodId: string, empId: string): Promise<SaveResult> {
   const { supabase, entity, err } = await writer(entityId, "pay.write");
   if (err) return fail(err);
-  const { data: period } = await supabase
+  const { data: period, error: perErr } = await supabase
     .from("payroll_periods").select("status").eq("entity_id", entity).eq("period_id", periodId).maybeSingle();
+  if (perErr) return fail(mapDbError(perErr));
   if (!period) return fail("ไม่พบงวด " + periodId);
   if (period.status !== "draft") {
     return fail("งวดนี้ลงบัญชีไปแล้ว — ต้องถอนการลงบัญชีให้ครบก่อนถึงจะเอาคนออกจากงวดได้");

@@ -224,12 +224,14 @@ export async function applyOrderActionCore(
 
   // ข้อมูลคู่ค้า (taxId/branch/address) จาก contacts
   const customerId = await customerIdFor(supabase, quNo);
-  const [{ data: contactRow }, items] = await Promise.all([
+  const [{ data: contactRow, error: contactErr }, items] = await Promise.all([
     customerId
       ? supabase.from("contacts").select("tax_id, branch, address").eq("contact_id", customerId).maybeSingle()
-      : Promise.resolve({ data: null }),
+      : Promise.resolve({ data: null, error: null }),
     orderItemsFor(supabase, quNo),
   ]);
+  // 🚨 D245 — อ่านไม่ได้ = ไม่ออกเอกสาร/ไม่ลงบัญชี (เดิมได้บิลรายรับที่เลขภาษี/สาขาผู้ซื้อว่าง) · อยู่ก่อนขอเลขเอกสาร
+  if (contactErr) return { ok: false, error: `อ่านข้อมูลลูกค้าไม่ได้: ${mapDbError(contactErr)}` };
   const contact = {
     taxId: (contactRow?.tax_id as string) ?? "",
     branch: (contactRow?.branch as string) ?? "",

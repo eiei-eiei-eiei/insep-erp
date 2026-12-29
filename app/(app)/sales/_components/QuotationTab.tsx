@@ -75,7 +75,13 @@ export function QuotationTab({
     setIsWht((editOrder.whtPercent || 0) > 0);
     setWhtPct(editOrder.whtPercent > 0 ? editOrder.whtPercent : 3);
     setSaleName(editOrder.saleName || "");
-    getOrderItemsAction(editOrder.quNo).then((its) => setItems(its.map((i) => ({ ...i }))));
+    // 🚨 D245 — ล้างตะกร้าก่อนโหลด: เดิมโหลดไม่ได้แล้วของในตะกร้าใบก่อนหน้ายังอยู่ กดบันทึก = ทับรายการของออเดอร์นี้
+    //    ตะกร้าว่าง = ปุ่มบันทึกเทาอยู่แล้ว
+    let alive = true;
+    setItems([]);
+    getOrderItemsAction(editOrder.quNo)
+      .then((its) => { if (alive) setItems(its.map((i) => ({ ...i }))); })
+      .catch(() => { if (alive) setMsg({ ok: false, text: `โหลดรายการของ ${editOrder.quNo} ไม่สำเร็จ — ปิดแล้วเปิดแก้ใหม่` }); });
     // แผนงวดเดิม → เติมกลับ · ใบเสนอราคาเก่าที่ติ๊กมัดจำไว้ (ยังไม่มีแผน) → แปลงเป็นแผน 2 งวด
     setPlanOn(editOrder.isDeposit);
     setPlanRows(defaultPlanRows(editOrder.depositPercent));
@@ -87,6 +93,7 @@ export function QuotationTab({
         setPlanRows(rowsFromPlan(plan, net, { isVat: amountsVat(editOrder, boot.isVat), whtPct: editOrder.whtPercent || 0 })); // D164 — งวดที่กรอกเป็นเงินโหลดกลับเป็นเงิน
       })
       .catch(() => setMsg({ ok: false, text: `โหลดแผนงวดของ ${editOrder.quNo} ไม่สำเร็จ — ปิดแล้วเปิดแก้ใหม่` }));
+    return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editOrder?.quNo]);
 

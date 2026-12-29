@@ -85,7 +85,7 @@ export function DrawTab({
   function loadRecent() { void recentList.load(); }
   function refreshRemaining() {
     if (!productName) { setRemaining(null); return; }
-    getRemainingFermentedVolAction(productName).then(setRemaining);
+    getRemainingFermentedVolAction(productName).then(setRemaining).catch(() => setRemaining(null)); // D245 — ห้ามค้างยอดเก่า
   }
   // โหลดครั้งแรกครั้งเดียว (loadRecent อ่านจำนวนที่โหลดไว้ล่าสุดเอง · D202)
   // eslint-disable-next-line react-hooks/exhaustive-deps
