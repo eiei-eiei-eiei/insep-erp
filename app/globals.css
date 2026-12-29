@@ -281,6 +281,132 @@ body {
     white-space: nowrap;
     text-align: right;
   }
+
+  /* ── ตารางดูรายการ → การ์ดบนมือถือ (D244) ────────────────────────────────
+     เดิม: ตาราง 5+ คอลัมน์กว้างเกินจอ 360 ต้องเลื่อนขวาถึงเห็นยอดเงิน
+     ใช้: <table className="tbl tbl-cards"> แล้วบอกบทบาทของแต่ละ <td>
+       c-t ชื่อหลัก (ซ้ายบน) · c-a ยอดหลัก (ขวาบน) · c-s บรรทัดรอง (เต็มแถว)
+       ตารางที่ต้องกรอก: c-n ช่องชื่อ (เต็มแถว เว้นที่ให้ปุ่มลบ) · c-d ปุ่มลบ (ขวาบน) · c-f ช่องกรอก 2 ช่องต่อแถว มีป้ายจาก data-l
+       c-k ช่องย่อย 3 ช่องต่อแถว มีป้ายจาก data-l="…" · c-x ปุ่ม (เต็มแถว) · c-c ช่องติ๊ก (ซ้ายสุด · ใส่ has-check ที่ตาราง)
+       ไม่ใส่บทบาท = เต็มแถว (แถวสรุป colSpan · แถวฟอร์มแก้) · ช่องว่างเปล่าไม่แสดง
+     · รายการที่แตะดู/ปัดได้ใช้ <ListCard> (lib/shared/listCard.tsx) ไม่ใช่ตัวนี้
+     · จอคอม (≥ 768) ไม่เปลี่ยน · ไม่มีผลตอนพิมพ์ (screen) · ยังต้องมีกรอบ overflow-x-auto ครอบเหมือนเดิม */
+  @media screen and (max-width: 767px) {
+    .tbl.tbl-cards,
+    .tbl.tbl-cards > tbody {
+      display: block;
+    }
+    .tbl.tbl-cards > thead {
+      display: none;
+    }
+    .tbl.tbl-cards > tbody > tr {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      column-gap: 0.5rem;
+      padding: 0.625rem 0;
+    }
+    .tbl.tbl-cards.has-check > tbody > tr {
+      grid-template-columns: 2.75rem repeat(12, minmax(0, 1fr));
+      column-gap: 0.375rem;
+    }
+    .tbl.tbl-cards > tbody > tr + tr {
+      border-top: 1px solid var(--color-line-soft);
+    }
+    .tbl.tbl-cards > tbody > tr > td {
+      display: block;
+      order: 3;
+      grid-column: span 12;
+      padding: 0.0625rem 0;
+      border: 0;
+      overflow-wrap: anywhere;
+    }
+    /* แถวเป็น grid มีช่องไฟ ⇒ พื้นตอนชี้/แตะที่ระบายทีละช่องกลายเป็นลายขาด ๆ */
+    .tbl.tbl-cards > tbody > tr:not(.editing):hover > td {
+      background: transparent;
+    }
+    .tbl.tbl-cards > tbody > tr > td:empty {
+      display: none;
+    }
+    .tbl.tbl-cards > tbody > tr > td.c-t {
+      order: 1;
+      grid-column: span 7;
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+    .tbl.tbl-cards > tbody > tr > td.c-a {
+      order: 2;
+      grid-column: span 5;
+      font-size: 0.875rem;
+      font-weight: 700;
+      text-align: right;
+    }
+    .tbl.tbl-cards > tbody > tr > td.c-s {
+      order: 3;
+      font-size: 0.75rem;
+      color: var(--color-muted);
+    }
+    .tbl.tbl-cards > tbody > tr > td.c-k {
+      order: 4;
+      grid-column: span 4;
+      padding-top: 0.25rem;
+      font-size: 0.75rem;
+      text-align: left;
+    }
+    .tbl.tbl-cards > tbody > tr > td.c-n {
+      order: 1;
+      grid-column: span 10;
+    }
+    .tbl.tbl-cards > tbody > tr > td.c-d {
+      order: 2;
+      grid-column: span 2;
+      text-align: right;
+    }
+    .tbl.tbl-cards > tbody > tr > td.c-f {
+      order: 4;
+      grid-column: span 6;
+      padding-top: 0.25rem;
+      text-align: left;
+    }
+    .tbl.tbl-cards > tbody > tr > td.c-f::before,
+    .tbl.tbl-cards > tbody > tr > td.c-k::before {
+      content: attr(data-l);
+      display: block;
+      font-size: 0.6875rem;
+      font-weight: 400;
+      color: var(--color-faint);
+      white-space: normal; /* ป้ายยาวตัดบรรทัดได้ แม้ตัวเลขใต้ป้ายห้ามตัด */
+    }
+    .tbl.tbl-cards > tbody > tr > td.c-x {
+      order: 5;
+      padding-top: 0.5rem;
+      text-align: left;
+      white-space: normal;
+    }
+    .tbl.tbl-cards.has-check > tbody > tr > td.c-c {
+      order: 0;
+      grid-row: 1 / span 9;
+      grid-column: 1;
+    }
+  }
+  /* จอแคบสุด (320) — ช่องย่อย 3 ช่องแคบกว่าเลขหลักแสน ⇒ เหลือ 2 ช่องต่อแถว */
+  @media screen and (max-width: 359px) {
+    .tbl.tbl-cards > tbody > tr > td.c-k {
+      grid-column: span 6;
+    }
+  }
+}
+
+/* แผ่นล่างของป๊อปอัพบนมือถือเลื่อนขึ้นมา (D244) — จอคอมโผล่ทันทีเหมือนเดิม */
+@media (max-width: 639px) {
+  .sheet {
+    animation: sheet-up 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes sheet-up {
+    from {
+      transform: translateY(2.5rem);
+      opacity: 0.4;
+    }
+  }
 }
 
 /* ข้อความตัวอย่างในช่องกรอก — ค่าปริยายของ Tailwind คือสีตัวอักษร 50% ซึ่งจางเกินไปในโหมดมืด (D173) */

@@ -110,7 +110,7 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
       {visited.has("บัญชี & เงินสด") && <div className={show("บัญชี & เงินสด")}><AccountsTab boot={boot} entityId={entityId} active={tab === "บัญชี & เงินสด"} /></div>}
       {visited.has("ลูกหนี้-เจ้าหนี้") && <div className={show("ลูกหนี้-เจ้าหนี้")}><ApArTab boot={boot} entityId={entityId} active={tab === "ลูกหนี้-เจ้าหนี้"} /></div>}
       {visited.has("ค้นบิล") && <div className={show("ค้นบิล")}><BillsTab boot={boot} entityId={entityId} active={tab === "ค้นบิล"} /></div>}
-      {visited.has("แบ่งงวด") && <div className={show("แบ่งงวด")}><InstallmentsTab /></div>}
+      {visited.has("แบ่งงวด") && <div className={show("แบ่งงวด")}><InstallmentsTab canWrite={!readOnly} /></div>}
       {visited.has("ประวัติราคา") && <div className={show("ประวัติราคา")}><HistoryTab boot={boot} entityId={entityId} active={tab === "ประวัติราคา"} /></div>}
       {visited.has("เอกสารสรรพากร") && <div className={show("เอกสารสรรพากร")}><TaxDocsTab period={month} onPeriodChange={setMonth} entityId={entityId} active={tab === "เอกสารสรรพากร"} isVat={(boot.entities.find((e) => e.entity_id === entityId)?.is_vat ?? true) !== false} accounts={boot.accounts} expenseCats={boot.expenseCats} contacts={boot.contacts} canConfig={can(role, "acct.config")} canWrite={!readOnly} /></div>}
       {visited.has("ตั้งค่า") && <div className={show("ตั้งค่า")}><SettingsTab boot={boot} /></div>}

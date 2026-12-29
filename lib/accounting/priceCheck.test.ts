@@ -85,7 +85,7 @@ describe("ยุบแท็บเช็คราคาเข้าหน้า�
 
   it("หน้าแก้บิลแก้ใบเช็คราคาได้ และบันทึกด้วย priceCheckHeader", () => {
     const s = src("app/(app)/accounting/_components/BillsTab.tsx");
-    expect(s).toMatch(/isPriceCheck\(r\.type\)/);
+    expect(s).toContain("billRowActions(r as BillRow, !readOnly)"); // แก้ใบเช็คราคาได้ = rowActions.test.ts
     expect(s).toMatch(/updateTransactionAction\(txId,\s*priceCheckHeader\(/);
   });
 

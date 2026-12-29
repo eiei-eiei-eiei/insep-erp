@@ -118,7 +118,7 @@ export function AdvanceCard({ boot, entityId, active }: { boot: Bootstrap; entit
       {data.cleared.length > 0 && (
         <Card title={`เคลียแล้ว (${data.cleared.length})`}>
           <div className="overflow-x-auto">
-            <table className="tbl">
+            <table className="tbl tbl-cards">
               <thead>
                 <tr className="text-left text-faint">
                   <th>วันที่เคลีย</th><th>เลขที่</th><th>ซื้อให้</th><th>จ่ายคืนจาก</th><th>รับคืนเข้า</th>
@@ -128,14 +128,14 @@ export function AdvanceCard({ boot, entityId, active }: { boot: Bootstrap; entit
               <tbody>
                 {cleared.map((b) => (
                   <tr key={b.clearId}>
-                    <td className="whitespace-nowrap">{d.date(b.date)}</td>
-                    <td className="whitespace-nowrap">{b.clearId}</td>
-                    <td>{entLabel(b.target)}</td>
-                    <td>{b.payAccount}</td>
-                    <td>{b.refundAccount}</td>
-                    <td className="num">{b.advanceIds.length}</td>
-                    <td className="num">{fmt(b.total)}</td>
-                    <td className="act">
+                    <td className="c-k whitespace-nowrap" data-l="วันที่เคลีย">{d.date(b.date)}</td>
+                    <td className="c-k" data-l="เลขที่">{b.clearId}</td>
+                    <td className="c-t">{entLabel(b.target)}</td>
+                    <td className="c-k" data-l="จ่ายคืนจาก">{b.payAccount}</td>
+                    <td className="c-k" data-l="รับคืนเข้า">{b.refundAccount}</td>
+                    <td className="c-k num" data-l="จำนวนใบ">{b.advanceIds.length}</td>
+                    <td className="c-a num">{fmt(b.total)}</td>
+                    <td className="act c-x">
                       {canWrite && (
                         <>
                           <RowBtn
@@ -202,7 +202,13 @@ function AdvanceGroupBlock({
         <div className="text-sm text-muted">{g.rows.length} ใบ · รวม <b className="text-warn">{fmt(g.total)}</b> บาท{g.vatTotal > 0 ? ` (VAT ${fmt(g.vatTotal)})` : ""}</div>
       </div>
       <div className="overflow-x-auto">
-        <table className="tbl">
+        {/* มือถือไม่มีหัวตาราง ⇒ ช่อง "เลือกทั้งหมด" ย้ายมาอยู่เหนือรายการ */}
+        {canWrite && (
+          <label className="flex items-center gap-2 text-sm text-muted md:hidden">
+            <input type="checkbox" checked={allOn} onChange={(e) => setSel(e.target.checked ? g.rows.map((r) => r.txId) : [])} /> เลือกทั้งหมด
+          </label>
+        )}
+        <table className={`tbl tbl-cards ${canWrite ? "has-check" : ""}`}>
           <thead>
             <tr className="text-left text-faint">
               {canWrite && <th className="w-8"><CellCheck checked={allOn} onChange={(e) => setSel(e.target.checked ? g.rows.map((r) => r.txId) : [])} title="เลือกทั้งหมด" /></th>}
@@ -213,16 +219,16 @@ function AdvanceGroupBlock({
             {g.rows.map((r) => (
               <tr key={r.txId}>
                 {canWrite && (
-                  <td><CellCheck checked={sel.includes(r.txId)} onChange={(e) => setSel((p) => (e.target.checked ? [...p, r.txId] : p.filter((x) => x !== r.txId)))} /></td>
+                  <td className="c-c"><CellCheck aria-label={`เลือก ${r.contactName || r.txId}`} checked={sel.includes(r.txId)} onChange={(e) => setSel((p) => (e.target.checked ? [...p, r.txId] : p.filter((x) => x !== r.txId)))} /></td>
                 )}
-                <td className="whitespace-nowrap">{d.date(r.date)}</td>
-                <td>{r.contactName}</td>
-                <td>{r.description}</td>
-                <td className="whitespace-nowrap">{r.taxInvoiceNo || "-"}</td>
-                <td>{r.accountName}</td>
-                <td className="num">{fmt(r.netAmount)}</td>
+                <td className="c-k whitespace-nowrap" data-l="วันที่">{d.date(r.date)}</td>
+                <td className="c-t">{r.contactName}</td>
+                <td className="c-s">{r.description}</td>
+                <td className="c-k md:whitespace-nowrap" data-l="ใบกำกับ">{r.taxInvoiceNo || "-"}</td>
+                <td className="c-k" data-l="จ่ายจาก">{r.accountName}</td>
+                <td className="c-a num">{fmt(r.netAmount)}</td>
                 {canWrite && (
-                  <td className="act">
+                  <td className="act c-x">
                     <RowBtn type="button" onClick={() => onToPersonal(r)} disabled={pending} title="บริษัทไม่คืนเงินแล้ว — เปลี่ยนเป็นรายจ่ายของกิจการที่จ่าย">
                       ตัดเป็นส่วนตัว
                     </RowBtn>

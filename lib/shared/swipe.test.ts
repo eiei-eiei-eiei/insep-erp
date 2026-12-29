@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import { SWIPE_BTN_W, SWIPE_MAX_BTNS, sheetDragCloses, sheetDraggable, swipeIntent, swipeOffset, swipeOpens } from "./swipe";
+
+/** D244 — กติกาการปัดการ์ด / ลากแผ่นล่าง */
+describe("swipeIntent — ปัด หรือ เลื่อนหน้า", () => {
+  it("นิ้วสั่น = ยังไม่ตัดสิน", () => expect(swipeIntent(3, 4)).toBe("wait"));
+  it("ไปข้าง ๆ ชัดเจน = ปัด (ทั้งสองทาง)", () => {
+    expect(swipeIntent(-20, 4)).toBe("swipe");
+    expect(swipeIntent(20, 4)).toBe("swipe");
+  });
+  it("🚨 เลื่อนขึ้นลง (แม้เฉียง) ต้องไม่กลายเป็นปัด", () => {
+    expect(swipeIntent(5, 30)).toBe("scroll");
+    expect(swipeIntent(-18, -25)).toBe("scroll");
+    expect(swipeIntent(-10, 9)).toBe("wait");
+  });
+});
+
+describe("swipeOffset — เลยขอบแล้วหนืด", () => {
+  it("ในช่วงปกติตามนิ้วเป๊ะ ทั้งตอนเริ่มจากปิดและเปิด", () => {
+    expect(swipeOffset(0, -50, 152)).toBe(-50);
+    expect(swipeOffset(-152, 40, 152)).toBe(-112);
+  });
+  it("ลากเกินไม่วิ่งตามนิ้ว", () => {
+    expect(swipeOffset(0, 60, 152)).toBe(10);
+    expect(swipeOffset(0, -252, 152)).toBe(-172);
+  });
+});
+
+describe("swipeOpens — ปล่อยแล้วเปิดหรือปิด", () => {
+  const width = 152;
+  it("ลากเกิน 40% = เปิด · น้อยกว่า = เด้งกลับ", () => {
+    expect(swipeOpens({ x: -70, v: 0, width })).toBe(true);
+    expect(swipeOpens({ x: -50, v: 0, width })).toBe(false);
+  });
+  it("สะบัดเร็วชนะระยะ ทั้งสองทาง", () => {
+    expect(swipeOpens({ x: -20, v: -0.8, width })).toBe(true);
+    expect(swipeOpens({ x: -140, v: 0.8, width })).toBe(false);
+  });
+  it("ปุ่มกว้างพอแตะ และเผยครบทุกปุ่มยังเห็นการ์ดที่จอ 320", () => {
+    expect(SWIPE_BTN_W).toBeGreaterThanOrEqual(44);
+    expect(SWIPE_BTN_W * SWIPE_MAX_BTNS).toBeLessThan(320 - 60);
+  });
+});
+
+describe("แผ่นล่าง — ลากลงปิด", () => {
+  it("ลากไกลพอ หรือสะบัดลง = ปิด · ลากขึ้น/นิดเดียว = ไม่ปิด", () => {
+    expect(sheetDragCloses({ dy: 120, v: 0 })).toBe(true);
+    expect(sheetDragCloses({ dy: 40, v: 1 })).toBe(true);
+    expect(sheetDragCloses({ dy: 40, v: 0.1 })).toBe(false);
+    expect(sheetDragCloses({ dy: 5, v: 2 })).toBe(false);
+    expect(sheetDragCloses({ dy: 0, v: 2 })).toBe(false);
+  });
+  it("🚨 ฟอร์มที่กดพื้นหลังแล้วไม่ปิด / กำลังบันทึก / ต้องอ่านให้จบ → ลากแล้วต้องไม่ปิดด้วย", () => {
+    expect(sheetDraggable({ dismissable: true, backdropClose: true, busy: false })).toBe(true);
+    expect(sheetDraggable({ dismissable: true, backdropClose: false, busy: false })).toBe(false);
+    expect(sheetDraggable({ dismissable: true, backdropClose: true, busy: true })).toBe(false);
+    expect(sheetDraggable({ dismissable: false, backdropClose: true, busy: false })).toBe(false);
+  });
+});

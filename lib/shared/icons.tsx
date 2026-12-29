@@ -167,6 +167,15 @@ export function IconPlus(p: IconProps) {
   );
 }
 
+/** ปุ่มทั้งหมดของรายการ (⋮) — D244 */
+export function IconMore(p: IconProps) {
+  return (
+    <Svg {...p}>
+      <path d="M12 5h.01M12 12h.01M12 19h.01" strokeWidth={3} />
+    </Svg>
+  );
+}
+
 export function IconClose(p: IconProps) {
   return (
     <Svg {...p}>

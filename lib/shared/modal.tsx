@@ -21,14 +21,18 @@
  * · **Tab วนอยู่ในป๊อปอัพ** · ปิดแล้วโฟกัสกลับไปปุ่มที่เปิดมัน
  * · **ล็อกหน้าหลังไม่ให้เลื่อน** · เนื้อหายาวเลื่อนในฉากของป๊อปอัพเอง (ไม่ถูกตัดเมื่อคีย์บอร์ดมือถือเด้ง)
  * · มือถือ = แผ่นเลื่อนขึ้นจากขอบล่างเต็มความกว้าง · จอ `sm` ขึ้นไป = กล่องกลางจอ
+ * · **ปุ่มย้อนกลับของมือถือ = ปิดป๊อปอัพบนสุด** ไม่ใช่ออกจากหน้า (D244 · `backClose.ts`)
+ * · **ลากหัวแผ่นลง = ปิด** บนมือถือ (D244) — เฉพาะป๊อปอัพที่กดพื้นหลังแล้วปิดได้อยู่แล้ว (`sheetDraggable`)
  *
  * 🚨 ปิดด้วยการกดพื้นหลังใช้ `onMouseDown` + เช็คว่ากดที่พื้นหลังจริง — ห้ามเปลี่ยนเป็น `onClick`
  *    (ลากคลุมข้อความในช่องแล้วปล่อยเมาส์นอกกล่อง เบราว์เซอร์ยิง click ไปที่พื้นหลัง = ปิดเองกลางคัน · D73)
  */
 
 import { useEffect, useId, useRef } from "react";
+import { addBackLayer } from "./backClose";
 import { IconClose } from "./icons";
 import { enterSubmits, trapTab, FOCUSABLE, TYPEABLE } from "./keyboard";
+import { sheetDragCloses, sheetDraggable } from "./swipe";
 
 /** ป๊อปอัพที่เปิดอยู่ เรียงตามลำดับเปิด — ตัวท้ายสุดคือตัวบนสุดที่รับ Esc/Tab */
 const stack: symbol[] = [];
@@ -92,6 +96,11 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
     const prev = document.activeElement as HTMLElement | null;
     stack.push(id);
     lockScroll();
+    // ปุ่มย้อนกลับ = Esc: ปิดไม่ได้ตอนกำลังบันทึก / ป๊อปอัพที่ต้องอ่านให้จบ (กดแล้วอยู่ที่เดิม ไม่หลุดออกจากหน้า)
+    const dropBack = addBackLayer({
+      level: 1,
+      onBack: () => { if (live.current.dismissable && !live.current.busy) live.current.onClose(); },
+    });
 
     // เปิดแล้วพร้อมพิมพ์
     const el = panel.current;
@@ -133,8 +142,9 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
         // ดร็อปดาวน์ที่เปิดอยู่ปิดตัวเองก่อน — Esc ครั้งนี้ไม่ใช่ของป๊อปอัพ
         const t = e.target as HTMLElement | null;
         if (t?.getAttribute?.("aria-expanded") === "true") return;
-        // กันไม่ให้ Esc ครั้งเดียวไหลไปปิดป๊อปอัพชั้นล่างด้วย
+        // กันไม่ให้ Esc ครั้งเดียวไหลไปปิดป๊อปอัพชั้นล่างด้วย (preventDefault = CloseWatcher ของแท็บเล็ตที่ต่อคีย์บอร์ด)
         e.stopPropagation();
+        e.preventDefault();
         if (live.current.dismissable && !live.current.busy) live.current.onClose();
         return;
       }
@@ -151,6 +161,7 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
 
     return () => {
       watch?.disconnect();
+      dropBack();
       document.removeEventListener("keydown", onKey, true);
       const i = stack.indexOf(id);
       if (i >= 0) stack.splice(i, 1);
@@ -183,6 +194,35 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
     onSubmit();
   }
 
+  // ── ลากหัวแผ่นลงเพื่อปิด (เฉพาะตอนเป็นแผ่นล่าง = จอ < sm) ──
+  const canDrag = sheetDraggable({ dismissable, backdropClose, busy });
+  const drag = useRef<{ id: number; y: number; dy: number; ly: number; lt: number; v: number } | null>(null);
+  function dragStart(e: React.PointerEvent) {
+    if (!canDrag || e.button !== 0 || (e.target as Element).closest("button,a")) return;
+    if (!window.matchMedia("(max-width: 639px)").matches) return;
+    drag.current = { id: e.pointerId, y: e.clientY, dy: 0, ly: e.clientY, lt: e.timeStamp, v: 0 };
+    try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* นิ้วหลุดไปแล้ว */ }
+  }
+  function dragMove(e: React.PointerEvent) {
+    const g = drag.current;
+    if (!g || g.id !== e.pointerId || !panel.current) return;
+    g.v = (e.clientY - g.ly) / Math.max(1, e.timeStamp - g.lt);
+    g.ly = e.clientY;
+    g.lt = e.timeStamp;
+    g.dy = Math.max(0, e.clientY - g.y);
+    panel.current.style.transition = "none";
+    panel.current.style.transform = g.dy ? `translateY(${g.dy}px)` : "";
+  }
+  function dragEnd(e: React.PointerEvent) {
+    const g = drag.current;
+    drag.current = null;
+    if (!g || !panel.current) return;
+    // เด้งกลับที่เดิมเสมอ — ถ้าผู้เรียกปิดจริง แผ่นถูกถอดออกไปเอง · ถ้าไม่ยอมปิด ต้องไม่ค้างกลางทาง
+    panel.current.style.transition = "transform .18s ease-out";
+    panel.current.style.transform = "";
+    if (e.type === "pointerup" && sheetDragCloses(g)) onClose();
+  }
+
   function onBackdrop(e: React.MouseEvent) {
     if (e.target === e.currentTarget && dismissable && backdropClose && !busy) onClose();
   }
@@ -200,9 +240,16 @@ export function Modal({ title, onClose, onSubmit, busy = false, size = "md", foo
           aria-labelledby={titleId}
           tabIndex={-1}
           onKeyDown={onPanelKey}
-          className={`w-full min-w-0 rounded-t-lg border border-line bg-card pb-[env(safe-area-inset-bottom)] shadow-xl outline-none sm:rounded-lg sm:pb-0 ${SIZES[size]}`}
+          className={`sheet w-full min-w-0 rounded-t-lg border border-line bg-card pb-[env(safe-area-inset-bottom)] shadow-xl outline-none sm:rounded-lg sm:pb-0 ${SIZES[size]}`}
         >
-          <div className="flex items-start gap-3 border-b border-line-soft px-4 py-3 sm:px-5">
+          <div
+            onPointerDown={dragStart}
+            onPointerMove={dragMove}
+            onPointerUp={dragEnd}
+            onPointerCancel={dragEnd}
+            className={`relative flex items-start gap-3 border-b border-line-soft px-4 py-3 sm:px-5 ${canDrag ? "max-sm:touch-none max-sm:pt-5" : ""}`}
+          >
+            {canDrag && <span aria-hidden className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-line sm:hidden" />}
             <h2 id={titleId} className="min-w-0 flex-1 text-base font-semibold text-ink">
               {title}
             </h2>

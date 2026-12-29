@@ -193,7 +193,7 @@ export function TaxPayCard({
         <details className="mt-4">
           <summary className="cursor-pointer text-sm text-muted pointer-coarse:py-3">ประวัติการชำระภาษีของกิจการนี้ ({board.history.length})</summary>
           <div className="mt-2 overflow-x-auto">
-            <table className="tbl">
+            <table className="tbl tbl-cards">
               <thead>
                 <tr className="text-left text-faint">
                   <th>งวด</th><th>แบบ</th><th>วันที่จ่าย</th><th className="num">ยอด</th><th className="num">เบี้ยปรับ</th>
@@ -203,14 +203,14 @@ export function TaxPayCard({
               <tbody>
                 {board.history.map((h, i) => (
                   <tr key={`${h.kind}-${h.period}-${i}`}>
-                    <td className="whitespace-nowrap">{d.month(h.period)}</td>
-                    <td>{h.kind === "vat" ? "ภพ.30" : h.kind === "pnd3" ? "ภงด.3" : "ภงด.53"}</td>
-                    <td className="whitespace-nowrap">{d.date(h.pay_date)}</td>
-                    <td className="num">{fmt(h.amount)}</td>
-                    <td className="num">{h.surcharge ? fmt(h.surcharge) : "—"}</td>
-                    <td>{h.account_name ?? "—"}</td>
-                    <td className="text-xs">{h.tx_id ?? "—"}</td>
-                    <td>
+                    <td className="c-k whitespace-nowrap" data-l="งวด">{d.month(h.period)}</td>
+                    <td className="c-t">{h.kind === "vat" ? "ภพ.30" : h.kind === "pnd3" ? "ภงด.3" : "ภงด.53"}</td>
+                    <td className="c-k whitespace-nowrap" data-l="วันที่จ่าย">{d.date(h.pay_date)}</td>
+                    <td className="c-a num">{fmt(h.amount)}</td>
+                    <td className="c-k num" data-l="เบี้ยปรับ">{h.surcharge ? fmt(h.surcharge) : "—"}</td>
+                    <td className="c-k" data-l="บัญชี">{h.account_name ?? "—"}</td>
+                    <td className="c-k text-xs" data-l="บิล">{h.tx_id ?? "—"}</td>
+                    <td className="c-k" data-l="สถานะ">
                       {h.status !== "ปกติ" ? <Badge tone="neutral">ถอนแล้ว</Badge>
                         : h.tx_status === "ยกเลิก" ? <Badge tone="crit">บิลถูกยกเลิก</Badge>
                         : <Badge tone="ok">จ่ายแล้ว</Badge>}

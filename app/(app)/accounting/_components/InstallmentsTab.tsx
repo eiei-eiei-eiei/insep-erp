@@ -11,7 +11,8 @@ import { SkeletonTable, Button } from "@/lib/shared/page";
 type Group = Awaited<ReturnType<typeof getInstallmentGroupAction>>;
 type GroupList = Awaited<ReturnType<typeof listInstallmentGroupsAction>>;
 
-export function InstallmentsTab() {
+/** `canWrite` = สิทธิ์บันทึกบัญชี — ผู้ดูอย่างเดียวไม่เห็นปุ่มยกเลิกทั้งกลุ่ม (D244) */
+export function InstallmentsTab({ canWrite }: { canWrite: boolean }) {
   const d = useDateFmt();
   const [poId, setPoId] = useState("");
   const [list, setList] = useState<GroupList>([]);
@@ -68,21 +69,21 @@ export function InstallmentsTab() {
             <span className="md:col-span-3">รายละเอียด: {group.header.description}</span>
           </div>
           <div className="overflow-x-auto">
-            <table className="tbl">
+            <table className="tbl tbl-cards">
               <thead><tr className="text-left text-faint"><th>งวด</th><th>ครบกำหนด</th><th className="num">ยอด(ฐาน)</th><th className="num">สุทธิ</th><th>สถานะ</th><th>บัญชีที่จ่าย</th></tr></thead>
               <tbody>
                 {group.installments.map((it) => (
                   <tr key={it.txId}>
-                    <td>{it.installmentNo}</td><td className="whitespace-nowrap">{d.date(it.dueDate)}</td>
-                    <td className="num">{fmt(it.base)}</td><td className="num">{fmt(it.net)}</td>
-                    <td>{it.paid ? <span className="text-ok">จ่ายแล้ว</span> : <span className="text-warn">ค้าง</span>}</td>
-                    <td>{it.accountType || "-"}</td>
+                    <td className="c-t"><span className="md:hidden">งวดที่ </span>{it.installmentNo}</td><td className="c-k whitespace-nowrap" data-l="ครบกำหนด">{d.date(it.dueDate)}</td>
+                    <td className="c-k num" data-l="ยอด (ฐาน)">{fmt(it.base)}</td><td className="c-a num">{fmt(it.net)}</td>
+                    <td className="c-k" data-l="สถานะ">{it.paid ? <span className="text-ok">จ่ายแล้ว</span> : <span className="text-warn">ค้าง</span>}</td>
+                    <td className="c-s"><span className="md:hidden">บัญชีที่จ่าย </span>{it.accountType || "-"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <div className="mt-3"><Button tone="danger" onClick={doVoid} disabled={pending}>ยกเลิกทั้งกลุ่ม</Button></div>
+          {canWrite && <div className="mt-3"><Button tone="danger" onClick={doVoid} disabled={pending}>ยกเลิกทั้งกลุ่ม</Button></div>}
         </Card>
       )}
     </div>

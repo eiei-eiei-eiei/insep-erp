@@ -12,7 +12,7 @@ describe("ApArTab — แถวชำระ (D123)", () => {
     expect(fn).toMatch(/setAcc\(""\)/);
     expect(fn).toMatch(/setPayDate\(todayISO\(\)\)/);
     // ปุ่มชำระต้องเปิดผ่าน toggleSettle เท่านั้น ห้ามเซ็ต settleId ตรง ๆ (ข้ามการล้างค่า)
-    expect(src).toMatch(/onClick=\{\(\) => toggleSettle\(r\.transactionId\)\}/);
+    expect(src).toMatch(/settle: \(\) => toggleSettle\(r\.transactionId\)/);
     expect(src.match(/setSettleId\(r\.transactionId/g)).toBeNull();
   });
 

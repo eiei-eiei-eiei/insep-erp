@@ -1,0 +1,55 @@
+/**
+ * D244 — กติกาการปัด/ลากด้วยนิ้ว (ตรรกะล้วน ไม่มี React/DOM — เทสได้ตรง ๆ)
+ *
+ *  · การ์ดรายการบนมือถือ (`listCard.tsx`): ปัดซ้าย = **เผยปุ่ม** ไม่ใช่สั่งงาน
+ *    🚨 ห้ามทำ "ปัดสุดแล้วทำทันที" — ทุกแถวคือเงิน/ภาษี/สต็อก · ปุ่มที่เผยออกมายังถามยืนยันตามเดิม
+ *  · ป๊อปอัพแผ่นล่างบนมือถือ (`modal.tsx`): ลากหัวแผ่นลง = ปิด
+ */
+
+/** ความกว้างปุ่มที่เผยออกมา (px) — เกิน 44 ของจุดแตะ และพอสำหรับคำว่า "แก้หมวด/บัญชี" 2 บรรทัด */
+export const SWIPE_BTN_W = 76;
+/** ปุ่มหลังการปัดมากสุด — 3 ปุ่ม = 228px ยังเหลือยอดเงินให้เห็นที่จอ 320 (ที่เหลืออยู่ใน ⋮) */
+export const SWIPE_MAX_BTNS = 3;
+
+export type SwipeIntent = "wait" | "swipe" | "scroll";
+
+/**
+ * นิ้วขยับไปเท่านี้แล้ว ตั้งใจทำอะไร
+ * · ขึ้นลงชัดเจน = เลื่อนหน้า (ปล่อยมือจากการ์ดไปเลย) · ซ้ายขวาชัดเจน = ปัด · ก้ำกึ่ง = รอดูต่อ
+ */
+export function swipeIntent(dx: number, dy: number): SwipeIntent {
+  const x = Math.abs(dx);
+  const y = Math.abs(dy);
+  if (y > 10 && y > x) return "scroll";
+  if (x >= 8 && x >= y * 1.2) return "swipe";
+  return "wait";
+}
+
+/** ตำแหน่งการ์ดระหว่างลาก — เลยขอบแล้วหนืด (รู้สึกว่าสุดแล้ว) · `base` = 0 (ปิด) หรือ -width (เปิดอยู่) */
+export function swipeOffset(base: number, dx: number, width: number): number {
+  const x = base + dx;
+  if (x > 0) return x / 6;
+  if (x < -width) return -width + (x + width) / 5;
+  return x;
+}
+
+/** ปล่อยนิ้วแล้วเปิดค้างไว้ไหม · `v` = ความเร็วช่วงท้าย (px/ms · ลบ = ไปทางซ้าย) */
+export function swipeOpens(p: { x: number; v: number; width: number }): boolean {
+  if (p.v < -0.4) return true; // สะบัดซ้าย
+  if (p.v > 0.4) return false; // สะบัดกลับ
+  return p.x < -p.width * 0.4;
+}
+
+/** ลากหัวแผ่นล่างลงเท่านี้แล้วปล่อย = ปิดไหม · สะบัดลงเร็ว ๆ สั้น ๆ ก็ปิด แต่ต้องขยับจริง (กันนิ้วสั่น) */
+export function sheetDragCloses(p: { dy: number; v: number }): boolean {
+  if (p.dy <= 0) return false;
+  return p.dy > 90 || (p.v > 0.6 && p.dy > 24);
+}
+
+/**
+ * ลากปิดได้ไหม — กติกาเดียวกับ "กดพื้นหลังแล้วปิด" ของ `<Modal>`
+ * 🚨 ฟอร์มที่ตั้ง `backdropClose={false}` (กดพลาดแล้วของที่กรอกหาย / รับเงิน / ออกเอกสาร) ลากแล้วต้องไม่ปิดด้วย
+ */
+export function sheetDraggable(m: { dismissable: boolean; backdropClose: boolean; busy: boolean }): boolean {
+  return m.dismissable && m.backdropClose && !m.busy;
+}

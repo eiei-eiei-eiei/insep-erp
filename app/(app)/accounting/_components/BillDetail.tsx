@@ -31,11 +31,11 @@ export function BillDetailBody({ detail, entities }: { detail: BillDetailData; e
       </div>
       {detail.items.length > 0 && (
         <div className="overflow-x-auto">
-          <table className="tbl mt-3">
+          <table className="tbl tbl-cards mt-3">
             <thead><tr className="text-left text-faint"><th>รายการ</th><th>หมวด</th><th>งาน</th><th className="num">จำนวน</th><th className="num">ราคา(ex)</th><th className="num">รวม</th></tr></thead>
             <tbody>
               {detail.items.map((it) => (
-                <tr key={it.item_id as string}><td>{it.item_name as string}</td><td>{(it.item_category as string) ?? ""}</td><td>{(it.item_job as string) ?? ""}</td><td className="num">{fmt(it.quantity as number)}</td><td className="num">{fmt(it.ex_vat as number)}</td><td className="num">{fmt(it.total_price as number)}</td></tr>
+                <tr key={it.item_id as string}><td className="c-t">{it.item_name as string}</td><td className="c-k" data-l="หมวด">{(it.item_category as string) ?? ""}</td><td className="c-k" data-l="งาน">{(it.item_job as string) ?? ""}</td><td className="c-k num" data-l="จำนวน">{fmt(it.quantity as number)}</td><td className="c-k num" data-l="ราคา (ex)">{fmt(it.ex_vat as number)}</td><td className="c-a num">{fmt(it.total_price as number)}</td></tr>
               ))}
             </tbody>
           </table>

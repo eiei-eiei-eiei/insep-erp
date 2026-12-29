@@ -181,7 +181,11 @@ export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entity
             </div>
 
             <div className={`overflow-x-auto ${refreshing ? "opacity-60" : ""}`}>
-              <table className="tbl">
+              {/* มือถือไม่มีหัวตาราง ⇒ ช่อง "เลือกทั้งหมด" อยู่เหนือรายการ */}
+              <label className="flex items-center gap-2 text-sm text-muted md:hidden">
+                <input type="checkbox" checked={allPicked} onChange={toggleAll} /> เลือกทั้งหมดที่เห็น
+              </label>
+              <table className="tbl tbl-cards has-check">
                 <thead><tr className="text-left text-faint">
                   <th className="w-8"><CellCheck checked={allPicked} onChange={toggleAll} aria-label="เลือกทั้งหมดที่เห็น" /></th>
                   <th>วันที่</th><th>รายการ</th><th>คู่ค้า</th><th>ประเภท</th><th>หมวด</th><th>งาน</th><th className="num">จำนวน</th>
@@ -190,11 +194,11 @@ export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entity
                 <tbody>
                   {shown.map((r) => (
                     <tr key={r.itemId} className={r.type === PRICE_CHECK_TYPE ? "text-faint" : undefined}>
-                      <td><CellCheck checked={picked.has(r.itemId)} onChange={() => togglePick(r.itemId)} aria-label={`เลือก ${r.itemName}`} /></td>
-                      <td className="whitespace-nowrap">{d.date(r.date)}</td><td>{r.itemName}</td><td>{r.contactName}</td><td>{r.type}</td>
-                      <td>{r.category}</td><td>{r.job}</td>
-                      <td className="num">{fmt(r.quantity)}</td><td className="num">{fmt(r.exVat)}</td><td className="num">{fmt(r.totalPrice)}</td>
-                      <td className="num whitespace-nowrap">{r.netUnit === null ? "—" : fmt(r.netUnit)}{r.billDiscounted && <span className="text-warn"> †</span>}</td>
+                      <td className="c-c"><CellCheck checked={picked.has(r.itemId)} onChange={() => togglePick(r.itemId)} aria-label={`เลือก ${r.itemName}`} /></td>
+                      <td className="c-k whitespace-nowrap" data-l="วันที่">{d.date(r.date)}</td><td className="c-t">{r.itemName}</td><td className="c-s">{r.contactName}</td><td className="c-k" data-l="ประเภท">{r.type}</td>
+                      <td className="c-k" data-l="หมวด">{r.category}</td><td className="c-k" data-l="งาน">{r.job}</td>
+                      <td className="c-k num" data-l="จำนวน">{fmt(r.quantity)}</td><td className="c-k num" data-l="ราคา/หน่วย (ex)">{fmt(r.exVat)}</td><td className="c-k num" data-l="รวม (ก่อน VAT)">{fmt(r.totalPrice)}</td>
+                      <td className="c-a num whitespace-nowrap"><span className="block text-[11px] font-normal text-faint md:hidden">ราคา/หน่วยสุทธิ</span>{r.netUnit === null ? "—" : fmt(r.netUnit)}{r.billDiscounted && <span className="text-warn"> †</span>}</td>
                     </tr>
                   ))}
                 </tbody>

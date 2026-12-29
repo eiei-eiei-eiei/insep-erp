@@ -60,16 +60,16 @@ export function DashboardTab({ entityId, active }: { entityId: string; active: b
           <p className="text-sm text-faint">ไม่มีรายการค้างออกหนังสือรับรอง</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="tbl">
+            <table className="tbl tbl-cards">
               <thead><tr className="text-left text-faint"><th>วันที่</th><th>คู่ค้า</th><th>หมวดหมู่</th><th className="num">ยอดที่จ่าย</th><th className="num">หัก ณ ที่จ่าย</th></tr></thead>
               <tbody>
                 {data.whtPending.map((p) => (
                   <tr key={p.transactionId}>
-                    <td className="whitespace-nowrap">{d.date(p.pendDateISO)}</td>
-                    <td>{p.contactName}</td>
-                    <td>{p.category}</td>
-                    <td className="num">{fmt(p.amount)}</td>
-                    <td className="num">{fmt(p.whtAmount)}</td>
+                    <td className="c-k whitespace-nowrap" data-l="วันที่">{d.date(p.pendDateISO)}</td>
+                    <td className="c-t">{p.contactName}</td>
+                    <td className="c-s">{p.category}</td>
+                    <td className="c-a num">{fmt(p.amount)}</td>
+                    <td className="c-k num" data-l="หัก ณ ที่จ่าย">{fmt(p.whtAmount)}</td>
                   </tr>
                 ))}
               </tbody>

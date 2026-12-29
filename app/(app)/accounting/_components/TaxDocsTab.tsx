@@ -287,24 +287,24 @@ export function TaxDocsTab({
         <h3 className="mb-2 font-semibold text-ink">ประวัติยอด ภพ.30 ที่บันทึกไว้</h3>
         {summaries.length === 0 ? <p className="text-sm text-faint">— ยังไม่มี —</p> : (
           <div className="overflow-x-auto">
-            <table className="tbl">
+            <table className="tbl tbl-cards">
               <thead><tr className="text-left text-faint"><th>เดือน</th><th className="num">ภาษีขาย</th><th className="num">ภาษีซื้อ</th><th className="num">ยกมา</th><th className="num">ต้องชำระ</th><th className="num">ยกไป</th><th></th></tr></thead>
               <tbody>
                 {summaries.map((s) => (
                   <tr key={s.id as number}>
-                    <td className="whitespace-nowrap">{d.month(s.report_month as string)}</td>
-                    <td className="num">{fmt(s.total_sales_vat as number)}</td>
-                    <td className="num">{fmt(s.total_purchase_vat as number)}</td>
-                    <td className="num">{fmt(s.forwarded_vat_in as number)}</td>
-                    <td className="num">{fmt(s.net_payable as number)}</td>
-                    <td className="num">{fmt(s.forwarded_vat_out as number)}</td>
-                    <td><IconBtn tone="red" aria-label={`ลบสรุปภาษีแถวที่ ${s.id}`} title="ลบแถวนี้" onClick={async () => {
+                    <td className="c-t whitespace-nowrap">{d.month(s.report_month as string)}</td>
+                    <td className="c-k num" data-l="ภาษีขาย">{fmt(s.total_sales_vat as number)}</td>
+                    <td className="c-k num" data-l="ภาษีซื้อ">{fmt(s.total_purchase_vat as number)}</td>
+                    <td className="c-k num" data-l="ยกมา">{fmt(s.forwarded_vat_in as number)}</td>
+                    <td className="c-a num"><span className="block text-[11px] font-normal text-faint md:hidden">ต้องชำระ</span>{fmt(s.net_payable as number)}</td>
+                    <td className="c-k num" data-l="ยกไป">{fmt(s.forwarded_vat_out as number)}</td>
+                    <td className="c-x">{canWrite && <IconBtn tone="red" aria-label={`ลบสรุปภาษีแถวที่ ${s.id}`} title="ลบแถวนี้" onClick={async () => {
                       if (!(await ask({ title: "ลบแถวนี้?", confirmText: "ลบ", danger: true }))) return;
                       // D134 — เดิมลบแล้วโหลดใหม่เงียบ ๆ ไม่บอกผล (ลบไม่สำเร็จก็ไม่รู้)
                       const r = await deleteTaxSummaryAction(s.id as number);
                       setMsg(r.ok ? { ok: true, text: "ลบแถวแล้ว" } : { ok: false, text: r.error ?? "ลบไม่สำเร็จ" });
                       reload();
-                    }}><IconTrash size={16} /></IconBtn></td>
+                    }}><IconTrash size={16} /></IconBtn>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -321,12 +321,12 @@ export function TaxDocsTab({
           <>
             <p className="mb-2 text-sm text-muted">ยังไม่ออกใบ ({wht.pending.length})</p>
             {wht.pending.length === 0 ? <p className="text-sm text-faint">— ไม่มีรายการค้าง —</p> :
-              wht.pending.map((p) => <IssueRow key={p.transactionId} p={p} entityId={p.entityId || realEntity} onIssued={reload} onBuild={buildAndOpenWht} setMsg={setMsg} />)}
+              wht.pending.map((p) => <IssueRow key={p.transactionId} p={p} entityId={p.entityId || realEntity} onIssued={reload} onBuild={buildAndOpenWht} setMsg={setMsg} canWrite={canWrite} />)}
 
             <p className="mb-2 mt-4 text-sm text-muted">ออกแล้วเดือนนี้ ({wht.history.length})</p>
             {wht.history.length === 0 ? <p className="text-sm text-faint">— ไม่มี —</p> : (
               <div className="overflow-x-auto">
-                <table className="tbl">
+                <table className="tbl tbl-cards">
                   <thead><tr className="text-left text-faint"><th>เลขที่</th><th>วันออก</th><th>คู่ค้า</th><th>ประเภท</th><th className="num">ภาษีหัก</th><th></th></tr></thead>
                   <tbody>
                     {wht.history.map((h) => (
@@ -349,7 +349,9 @@ export function TaxDocsTab({
 }
 
 // ── แถวออกหนังสือ (ฟอร์มกรอกก่อนออก) ─────────────────────────────────────────
-function IssueRow({ p, entityId, onIssued, onBuild, setMsg }: {
+function IssueRow({ p, entityId, onIssued, onBuild, setMsg, canWrite }: {
+  /** D244 — ผู้ดูอย่างเดียวเห็นรายการค้าง แต่ไม่มีปุ่มออกหนังสือ */
+  canWrite: boolean;
   p: Pending; entityId: string; onIssued: () => void; onBuild: (d: Wht50Doc, w?: Window | null) => Promise<void>;
   setMsg: (m: { ok: boolean; text: string; warn?: boolean } | null) => void;
 }) {
@@ -413,7 +415,7 @@ function IssueRow({ p, entityId, onIssued, onBuild, setMsg }: {
           {head.noContact ? <b className="text-warn">⚠ {WHT_QUEUE_NO_CONTACT}</b> : <b>{head.contact}</b>} · {head.rest}
           {head.noContact && <span className="block text-xs text-warn">{WHT_QUEUE_NO_CONTACT_HINT} ({p.transactionId})</span>}
         </span>
-        <Button onClick={toggleForm} tone="primary" size="sm">{open ? "ซ่อน" : "ออกหนังสือ"}</Button>
+        {canWrite && <Button onClick={toggleForm} tone="primary" size="sm">{open ? "ซ่อน" : "ออกหนังสือ"}</Button>}
       </div>
       {open && (
         <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3">
@@ -456,8 +458,8 @@ function EditRow({ h, entityId, onSaved, onReprint, busy, canWrite, filed }: {
   if (h.cancelled) {
     return (
       <tr className="text-faint">
-        <td className="line-through">{h.docNo}</td><td className="whitespace-nowrap">{d.date(h.issueDate)}</td><td>{h.contactName}</td><td>{h.pndType}</td><td className="num line-through">{fmt(h.whtAmount)}</td>
-        <td className="text-xs">
+        <td className="c-k line-through" data-l="เลขที่">{h.docNo}</td><td className="c-k whitespace-nowrap" data-l="วันออก">{d.date(h.issueDate)}</td><td className="c-t">{h.contactName}</td><td className="c-k" data-l="ประเภท">{h.pndType}</td><td className="c-a num line-through">{fmt(h.whtAmount)}</td>
+        <td className="c-x text-xs">
           <Badge tone="crit">ยกเลิกแล้ว</Badge>
           <span className="ml-1">{h.cancelledAt ? d.date(h.cancelledAt) : ""}{h.cancelReason ? ` · ${h.cancelReason}` : ""}</span>
         </td>
@@ -468,10 +470,10 @@ function EditRow({ h, entityId, onSaved, onReprint, busy, canWrite, filed }: {
   return (
     <>
       <tr>
-        <td>{h.docNo}</td><td className="whitespace-nowrap">{d.date(h.issueDate)}</td><td>{h.contactName}</td><td>{h.pndType}</td><td className="num">{fmt(h.whtAmount)}</td>
-        <td className="whitespace-nowrap">
+        <td className="c-k" data-l="เลขที่">{h.docNo}</td><td className="c-k whitespace-nowrap" data-l="วันออก">{d.date(h.issueDate)}</td><td className="c-t">{h.contactName}</td><td className="c-k" data-l="ประเภท">{h.pndType}</td><td className="c-a num">{fmt(h.whtAmount)}</td>
+        <td className="c-x whitespace-nowrap">
           <RowBtn onClick={onReprint} disabled={busy}>พิมพ์ซ้ำ</RowBtn>
-          <IconBtn aria-label={`แก้ไขใบ 50ทวิ เลขที่ ${h.docNo}`} title="แก้" onClick={() => setEdit((v) => !v)} className="ml-2 inline-grid align-middle"><IconEdit size={16} /></IconBtn>
+          {canWrite && <IconBtn aria-label={`แก้ไขใบ 50ทวิ เลขที่ ${h.docNo}`} title="แก้" onClick={() => setEdit((v) => !v)} className="ml-2 inline-grid align-middle"><IconEdit size={16} /></IconBtn>}
           {canWrite && <RowBtn tone="red" onClick={() => setCancelOpen(true)} disabled={busy} className="ml-2">ยกเลิกใบ</RowBtn>}
         </td>
       </tr>
@@ -512,16 +514,16 @@ function MissingInvoiceList({ rows }: { rows: { txId: string; date: string; cont
       <p className="font-medium text-warn">⚠️ {t.title}</p>
       <p className="mt-0.5 text-muted">{t.howTo}</p>
       <div className="mt-2 max-h-56 overflow-auto">
-        <table className="tbl">
+        <table className="tbl tbl-cards">
           <thead><tr className="text-left text-faint"><th>วันที่</th><th>คู่ค้า</th><th>รายละเอียด</th><th className="num">ยอด</th><th className="num">VAT</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.txId} title={r.txId}>
-                <td className="whitespace-nowrap">{d.date(r.date)}</td>
-                <td>{r.contactName || "-"}</td>
-                <td>{r.description || "-"}</td>
-                <td className="num">{fmt(r.amount)}</td>
-                <td className="num">{fmt(r.vat)}</td>
+                <td className="c-k whitespace-nowrap" data-l="วันที่">{d.date(r.date)}</td>
+                <td className="c-t">{r.contactName || "-"}</td>
+                <td className="c-s">{r.description || "-"}</td>
+                <td className="c-a num">{fmt(r.amount)}</td>
+                <td className="c-k num" data-l="VAT">{fmt(r.vat)}</td>
               </tr>
             ))}
           </tbody>

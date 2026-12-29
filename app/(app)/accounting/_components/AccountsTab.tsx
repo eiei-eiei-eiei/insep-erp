@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { getBalancesAction, getStatementAction, saveTransferAction } from "../actions";
 import type { Bootstrap } from "./types";
 import { accountsFor, transferBlockedText } from "@/lib/accounting/bankAccounts";
@@ -10,7 +10,11 @@ import { rangeText } from "@/lib/shared/periodRange";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button, SkeletonTable } from "@/lib/shared/page";
-import { TextBtn } from "@/lib/shared/ui";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
+import { IconMoney } from "@/lib/shared/icons";
+import { can, toRole } from "@/lib/shared/roles";
+import { AMOUNT_DIR_CLASS, accountRowActions } from "@/lib/accounting/rowActions";
 import { BillDetailModal } from "./BillDetail";
 
 type Balances = Awaited<ReturnType<typeof getBalancesAction>>;
@@ -40,6 +44,17 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
   // บัญชีที่เลือกได้ในหน้าโอน = เฉพาะที่ผูกกับกิจการนี้ (ว่าง = ใช้ร่วมทุกกิจการ)
   const accountOptions = accountsFor(boot.accounts, entityId);
   const transferBlocked = transferBlockedText(entityId);
+  // D244 — ไม่มีสิทธิ์บันทึก = ไม่มีการ์ดโอนเงิน/ปุ่มโอน (เดิมโชว์แล้วกดไปเจอ error จาก DB)
+  const canWrite = can(toRole(boot.role), "acct.write");
+  const phone = usePhone();
+  const stmtBox = useRef<HTMLDivElement>(null);
+  const transferBox = useRef<HTMLDivElement>(null);
+  /** ปัด/⋮ "โอนเงิน" ที่บัญชี = พาไปการ์ดโอนพร้อมบัญชีต้นทาง (ยังไม่บันทึกอะไร) */
+  function startTransfer(acc: string) {
+    setFrom(acc);
+    if (to === acc) setTo("");
+    transferBox.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
 
   // 🚨 D89 — ยอดคงเหลือทุกบัญชีมาจากที่นี่ · อ่านไม่ได้ต้องฟ้อง ไม่ใช่โชว์ยอดที่ขาดยอดยกมา
   const { data: bal, err, reload } = useRead<Balances>(
@@ -63,9 +78,16 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
   const monthOf = new Map((stmt?.months ?? []).map((m) => [m.month, m]));
   // หลายเดือน = แทรกแถวสรุปท้ายเดือน (ช่วงภายในเดือนเดียวไม่ต้อง)
   const multi = !(range.from && range.to && range.from.slice(0, 7) === range.to.slice(0, 7));
+  /** แถวที่ i เป็นแถวสุดท้ายของเดือน → ยอดสรุปเดือนนั้น (ใช้ทั้งตารางและการ์ด) */
+  const monthEnd = (i: number) => {
+    const mo = stmt?.rows[i]?.date.slice(0, 7);
+    return multi && mo && stmt?.rows[i + 1]?.date.slice(0, 7) !== mo ? monthOf.get(mo) : undefined;
+  };
 
   function openStatement(acc: string) {
     setOpenAcc(acc);
+    // มือถือ: statement อยู่ใต้รายชื่อบัญชี — แตะแล้วต้องพาไปเห็น (รอวาดก่อน)
+    if (phone) setTimeout(() => stmtBox.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   }
 
   function doTransfer() {
@@ -84,7 +106,30 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
 
       <Card title={rangeErr ? "ยอดคงเหลือทุกบัญชี" : upTo ? `ยอดคงเหลือทุกบัญชี ณ ${d.date(upTo)}` : "ยอดคงเหลือทุกบัญชี (นับทุกรายการ)"} help="ป้าย “ใช้ร่วม” = ใช้ได้หลายกิจการ">
         <LoadError err={err} onRetry={reload} what="ยอดคงเหลือ" />
-        {!bal ? (err ? <p className="text-faint">— โหลดไม่สำเร็จ —</p> : <SkeletonTable rows={3} cols={6} what="ยอดคงเหลือ" />) : (
+        {!bal ? (err ? <p className="text-faint">— โหลดไม่สำเร็จ —</p> : <SkeletonTable rows={3} cols={6} what="ยอดคงเหลือ" />) : phone ? (
+          <div className="space-y-2">
+            {bal.balances.map((b, i) => (
+              <ListCard
+                key={b.accountType}
+                hint={i === 0}
+                title={<>{b.accountType}{b.shared ? <Badge tone="neutral" className="ml-1">ใช้ร่วม</Badge> : null}</>}
+                amount={fmt(b.balance)}
+                onOpen={() => openStatement(b.accountType)}
+                openLabel={`ดู statement ${b.accountType}`}
+                menuTitle={b.accountType}
+                actions={accountRowActions({ canWrite, entityId, usable: accountOptions.some((a) => a.account_name === b.accountType) })
+                  .map((a) => ({ ...a, icon: <IconMoney size={18} />, onClick: () => startTransfer(b.accountType) }))}
+              >
+                <div className="tnum grid grid-cols-3 gap-2 text-xs">
+                  <div><span className="block text-[11px] text-faint">ยกมา</span>{fmt(b.openingBalance)}</div>
+                  <div className="text-ok"><span className="block text-[11px] text-faint">เข้า</span>{fmt(b.totalIn)}</div>
+                  <div className="text-crit"><span className="block text-[11px] text-faint">ออก</span>{fmt(b.totalOut)}</div>
+                </div>
+              </ListCard>
+            ))}
+            <div className="tnum flex flex-wrap items-baseline justify-between gap-2 px-3 pt-1 text-sm font-semibold"><span>รวมทุกบัญชี</span><span>{fmt(bal.grandTotal)}</span></div>
+          </div>
+        ) : (
           <div className="overflow-x-auto">
             <table className="tbl">
               <thead><tr className="text-left text-faint"><th>บัญชี</th><th className="num">ยอดยกมา</th><th className="num">เข้า</th><th className="num">ออก</th><th className="num">คงเหลือ</th><th></th></tr></thead>
@@ -106,38 +151,62 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
         )}
       </Card>
 
+      <div ref={stmtBox} className="scroll-mt-16 empty:hidden">
       {openAcc && (
         <Card title={`Statement: ${openAcc} — ${rangeText(range, f)}`}>
           {rangeErr ? <p className="text-sm text-warn">{rangeErr}</p> : (
             <>
               <LoadError err={stmtErr} onRetry={stmtReload} what="statement" />
               {!stmt ? (stmtErr ? <p className="text-faint">— โหลดไม่สำเร็จ —</p> : <SkeletonTable rows={5} cols={6} what="statement" />) : (
+                <>
+                <p className="mb-2 text-sm text-muted">
+                  ยอดยกมา: <b>{fmt(stmt.openingBalance)}</b> · ยอดยกไป: <b>{fmt(stmt.closingBalance)}</b> · {stmt.rows.length} รายการ
+                  {!range.from && <span className="text-xs text-faint"> (ยอดยกมา = ยอดตั้งต้นของบัญชี)</span>}
+                </p>
+                {phone ? (stmt.rows.length === 0 ? <p className="py-3 text-center text-sm text-faint">ไม่มีรายการในช่วงนี้</p> : (
+                  <div>
+                    {stmt.rows.map((r, i) => {
+                      const m = monthEnd(i);
+                      return (
+                        <Fragment key={r.txId}>
+                          <ListCard
+                            flat
+                            title={r.description || r.contactName || r.type}
+                            amount={r.credit
+                              ? <span className={AMOUNT_DIR_CLASS.in}>+{fmt(r.credit)}</span>
+                              : r.debit ? <span className={AMOUNT_DIR_CLASS.out}>−{fmt(r.debit)}</span> : fmt(0)}
+                            sub={`${d.date(r.date)} · ${r.type}`}
+                            meta={`คงเหลือ ${fmt(r.runningBalance)}`}
+                            onOpen={() => setViewTx(r.txId)}
+                            openLabel={`ดูบิล ${r.txId}`}
+                          />
+                          {m && (
+                            <div className="tnum my-1 rounded bg-raised px-3 py-2 text-xs">
+                              <div className="flex flex-wrap justify-between gap-x-3 font-semibold text-ink"><span>สรุปเดือน {d.month(m.month)} · {m.count} รายการ</span><span>คงเหลือ {fmt(m.closingBalance)}</span></div>
+                              <div className="flex flex-wrap justify-between gap-x-3"><span className="text-ok">เข้า {fmt(m.totalIn)}</span><span className="text-crit">ออก {fmt(m.totalOut)}</span></div>
+                            </div>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </div>
+                )) : (
                 <div className="overflow-x-auto">
-                  <p className="mb-2 text-sm text-muted">
-                    ยอดยกมา: <b>{fmt(stmt.openingBalance)}</b> · ยอดยกไป: <b>{fmt(stmt.closingBalance)}</b> · {stmt.rows.length} รายการ
-                    {!range.from && <span className="text-xs text-faint"> (ยอดยกมา = ยอดตั้งต้นของบัญชี)</span>}
-                  </p>
                   <table className="tbl">
-                    <thead><tr className="text-left text-faint"><th>วันที่</th><th>ประเภท</th><th>รายละเอียด</th><th className="num">เดบิต</th><th className="num">เครดิต</th><th className="num">คงเหลือ</th><th className="hidden md:table-cell"></th></tr></thead>
+                    <thead><tr className="text-left text-faint"><th>วันที่</th><th>ประเภท</th><th>รายละเอียด</th><th className="num">เดบิต</th><th className="num">เครดิต</th><th className="num">คงเหลือ</th><th></th></tr></thead>
                     <tbody>
                       {stmt.rows.length === 0 ? <tr><td colSpan={7} className="p-3 text-center text-faint">ไม่มีรายการในช่วงนี้</td></tr> :
                         stmt.rows.map((r, i) => {
-                          const mo = r.date.slice(0, 7);
-                          const endOfMonth = multi && stmt.rows[i + 1]?.date.slice(0, 7) !== mo;
-                          const m = endOfMonth ? monthOf.get(mo) : undefined;
+                          const m = monthEnd(i);
                           return (
                             <Fragment key={r.txId}>
                               <tr>
-                                <td className="whitespace-nowrap">
-                                  {d.date(r.date)}
-                                  {/* มือถือ: คอลัมน์ท้ายอยู่นอกจอ (ต้องเลื่อนขวา) ⇒ ปุ่มอยู่ใต้วันที่แทน */}
-                                  <TextBtn className="block text-xs underline md:hidden" onClick={() => setViewTx(r.txId)} aria-label={`ดูบิล ${r.txId}`}>ดูบิล</TextBtn>
-                                </td>
+                                <td className="whitespace-nowrap">{d.date(r.date)}</td>
                                 <td>{r.type}</td><td>{r.description || r.contactName}</td>
                                 <td className="text-crit num">{r.debit ? fmt(r.debit) : ""}</td>
                                 <td className="text-ok num">{r.credit ? fmt(r.credit) : ""}</td>
                                 <td className="num">{fmt(r.runningBalance)}</td>
-                                <td className="act hidden md:table-cell"><Button size="sm" onClick={() => setViewTx(r.txId)} aria-label={`ดูบิล ${r.txId}`}>ดูบิล</Button></td>
+                                <td className="act"><Button size="sm" onClick={() => setViewTx(r.txId)} aria-label={`ดูบิล ${r.txId}`}>ดูบิล</Button></td>
                               </tr>
                               {m && (
                                 <tr className="border-b-2 border-line bg-raised font-semibold">
@@ -145,7 +214,7 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
                                   <td className="text-crit num">{fmt(m.totalOut)}</td>
                                   <td className="text-ok num">{fmt(m.totalIn)}</td>
                                   <td className="num">{fmt(m.closingBalance)}</td>
-                                  <td className="hidden md:table-cell"></td>
+                                  <td></td>
                                 </tr>
                               )}
                             </Fragment>
@@ -154,13 +223,16 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
                     </tbody>
                   </table>
                 </div>
+                )}
+                </>
               )}
             </>
           )}
         </Card>
       )}
+      </div>
 
-      <Card title="โอนเงินระหว่างบัญชี">
+      {canWrite && <div ref={transferBox} className="scroll-mt-16"><Card title="โอนเงินระหว่างบัญชี">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Field label="จากบัญชี"><Select value={from} onChange={(e) => setFrom(e.target.value)}><option value="">— เลือก —</option>{accountOptions.map((a) => <option key={a.account_name} value={a.account_name}>{a.account_name}</option>)}</Select></Field>
           <Field label="ไปบัญชี"><Select value={to} onChange={(e) => setTo(e.target.value)}><option value="">— เลือก —</option>{accountOptions.map((a) => <option key={a.account_name} value={a.account_name}>{a.account_name}</option>)}</Select></Field>
@@ -171,7 +243,7 @@ export function AccountsTab({ boot, entityId, active }: { boot: Bootstrap; entit
         {/* Y3 (D182) — เลือก "ทุกกิจการ" อยู่ = ปุ่มเทา + เหตุผลบนจอ (D83) แทนการปล่อยให้ FK ล้ม */}
         {transferBlocked && <p className="mt-3 text-sm text-warn">{transferBlocked}</p>}
         <div className="mt-3"><Button tone="primary" pending={pending} disabled={!!transferBlocked} onClick={doTransfer}>โอนเงิน</Button></div>
-      </Card>
+      </Card></div>}
     </div>
     {viewTx && <BillDetailModal key={viewTx} txId={viewTx} entities={boot.entities} onClose={() => setViewTx(null)} />}
     </>

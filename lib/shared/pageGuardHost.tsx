@@ -6,7 +6,8 @@
  *  1. `useUnsaved(dirty, label)` + `<PageGuards />` — เตือนก่อนออกจากหน้าตอนยังไม่ได้บันทึก
  *     · ปิดแท็บ / รีเฟรช → กล่องของเบราว์เซอร์ (`beforeunload` — ข้อความกำหนดเองไม่ได้)
  *     · กดลิงก์ในแอปไปหน้าอื่น → กล่องถามของเราเอง (Next เปลี่ยนหน้าโดยไม่ยิง beforeunload)
- *     🪤 ปุ่มย้อนกลับของเบราว์เซอร์ยังไม่ครอบ (App Router ไม่มีทางดักที่เชื่อถือได้)
+ *     · ปุ่มย้อนกลับของมือถือ (Android) → กล่องถามของเรา (D244 · `backClose.ts` — ป๊อปอัพที่เปิดอยู่ปิดก่อน)
+ *     🪤 ปุ่มย้อนกลับบนคอม / iPhone ยังไม่ครอบ (เบราว์เซอร์ไม่มีทางดักที่เชื่อถือได้)
  *     🚨 `dirty` ต้องคิดจาก state ที่ฟอร์มมีอยู่แล้ว (ตะกร้ามีของ · แถวที่กรอกแล้ว) —
  *        ห้ามตั้ง true ค้าง: เตือนทั้งที่ไม่มีอะไรหาย = ผู้ใช้เลิกอ่านคำเตือน
  *  2. กันล้อเมาส์เปลี่ยนค่าช่องตัวเลข — เลื่อนหน้าขณะเคอร์เซอร์อยู่ในช่อง `type=number`
@@ -19,6 +20,7 @@ import { useEffect, useId, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
 import { useConfirm } from "./ui";
+import { addBackLayer } from "./backClose";
 import { isAmountField, leaveGuard, pageTitle, unsavedDetail } from "./pageGuards";
 
 // ── ทะเบียนของที่ยังไม่บันทึก (ระดับโมดูล — ทุกฟอร์มในหน้าลงชื่อที่นี่) ──
@@ -63,6 +65,28 @@ export function PageGuards() {
     window.addEventListener("beforeunload", onBefore);
     return () => window.removeEventListener("beforeunload", onBefore);
   }, [count]);
+
+  // ปุ่มย้อนกลับของมือถือ
+  const dirty = count > 0;
+  useEffect(() => {
+    if (!dirty) return;
+    return addBackLayer({
+      level: 0,
+      onBack: () => {
+        void ask({
+          title: "ออกจากหน้านี้โดยยังไม่บันทึก?",
+          detail: unsavedDetail([...dirtyMap.values()]),
+          confirmText: "ออกจากหน้านี้",
+          cancelText: "อยู่ต่อ",
+        }).then((ok) => {
+          if (!ok) return;
+          dirtyMap.clear();
+          emit();
+          window.history.back();
+        });
+      },
+    });
+  }, [dirty, ask]);
 
   // กดลิงก์ในแอปไปหน้าอื่น
   useEffect(() => {

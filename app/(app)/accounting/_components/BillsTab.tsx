@@ -11,7 +11,7 @@ import { WhtBaseField } from "./WhtBaseField";
 import { VatModeCard } from "./VatModeCard";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { MissingInvoiceWarn } from "./MissingInvoiceWarn";
-import { BillDetailBody, type BillDetailData } from "./BillDetail";
+import { BillDetailBody, BillDetailModal, type BillDetailData } from "./BillDetail";
 import { billCardText } from "@/lib/accounting/billInfo";
 import type { Bootstrap } from "./types";
 import { Card, Combobox, Field, NumBox, SaveButton, Select, TextInput, fmt, useSaver, useRead, LoadError } from "./ui";
@@ -23,6 +23,10 @@ import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { can, toRole } from "@/lib/shared/roles";
 import { ADVANCE_TYPE, ADVANCE_REFUND_TYPE, advanceStatusLabel } from "@/lib/accounting/advance";
+import { AMOUNT_DIR_CLASS, billAmount, billCardStatus, billRowActions, voidConfirm, type BillActionKey } from "@/lib/accounting/rowActions";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
+import { IconClose, IconEdit, IconLedger } from "@/lib/shared/icons";
 import { PRICE_CHECK_TYPE, PRICE_CHECK_NOTE, isPriceCheck, priceCheckHeader, priceCheckItems, priceCheckHint } from "@/lib/accounting/priceCheck";
 import { systemTxLock, LOCKED_META_BUTTON, LOCKED_META_ACCOUNT_OPEN } from "@/lib/accounting/txLock";
 import { entityMoveBlock, entityMoveError, entityMoveWarnings, entityMoveSavedText, type MoveTx } from "@/lib/accounting/entityMove";
@@ -38,14 +42,10 @@ type BillRow = Bills["rows"][number] & {
   source?: string | null;
 };
 
-// D119 — สำรองจ่ายแก้ได้ระหว่างรอเบิกคืน (เคลียแล้วต้องถอนก่อน — DB บล็อกด้วย trigger advance_guard)
-// D218 — ใบเช็คราคาแก้ได้ (เดิมได้แค่ยกเลิก · ขัดกติกา "ทุกอย่างที่บันทึกต้องแก้ได้")
-const canEdit = (r: BillRow) =>
-  r.status !== "ยกเลิก" && !r.po_group_id && !r.transfer_id &&
-  (r.type === "รายรับ" || r.type === "รายจ่าย" || isPriceCheck(r.type) || (r.type === ADVANCE_TYPE && r.advance_status === "รอเบิกคืน"));
-/** ยกเลิกทีละใบไม่ได้: สำรองจ่ายที่เคลียแล้ว · รายการรับคืน · บิลที่เกิดจากการเคลีย (ใช้ถอนการเคลียแทน) */
-const canVoid = (r: BillRow) =>
-  r.status !== "ยกเลิก" && !r.advance_clear_id && r.type !== ADVANCE_REFUND_TYPE;
+/** ไอคอนหลังการปัด/ใน ⋮ — Record ตาม key (D84) · ใครกดอะไรได้ ตัดสินที่ lib/accounting/rowActions (D244) */
+const ACTION_ICON: Record<BillActionKey, React.ReactNode> = {
+  edit: <IconEdit size={18} />, meta: <IconLedger size={18} />, void: <IconClose size={18} />,
+};
 
 /** ป้ายสถานะสำรองจ่ายต่อท้ายสถานะบิล (D119) */
 function statusExtra(r: BillRow): string {
@@ -70,6 +70,11 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
   const period = usePeriod(bangkokDateISO());
   const [includeVoid, setIncludeVoid] = useState(false);
   const [detail, setDetail] = useState<BillDetailData | null>(null);
+  // D244 — มือถือ: แตะการ์ด = รายละเอียดเป็นแผ่นล่าง (จอคอมยังเป็นการ์ดท้ายหน้าเหมือนเดิม)
+  const phone = usePhone();
+  const [viewTx, setViewTx] = useState<string | null>(null);
+  // ออกจากแท็บ = ปิดแผ่น ไม่งั้นแผ่นซ่อนไปกับแท็บแต่หน้ายังล็อกเลื่อนอยู่ (D243)
+  useEffect(() => { if (!active) setViewTx(null); }, [active]);
   const [editId, setEditId] = useState<string | null>(null);
   // F2-5 — แถวที่ล็อก: แก้ได้แค่หมวด/รายละเอียด
   const [metaRow, setMetaRow] = useState<Bills["rows"][number] | null>(null);
@@ -111,23 +116,31 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
     try { setDetail(await getBillDetailAction(txId)); }
     catch { setMsg({ ok: false, text: 'โหลดรายละเอียดบิลไม่สำเร็จ — ลองกด "ดู" อีกครั้ง' }); }
   }
-  async function doVoid(txId: string) {
-    if (!(await ask({ title: "ยกเลิกบิลนี้?", detail: "(soft-delete ทั้งกลุ่มถ้าเป็นงวด/โอน)", confirmText: "ยกเลิกบิล", cancelText: "กลับ", danger: true }))) return;
-    run(() => voidTransactionAction(txId), "ยกเลิกเรียบร้อย", () => { setDetail(null); reload(); });
+  async function doVoid(r: Bills["rows"][number]) {
+    const b = r as BillRow;
+    if (!(await ask(voidConfirm({ group: b.po_group_id, transfer: b.transfer_id })))) return;
+    run(() => voidTransactionAction(r.tx_id), "ยกเลิกเรียบร้อย", () => { setDetail(null); reload(); });
   }
 
-  // ปุ่มต่อบิล (ใช้ร่วมทั้งตาราง desktop และการ์ด mobile)
-  // มือถือ: จุดกด 44 มาจาก <Button size="sm"> (D229) + เว้น "ยกเลิก" ออกจาก "แก้ไข" (กดพลาดแล้วบิลถูก void)
+  // ปุ่มต่อบิล — ใครกดอะไรได้มาจาก billRowActions ที่เดียว (D244) · ตารางจอคอมกับการ์ดมือถือวาดจากลิสต์นี้เหมือนกัน
   // D224/D230 — บิลที่ DB ล็อก (บาร์ · ขาย · เงินเดือน · ภาษี): ปุ่มเทา + เหตุผลบนจอ (ซ่อนแย่กว่าเทา · D86/D83)
-  const billActions = (r: Bills["rows"][number]) => {
-    const lock = r.status !== "ยกเลิก" ? systemTxLock(r as BillRow) : null;
+  const actionsOf = (r: Bills["rows"][number]) => {
+    const go: Record<BillActionKey, () => void> = {
+      edit: () => setEditId(r.tx_id), meta: () => setMetaRow(r), void: () => doVoid(r),
+    };
+    return billRowActions(r as BillRow, !readOnly).map((a) => ({ ...a, onClick: go[a.key], icon: ACTION_ICON[a.key], disabled: pending }));
+  };
+  /** จอคอม: ปุ่มในแถว · เว้น "ยกเลิก" ออกจาก "แก้ไข" (กดพลาดแล้วบิลถูก void) */
+  const billButtons = (r: Bills["rows"][number]) => {
+    const acts = actionsOf(r);
+    const lock = acts.find((a) => a.reason)?.reason;
     return (
       <>
         <Button size="sm" onClick={() => openDetail(r.tx_id)}>ดู</Button>
-        {!readOnly && canEdit(r as BillRow) && <Button size="sm" onClick={() => setEditId(r.tx_id)} disabled={pending || Boolean(lock)}>แก้ไข</Button>}
-        {!readOnly && lock && <Button size="sm" onClick={() => setMetaRow(r)} disabled={pending}>{LOCKED_META_BUTTON}</Button>}
-        {!readOnly && canVoid(r as BillRow) && <Button size="sm" tone="danger" onClick={() => doVoid(r.tx_id)} disabled={pending || Boolean(lock)} className="ml-auto sm:ml-2">ยกเลิก</Button>}
-        {!readOnly && lock && <span className="basis-full text-xs text-faint sm:max-w-[16rem] sm:whitespace-normal">{lock}</span>}
+        {acts.map((a) => (
+          <Button key={a.key} size="sm" tone={a.tone} onClick={a.onClick} disabled={a.disabled || Boolean(a.reason)} className={a.tone === "danger" ? "ml-2" : ""}>{a.label}</Button>
+        ))}
+        {lock && <span className="max-w-[16rem] basis-full whitespace-normal text-xs text-faint">{lock}</span>}
       </>
     );
   };
@@ -182,8 +195,8 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
               {totalsNote && <p className="mt-1 text-xs text-faint">{totalsNote}</p>}
             </div>
 
-            {/* Desktop: ตาราง */}
-            <div className="hidden overflow-x-auto md:block">
+            {/* จอคอม: ตาราง · มือถือ: การ์ด (วาดอย่างเดียว — usePhone) */}
+            {!phone && <div className="overflow-x-auto">
               <table className="tbl">
                 <thead><tr className="text-left text-faint"><th>วันที่</th><th>เลขที่</th><th>ประเภท</th><th>คู่ค้า</th><th>บัญชี</th><th>รายละเอียด</th><th className="num">สุทธิ</th><th>สถานะ</th><th></th></tr></thead>
                 <tbody>
@@ -192,40 +205,43 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
                       <td className="whitespace-nowrap">{d.date(r.transaction_date)}</td><td>{r.tx_id}</td><td>{r.type}</td>
                       <td>{r.contact_name}</td><td>{r.account_name}</td><td>{r.description}</td><td className="num">{fmt(r.net_amount as number)}</td>
                       <td>{r.status}{r.ap_ar_status ? ` (${r.ap_ar_status})` : ""}{statusExtra(r as BillRow)}</td>
-                      <td className="whitespace-nowrap"><div className="flex flex-wrap gap-1">{billActions(r)}</div></td>
+                      <td className="whitespace-nowrap"><div className="flex flex-wrap gap-1">{billButtons(r)}</div></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
+            </div>}
 
-            {/* Mobile: การ์ด */}
-            <div className="space-y-2 md:hidden">
-              {shown.map((r) => {
+            {phone && <div className="space-y-2">
+              {shown.map((r, i) => {
                 const card = billCardText(r);
+                const amt = billAmount(r, fmt);
                 return (
-                <div key={r.tx_id} className="rounded-lg border border-line p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-xs text-faint">{d.date(r.transaction_date)} · {r.tx_id}</div>
-                      <div className="truncate text-sm font-medium text-ink">{card.title}</div>
-                      {card.accountLine && <div className="truncate text-xs text-faint">{card.accountLine}</div>}
-                      <div className="truncate text-xs text-faint">{r.type} · {r.description}</div>
-                    </div>
-                    <div className="whitespace-nowrap text-right">
-                      <div className="font-semibold text-ink">฿{fmt(r.net_amount as number)}</div>
-                      <div className="text-[10px] text-faint">{r.status}{r.ap_ar_status ? ` (${r.ap_ar_status})` : ""}{statusExtra(r as BillRow)}</div>
-                    </div>
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">{billActions(r)}</div>
-                </div>
+                  <ListCard
+                    key={r.tx_id}
+                    hint={i === 0}
+                    title={card.title}
+                    amount={<span className={AMOUNT_DIR_CLASS[amt.dir ?? "none"]}>{amt.text}</span>}
+                    sub={<>
+                      <div>{[d.date(r.transaction_date), r.type, r.description].filter(Boolean).join(" · ")}</div>
+                      <div className="text-faint">{[r.tx_id, card.accountLine].filter(Boolean).join(" · ")}</div>
+                    </>}
+                    meta={`${billCardStatus(r)}${statusExtra(r as BillRow)}`}
+                    faded={r.status === "ยกเลิก"}
+                    onOpen={() => setViewTx(r.tx_id)}
+                    openLabel={`ดูบิล ${r.tx_id}`}
+                    menuTitle={`${card.title} · ${r.tx_id}`}
+                    actions={actionsOf(r)}
+                  />
                 );
               })}
-            </div>
+            </div>}
             <LoadMore shown={rows.length} total={total} hasMore={total > rows.length} step={page.step} onMore={page.more} pending={refreshing} unit="บิล" />
           </>
         )}
       </Card>
+
+      {viewTx && <BillDetailModal key={viewTx} txId={viewTx} entities={boot.entities} onClose={() => setViewTx(null)} />}
 
       {detail?.tx && (
         <Card title={`รายละเอียดบิล ${detail.tx.tx_id}`}>
@@ -531,20 +547,20 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
               <VatModeCard mode={vatMode} effMode={effVatMode} hasVat={isPC || hasVat} onChange={changeVatMode} />
             </div>
             <div className="overflow-x-auto">
-              <table className="tbl">
+              <table className="tbl tbl-cards">
                 <thead><tr className="text-left text-faint"><th>ชื่อรายการ</th><th className="w-28">หมวดหมู่</th><th className="w-24">งาน</th><th className="w-16">จำนวน</th><th className="w-32">{unitPriceHeader(vatMode)}</th>{!isPC && <th className="w-16">ลด %</th>}{!isPC && <th className="w-24">ลด บาท</th>}<th className="w-28 num">{lineTotalHeader(effVatMode)}</th><th className="w-8"></th></tr></thead>
                 <tbody>
                   {items.map((it, i) => (
                     <tr key={i}>
-                      <td><SuggestInput options={itemHist.itemNames} value={it.itemName} onChange={(v) => setItem(i, { itemName: v })} placeholder="ชื่อสินค้า/บริการ" aria-label="ชื่อสินค้า/บริการ" /></td>
-                      <td><SuggestInput options={itemCatOptions} value={it.itemCategory} onChange={(v) => setItem(i, { itemCategory: v })} placeholder="หมวดหมู่" aria-label="หมวดหมู่สินค้า" /></td>
-                      <td><SuggestInput options={itemJobOptions} value={it.itemJob} onChange={(v) => setItem(i, { itemJob: v })} placeholder="งาน" aria-label="งาน" /></td>
-                      <td><NumBox value={it.quantity} onChange={(v) => onQty(i, v)} /></td>
-                      <td><NumBox value={priceOf(it)} blankZero onChange={(v) => onPrice(i, v === "" ? 0 : v)} /></td>
-                      {!isPC && <td><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></td>}
-                      {!isPC && <td><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></td>}
-                      <td className="font-medium num">{fmt(itemTotal(qn(it.quantity), priceOf(it), isPC ? 0 : it.discBaht))}</td>
-                      <td><TextBtn tone="crit" onClick={() => removeItem(i)} title="ลบรายการนี้">✕</TextBtn></td>
+                      <td className="c-n"><SuggestInput options={itemHist.itemNames} value={it.itemName} onChange={(v) => setItem(i, { itemName: v })} placeholder="ชื่อสินค้า/บริการ" aria-label="ชื่อสินค้า/บริการ" /></td>
+                      <td className="c-f" data-l="หมวดหมู่"><SuggestInput options={itemCatOptions} value={it.itemCategory} onChange={(v) => setItem(i, { itemCategory: v })} placeholder="หมวดหมู่" aria-label="หมวดหมู่สินค้า" /></td>
+                      <td className="c-f" data-l="งาน"><SuggestInput options={itemJobOptions} value={it.itemJob} onChange={(v) => setItem(i, { itemJob: v })} placeholder="งาน" aria-label="งาน" /></td>
+                      <td className="c-f" data-l="จำนวน"><NumBox value={it.quantity} onChange={(v) => onQty(i, v)} /></td>
+                      <td className="c-f" data-l={unitPriceHeader(vatMode)}><NumBox value={priceOf(it)} blankZero onChange={(v) => onPrice(i, v === "" ? 0 : v)} /></td>
+                      {!isPC && <td className="c-f" data-l="ลด %"><NumBox value={it.discPct} blankZero onChange={(v) => onDiscPct(i, v === "" ? 0 : v)} /></td>}
+                      {!isPC && <td className="c-f" data-l="ลด บาท"><NumBox value={it.discBaht} blankZero onChange={(v) => onDiscBaht(i, v === "" ? 0 : v)} /></td>}
+                      <td className="c-x font-medium num"><span className="mr-1 text-xs font-normal text-faint md:hidden">{lineTotalHeader(effVatMode)}</span>{fmt(itemTotal(qn(it.quantity), priceOf(it), isPC ? 0 : it.discBaht))}</td>
+                      <td className="c-d"><TextBtn tone="crit" onClick={() => removeItem(i)} title="ลบรายการนี้">✕</TextBtn></td>
                     </tr>
                   ))}
                 </tbody>

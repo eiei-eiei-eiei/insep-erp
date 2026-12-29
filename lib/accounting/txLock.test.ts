@@ -73,9 +73,9 @@ describe("systemTxLock", () => {
 
   it("จอค้นบิลใช้ตัวตัดสินนี้ (อ่านซอร์ส) — ปุ่มเทา ไม่ซ่อน + เหตุผลบนจอ", () => {
     const src = read("app/(app)/accounting/_components/BillsTab.tsx");
-    expect(src).toContain("systemTxLock(r as BillRow)");
-    expect(src).toMatch(/disabled=\{pending \|\| Boolean\(lock\)\}[^\n]*>แก้ไข</);
-    expect(src).toMatch(/disabled=\{pending \|\| Boolean\(lock\)\}[^\n]*>ยกเลิก</);
+    // D244 — ล็อก + สิทธิ์ ตัดสินที่ billRowActions ที่เดียว (พฤติกรรมเทสใน rowActions.test.ts) · จอวาดตามลิสต์
+    expect(src).toContain("billRowActions(r as BillRow, !readOnly)");
+    expect(src).toMatch(/disabled=\{a\.disabled \|\| Boolean\(a\.reason\)\}[^\n]*>\{a\.label\}</);
     expect(src).toMatch(/lock && <span[^>]*>\{lock\}<\/span>/);
   });
 });
@@ -176,7 +176,7 @@ describe("F2-5 / D230 Q3 — แถวที่ล็อกยังแก้ห
     expect(body).toMatch(/select\("ap_ar_status"\)/);
     expect(body).toContain(".update(v.patch)");
     const src = read("app/(app)/accounting/_components/BillsTab.tsx");
-    expect(src).toMatch(/!readOnly && lock && <Button size="sm" onClick=\{\(\) => setMetaRow\(r\)\}/);
+    expect(src).toMatch(/meta: \(\) => setMetaRow\(r\)/); // ปุ่มนี้โผล่เฉพาะบิลที่ล็อก + มีสิทธิ์ (rowActions.test.ts)
     expect(src).toContain("updateLockedTxMetaAction(row.tx_id, { category, description, ...(account !== origAcc ? { accountName: account } : {}) })");
     // บิลค้าง: ไม่โชว์ตัวเลือกบัญชี + บอกเหตุผล (D83)
     expect(src).toMatch(/apArOpen\s*\?\s*<p[^>]*>\{LOCKED_META_ACCOUNT_OPEN\}<\/p>/);
@@ -192,10 +192,10 @@ describe("D230 — แท็บลูกหนี้-เจ้าหนี้: �
   });
   it("จอใช้ตัวตัดสินนี้ · ปุ่มยกเลิก disabled + เหตุผลบนจอ · ปุ่มชำระไม่ผูกกับ lock (อ่านซอร์ส)", () => {
     const src = read("app/(app)/accounting/_components/ApArTab.tsx");
-    expect(src).toContain("const voidLock = apArVoidLock(r)");
-    expect(src).toMatch(/tone="danger" disabled=\{Boolean\(voidLock\)\}[^\n]*>ยกเลิก</);
-    expect(src).toMatch(/voidLock && <p[^>]*>\{voidLock\}<\/p>/);
-    expect(src).not.toMatch(/disabled=\{[^}]*voidLock[^}]*\}[^\n]*>ชำระ</);
+    // D244 — apArRowActions เป็นคนตัดสิน (ยกเลิก = reason · ชำระไม่มี reason — เทสใน rowActions.test.ts)
+    expect(src).toContain("apArRowActions(r, canWrite)");
+    expect(src).toMatch(/disabled=\{a\.disabled \|\| Boolean\(a\.reason\)\}[^\n]*>\{a\.label\}</);
+    expect(src).toMatch(/lock && <p[^>]*>\{lock\}<\/p>/);
     const data = read("app/(app)/accounting/data.ts");
     expect(data).toMatch(/source: \(r as unknown as \{ source\?: string \| null \}\)\.source \?\? ""/);
   });
