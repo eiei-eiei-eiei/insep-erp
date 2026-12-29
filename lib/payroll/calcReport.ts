@@ -431,7 +431,8 @@ export function buildCalcReport(
         config.components,
         rates,
         config.settings,
-        { workDaysStd: n(period.workDaysStd), monthOfYear: period.month, yearBE: String(period.year + 543) },
+        // ★ D242: ใช้ยอดสะสมที่แช่ไว้ — งวดที่บันทึกก่อน D242 ไม่มี = เทียบด้วยสูตรเดิมของตอนนั้น
+        { workDaysStd: n(period.workDaysStd), monthOfYear: period.month, yearBE: String(period.year + 543), tax: line.tax?.ctx },
         config.variables,
       );
       isStale = calcLineDiffers(line, live);

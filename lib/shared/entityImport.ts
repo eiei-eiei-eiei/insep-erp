@@ -88,7 +88,7 @@ export const IMPORT_KINDS: Record<ImportKind, ImportKindDef> = {
         label: "รายการรายได้/รายหัก",
         copies: [
           "code", "name", "kind", "method", "amount", "rate", "multiplier", "tiers",
-          "input_keys", "input_agg", "group_codes", "taxable", "sso_base", "ot_base", "prorate_base",
+          "input_keys", "input_agg", "group_codes", "taxable", "sso_base", "ot_base", "prorate_base", "regular",
           "variable_code", "wage_types", "sort", "active",
         ],
       },

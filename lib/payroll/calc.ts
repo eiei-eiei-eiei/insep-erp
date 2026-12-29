@@ -1,5 +1,6 @@
 import { ssoContribution, ssoWageBase } from "./sso";
 import { computeAnnualTax, monthlyWht } from "./tax";
+import { computePeriodTax, isRegularPay } from "./taxYear";
 import type {
   Employee,
   PayComponent,
@@ -9,6 +10,7 @@ import type {
   PayrollSettings,
   PeriodContext,
   PeriodInputs,
+  TaxDetail,
   PayVariable,
   VarSource,
   WageType,
@@ -269,11 +271,22 @@ export function calcPayrollLine(
   const sso = ssoContribution(ssoWage, rates, emp.ssoExempt);
 
   // ── ขั้น 5: ภาษีหัก ณ ที่จ่าย — override > fixed > auto ──────────────────────
+  //    ★ D242: มียอดสะสมของปี (ctx.tax) = สูตร ป.96/2543 · ไม่มี = สูตรเดิม (เทียบข้อมูลที่ย้ายจากแอปเก่าเท่านั้น)
   let wht = 0;
+  let tax: TaxDetail | undefined;
+  if (emp.whtMode === "auto" && ctx.tax) {
+    const regular = baseAmount + earnItems.reduce((s, i) => {
+      const c = byCode.get(i.code);
+      return s + (c?.taxable && isRegularPay(c) ? i.amount : 0);
+    }, 0);
+    tax = computePeriodTax({ regular, special: taxableIncome - regular, sso }, emp, rates, ctx.yearBE, ctx.tax);
+  }
   if (inputs.whtOverride != null && Number.isFinite(Number(inputs.whtOverride))) {
     wht = Math.round(Number(inputs.whtOverride));
   } else if (emp.whtMode === "fixed") {
     wht = Math.round(n(emp.whtFixed));
+  } else if (tax) {
+    wht = tax.wht;
   } else if (emp.whtMode === "auto") {
     const { annualTax } = computeAnnualTax(taxableIncome, emp, rates, ctx.yearBE);
     wht = monthlyWht(annualTax, ctx.monthOfYear);
@@ -309,6 +322,7 @@ export function calcPayrollLine(
     net,
     // ค่าตัวแปรกลางที่คำนวณได้ในงวดนี้ — เก็บไว้ให้ตรวจย้อนหลังว่าอัตราที่ใช้คือเท่าไร
     variables: Object.fromEntries(vars),
+    ...(tax ? { tax } : {}),
   };
 }
 

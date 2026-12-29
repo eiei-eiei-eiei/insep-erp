@@ -16,6 +16,8 @@ import type {
 } from "@/lib/payroll/types";
 import { getPayrollConfig, getPeriodDetail, getEmployees, type EmployeeRow, type PeriodRow } from "./data";
 import { carriedValues, employeeForCalc } from "@/lib/payroll/periodView";
+import { allowanceError } from "@/lib/payroll/allowance";
+import { periodContext, type TaxPriorRow } from "@/lib/payroll/taxYear";
 import {
   WORK_DAY_RULE_CODE, WORK_DAY_RULE_NAME, WORK_DAY_WAGE_TYPES, resolveWorkDays, storedOverride, workDayRuleError,
 } from "@/lib/payroll/workDays";
@@ -142,6 +144,7 @@ export async function savePayComponentAction(entityId: string, c: PayComponent):
     wage_types: c.wageTypes ?? [],
     taxable: c.taxable ?? true, sso_base: c.ssoBase ?? false,
     ot_base: c.otBase ?? false, prorate_base: c.prorateBase ?? false,
+    regular: c.regular ?? null,
     variable_code: c.variableCode ?? null,
     sort: c.sort ?? 0, active: c.active ?? true,
   });
@@ -173,6 +176,7 @@ export async function savePayRatesAction(r: PayRates): Promise<SaveResult> {
     pit_brackets: r.pitBrackets,
     personal_allowance: r.personalAllowance,
     expense_rate: r.expenseRate, expense_cap: r.expenseCap,
+    allowance_caps: r.allowanceCaps ?? null,
   });
   if (error) return fail(mapDbError(error));
   revalidatePath("/payroll");
@@ -315,6 +319,8 @@ export async function saveEmployeeAction(entityId: string, e: Partial<EmployeeRo
   // เลขบัตรประชาชน: เก็บเฉพาะตัวเลข · ระบบเดิมไม่เช็คเลย ทำให้ 50ทวิ ออกมาเลขไม่ครบ
   const nid = (e.nationalId ?? "").replace(/\D/g, "");
   if (nid && nid.length !== 13) return fail("เลขประจำตัวประชาชนต้องมี 13 หลัก");
+  const allowErr = allowanceError(e.taxAllowances);
+  if (allowErr) return fail(allowErr);
 
   const row = {
     name: e.name.trim(),
@@ -505,8 +511,9 @@ export async function savePeriodLinesAction(entityId: string, periodId: string, 
   if (err) return fail(err);
   // D197 — อ่านงวดไม่ได้ = getPeriodDetail throw · แปลงเป็นข้อความบนจอ (throw ใน server action ข้อความหายตอน production)
   let period: PeriodRow | null;
+  let taxPrior: TaxPriorRow[];
   try {
-    ({ period } = await getPeriodDetail(entity, periodId));
+    ({ period, taxPrior } = await getPeriodDetail(entity, periodId));
   } catch (e) {
     return fail((e as Error).message);
   }
@@ -530,7 +537,7 @@ export async function savePeriodLinesAction(entityId: string, periodId: string, 
     // 🚨 server คิดวันทำงานเอง ไม่เชื่อค่าจากหน้าจอ · รายเดือนเต็มไม่มีค่าแก้รายคน
     const workDaysOverride = r.wageType === "monthly" ? null : ln.workDaysOverride;
     const workDays = resolveWorkDays(r.wageType, cfg.workDayRules, period.workDaysStd, ln.values, workDaysOverride);
-    const result = calcLine(r, workDays, ln, cfg.components, cfg.variables, rates, cfg.settings, period.year, period.month, period.workDaysStd);
+    const result = calcLine(r, workDays, ln, cfg.components, cfg.variables, rates, cfg.settings, period, taxPrior);
     const { error } = await supabase.from("payroll_items").update({
       inputs: { workDays, workDaysOverride, values: ln.values, manual: ln.manual, whtOverride: ln.whtOverride },
       computed: result.line as unknown as Record<string, unknown>,
@@ -647,9 +654,8 @@ function calcLine(
   variables: PayVariable[],
   rates: PayRates,
   settings: PayrollSettings,
-  year: number,
-  month: number,
-  workDaysStd: number,
+  period: PeriodRow,
+  taxPrior: TaxPriorRow[],
 ) {
   // 🚨 ประกอบด้วยตัวเดียวกับฝั่งพรีวิว — ห้ามเขียนซ้ำที่นี่อีก (ดูเหตุผลใน employeeForCalc)
   const emp = employeeForCalc(r);
@@ -659,7 +665,7 @@ function calcLine(
     components,
     rates,
     settings,
-    { workDaysStd, monthOfYear: month, yearBE: String(year + 543) },
+    periodContext(period, r, taxPrior, components),
     variables,
   );
   return { line, ssoEmployer: ssoEmployerContribution(line.ssoWageBase, rates, emp.ssoExempt) };

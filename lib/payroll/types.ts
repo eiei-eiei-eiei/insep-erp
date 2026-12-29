@@ -91,6 +91,11 @@ export type PayComponent = {
   otBase?: boolean;
   /** เข้าฐานที่เอาไป prorate ตามวันมาทำงาน */
   prorateBase?: boolean;
+  /**
+   * จ่ายประจำทุกเดือนไหม — ใช้คิดภาษี (D242): ประจำ = คูณจำนวนงวดของปี · ไม่ประจำ (โบนัส/OT) = นับครั้งเดียว
+   * null/ไม่ระบุ = ให้ระบบตัดสินจากวิธีคิด (`isRegularPay` ใน lib/payroll/taxYear)
+   */
+  regular?: boolean | null;
 
   sort?: number;
   active?: boolean;
@@ -231,8 +236,31 @@ export type Employee = {
   taxAllowances?: Record<string, TaxAllowance>;
 };
 
-/** ค่าลดหย่อนของลูกจ้าง 1 คนในปีภาษีหนึ่ง (จาก ล.ย.01 ที่ลูกจ้างยื่นให้นายจ้าง) */
+/**
+ * ค่าลดหย่อนของลูกจ้าง 1 คนในปีภาษีหนึ่ง (จาก ล.ย.01 ที่ลูกจ้างยื่นให้นายจ้าง)
+ * ★ `v: 2` (D242) = กรอกเป็นจำนวนคน · ไม่มี `v` = ข้อมูลเดิมที่เก็บเป็นยอดเงิน (spouse/child/parent/otherIncome)
+ *   อ่านผ่าน `normalizeAllowance()` เสมอ ห้ามอ่านช่องดิบเอง
+ */
 export type TaxAllowance = {
+  v?: 2;
+  spouseNoIncome?: boolean;
+  children?: number;
+  childrenPlus?: number;
+  parents?: number;
+  disabled?: number;
+  insHealthParent?: number;
+  pension?: number;
+  pvd?: number;
+  rmf?: number;
+  esg?: number;
+  homeLoan?: number;
+  donation?: number;
+  donation2x?: number;
+  /** เงินพิเศษที่คาดว่าจะได้ทั้งปี (โบนัส) — เฉลี่ยภาษีไว้ล่วงหน้า · งวดสุดท้ายใช้ยอดจริงแทน */
+  expectedBonus?: number;
+  /** ยอดที่กิจการนี้จ่ายในปีนี้แต่ไม่อยู่ในระบบ (เริ่มใช้แอปกลางปี) */
+  outside?: { income: number; sso: number; wht: number };
+  // ── ช่องร่วม / ช่องเดิม ──
   /** ไม่ระบุ = ใช้ค่าลดหย่อนส่วนตัวจาก PayRates */
   personal?: number;
   spouse?: number;
@@ -269,6 +297,32 @@ export type PayRates = {
   /** อัตราหักค่าใช้จ่ายเงินได้ 40(1) (50 = 50%) */
   expenseRate: number;
   expenseCap: number;
+  /** เพดานค่าลดหย่อน (D242) — ช่องที่ไม่ตั้ง = ค่ามาตรฐานใน lib/payroll/allowance */
+  allowanceCaps?: Partial<AllowanceCaps>;
+};
+
+/** เพดานค่าลดหย่อนตามกฎหมาย (บาท · ช่องที่ลงท้าย Pct เป็น %) */
+export type AllowanceCaps = {
+  spouse: number;
+  child: number;
+  childPlus: number;
+  parent: number;
+  parentMax: number;
+  disabled: number;
+  insHealth: number;
+  insLifeHealth: number;
+  insHealthParent: number;
+  pensionPct: number;
+  pension: number;
+  pvdPct: number;
+  pvd: number;
+  rmfPct: number;
+  rmf: number;
+  retireGroup: number;
+  esgPct: number;
+  esg: number;
+  homeLoan: number;
+  donationPct: number;
 };
 
 /** ค่าตั้งระดับบริษัทที่มีผลต่อการคำนวณ */
@@ -299,6 +353,54 @@ export type PeriodContext = {
   monthOfYear: number;
   /** ปีภาษี พ.ศ. — คีย์ของ employee.taxAllowances */
   yearBE: string;
+  /**
+   * ยอดสะสมของปี (D242) — มี = คิดภาษีตามสูตร ป.96/2543 · ไม่มี = สูตรเดิม (ใช้เทียบข้อมูลที่ย้ายจากแอปเก่าเท่านั้น)
+   * 🚨 ผู้เรียกในแอปต้องประกอบ context ด้วย `periodContext()` ใน lib/payroll/taxYear ที่เดียว
+   */
+  tax?: TaxYearContext;
+};
+
+/** ยอดสะสมก่อนงวดนี้ของปีภาษีเดียวกัน */
+export type TaxPrior = { regular: number; special: number; sso: number; wht: number };
+
+export type TaxYearContext = {
+  /** จำนวนงวดที่จ่ายในปีนี้ (12 · เข้า/ออกกลางปี = เฉพาะเดือนที่อยู่) */
+  periods: number;
+  /** งวดสุดท้ายของปี หรืองวดที่พ้นสภาพ */
+  isFinal: boolean;
+  prior: TaxPrior;
+  /** เดือนก่อนหน้าที่ไม่มียอดในระบบ */
+  missingMonths: number[];
+  /** เดือนก่อนหน้าที่ยังเป็นงวดร่าง (ยอดยังเปลี่ยนได้) */
+  draftMonths: number[];
+};
+
+/** ที่มาของยอดภาษีงวดนี้ — แช่ลง payroll_items.computed.tax (D242) */
+export type TaxDetail = {
+  /** monthly = เฉลี่ยตามงวด · final = ปรับให้เท่าภาษีจริงทั้งปี · final_incomplete = ยอดก่อนหน้าไม่ครบ ปรับไม่ได้ */
+  mode: "monthly" | "final" | "final_incomplete";
+  yearBE: string;
+  /** กรอกค่าลดหย่อนของปีนี้แล้วหรือยัง */
+  allowanceEntered: boolean;
+  ctx: TaxYearContext;
+  regular: number;
+  special: number;
+  sso: number;
+  expectedBonus: number;
+  /** เงินได้ทั้งปีที่ใช้คิด (monthly = ประมาณการ · final = ยอดจริง) */
+  annualIncome: number;
+  annualSso: number;
+  expense: number;
+  allowances: { key: string; label: string; entered: number; used: number }[];
+  allowanceTotal: number;
+  netTaxable: number;
+  annualTax: number;
+  regularWht: number;
+  specialWht: number;
+  /** ยอดที่ระบบคิดได้ (ก่อนพิมพ์ทับ) */
+  wht: number;
+  /** หักเกินไปแล้วเท่าไรทั้งที่งวดนี้หัก 0 — พนักงานขอคืนตอนยื่นแบบ */
+  overWithheld: number;
 };
 
 /** 1 บรรทัดของผลคำนวณที่แจกแจงแล้ว */
@@ -345,4 +447,6 @@ export type PayrollLine = {
   net: number;
   /** ค่าตัวแปรกลางที่คำนวณได้ในงวดนี้ (เก็บไว้ตรวจย้อนหลังว่าอัตราที่ใช้คือเท่าไร) */
   variables: Record<string, number>;
+  /** ที่มาของภาษี (D242) — มีเฉพาะคนที่ตั้ง "คำนวณอัตโนมัติ" · งวดที่บันทึกก่อน D242 ไม่มี */
+  tax?: TaxDetail;
 };

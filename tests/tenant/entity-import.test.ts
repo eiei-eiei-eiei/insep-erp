@@ -109,6 +109,7 @@ beforeAll(async () => {
   must("รายการ A", await db.from("pay_components").insert({
     ...a, code: "ot_pay", name: "ทดสอบ ค่าโอที", kind: "earning", method: "variable", variable_code: "hourly_rate",
     input_keys: ["ot"], multiplier: 1.5, group_codes: ["ทดสอบ กลุ่มA"], wage_types: ["monthly"], sort: 2,
+    regular: true, // D242 — ต่างจากค่าที่ระบบเดา (variable = จ่ายเป็นครั้ง) ⇒ ถ้าไม่ถูกคัดลอก เทสเทียบคอลัมน์แดง
   }));
   must("ขา A", await db.from("pay_post_legs").insert({
     ...a, code: "net", name: "ทดสอบ สุทธิ", amount_source: "net", split_by_employee: true, category: "ทดสอบ เงินเดือน",

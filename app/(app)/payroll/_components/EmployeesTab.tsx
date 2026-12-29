@@ -5,7 +5,10 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, Field, NumBox, SaveButton, Select, TextInput, TextBtn, useSaver, Empty, Modal, ModalCancel, SearchInput } from "@/lib/shared/ui";
 import { WAGE_LABEL, wageSwitchWarning, wageUnit } from "@/lib/payroll/workDays";
+import { allowanceYearsMissing } from "@/lib/payroll/allowance";
+import { bangkokDateISO } from "@/lib/shared/datetime";
 import { saveEmployeeAction } from "../actions";
+import { TaxAllowanceEditor } from "./TaxAllowanceEditor";
 import type { EmployeeRow } from "../data";
 import type { PayrollConfig } from "./PayrollApp";
 import { Button } from "@/lib/shared/page";
@@ -26,6 +29,7 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
   const { entityId } = useScreenEntity();
   const [edit, setEdit] = useState<Partial<EmployeeRow> | null>(null);
   const [q, setQ] = useState("");
+  const today = bangkokDateISO();
 
   // 🪤 เก็บรายชื่อเป็น state แล้วอัปเดตทันทีหลังบันทึก
   //    เดิมอ่านจาก prop ตรง ๆ + พึ่ง router.refresh() อย่างเดียว → คนที่เพิ่งเพิ่มไม่ขึ้นในลิสต์
@@ -88,7 +92,12 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
                   <td>{e.groupCode ?? "—"}</td>
                   <td>{WAGE_LABEL[e.wageType]}</td>
                   <td className="num">{e.baseWage.toLocaleString()} <span className="text-xs text-faint">{wageUnit(e.wageType)}</span></td>
-                  <td>{WHT_LABEL[e.whtMode]}</td>
+                  <td>
+                    {WHT_LABEL[e.whtMode]}
+                    {e.active && allowanceYearsMissing(e, today).length > 0 && (
+                      <div className="text-xs text-warn">ยังไม่กรอกลดหย่อน {allowanceYearsMissing(e, today).join(", ")}</div>
+                    )}
+                  </td>
                   <td>{e.active ? "ทำงานอยู่" : "พ้นสภาพ"}</td>
                   <td>
                     <TextBtn tone="inherit" onClick={() => setEdit(e)} className="text-muted hover:underline">แก้</TextBtn>
@@ -177,11 +186,12 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
             </div>
 
             {edit.whtMode === "auto" && (
-              <p className="mt-3 rounded-lg bg-raised px-3 py-2 text-xs text-muted">
-                คำนวณอัตโนมัติใช้วิธีประมาณการทั้งปีจาก<b>ค่าจ้างประจำ</b> แล้วเฉลี่ยลงแต่ละงวด —
-                ยังไม่รวม OT/โบนัสที่ยังไม่เกิด (ปกติของวิธีนี้ · ส่วนต่างไปจบตอนลูกจ้างยื่นภาษีเอง) ·
-                ค่าลดหย่อนรายคนกรอกได้ในรอบถัดไป ตอนนี้ใช้ค่าลดหย่อนส่วนตัวจากชุดอัตรา
-              </p>
+              <TaxAllowanceEditor
+                value={edit.taxAllowances ?? {}}
+                onChange={(v) => set("taxAllowances", v)}
+                rates={config.rates}
+                today={today}
+              />
             )}
 
         </Modal>

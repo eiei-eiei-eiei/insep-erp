@@ -3,7 +3,9 @@
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Field, IconBtn, NumBox, SaveButton, Select, SuggestInput, TextInput, useSaver, Modal, ModalCancel, useConfirm, TextBtn, ToggleChip } from "@/lib/shared/ui";
+import { Field, IconBtn, NumBox, SaveButton, Select, SuggestInput, TextInput, useSaver, Modal, ModalCancel, useConfirm, TextBtn, ToggleChip, Help } from "@/lib/shared/ui";
+import { CAP_KEYS, CAP_LABEL, DEFAULT_ALLOWANCE_CAPS, hasOwnCaps } from "@/lib/payroll/allowance";
+import { isRegularPay } from "@/lib/payroll/taxYear";
 import { ListEmpty, ListRow, SettingsCard, SettingsList, SettingsShell } from "@/lib/shared/settings";
 import { IconEdit, IconPlus, IconTrash } from "@/lib/shared/icons";
 import type {
@@ -702,6 +704,7 @@ function Formulas({ config, employees }: { config: PayrollConfig; employees: Emp
           c.ssoBase ? "ปกส." : null,
           c.otBase ? "ฐานตัวแปร" : null,
           c.prorateBase ? "prorate" : null,
+          c.taxable && c.kind === "earning" ? (isRegularPay(c) ? "จ่ายประจำ" : "จ่ายเป็นครั้ง") : null,
         ].filter(Boolean).join(", ");
         return (
           <ListRow
@@ -1021,7 +1024,25 @@ function CompForm({
             <input type="checkbox" checked={c.prorateBase ?? false} onChange={(e) => set("prorateBase", e.target.checked)} />
             รวมกับค่าจ้างฐานแล้วลดตามวันมาทำงาน
           </label>
+          {c.kind === "earning" && c.taxable && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={isRegularPay(c)}
+                disabled={c.prorateBase}
+                onChange={(e) => set("regular", e.target.checked)}
+              />
+              จ่ายประจำทุกเดือน
+              <Help>
+                ใช้คิดภาษีหัก ณ ที่จ่าย: จ่ายประจำ (ค่าตำแหน่ง ค่าที่พัก) ระบบคูณเป็นเงินได้ทั้งปี ·
+                จ่ายเป็นครั้ง (โบนัส ค่าล่วงเวลา) นับเฉพาะยอดที่จ่ายจริง
+              </Help>
+            </label>
+          )}
         </div>
+        {c.kind === "earning" && c.taxable && c.prorateBase && (
+          <p className="mt-2 text-xs text-faint">รายการที่รวมกับค่าจ้างฐานนับเป็นจ่ายประจำเสมอ</p>
+        )}
       </div>
 
       <label className="mt-3 flex items-center gap-2 text-sm">
@@ -1315,6 +1336,31 @@ function Rates({ config }: { config: PayrollConfig }) {
           <BracketEditor brackets={form.pitBrackets ?? []} onChange={(b) => set("pitBrackets", b)} />
         </Field>
       </div>
+
+      <details className="mt-3 rounded-lg bg-raised p-3">
+        <summary className="cursor-pointer text-sm font-medium text-ink pointer-coarse:min-h-[44px]">
+          เพดานค่าลดหย่อน {hasOwnCaps(form) ? "(ตั้งไว้แล้ว)" : "(ใช้ค่ามาตรฐานของระบบ)"}
+        </summary>
+        <p className="mb-3 mt-2 text-xs text-warn">
+          🚨 ค่ามาตรฐานของระบบยังไม่ได้ยืนยันกับประกาศของกรมสรรพากร ให้ผู้ทำบัญชีตรวจก่อนใช้ ·
+          ช่องที่เว้นว่างใช้ค่ามาตรฐาน (ตัวเลขจาง)
+        </p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {CAP_KEYS.map((k) => (
+            <Field key={k} label={CAP_LABEL[k]}>
+              <NumBox
+                value={form.allowanceCaps?.[k] ?? ""}
+                placeholder={DEFAULT_ALLOWANCE_CAPS[k].toLocaleString()}
+                onChange={(v) => {
+                  const caps = { ...form.allowanceCaps };
+                  if (v === "") delete caps[k]; else caps[k] = v;
+                  set("allowanceCaps", Object.keys(caps).length ? caps : undefined);
+                }}
+              />
+            </Field>
+          ))}
+        </div>
+      </details>
 
       <div className="mt-3 flex flex-wrap gap-2">
         <SaveButton

@@ -1,11 +1,13 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { mustRead } from "@/lib/shared/dbError";
+import { fetchAllRows } from "@/lib/shared/paginate";
 import { PAYROLL_SETTING_KINDS, readSettings } from "@/lib/shared/entitySettings";
 import type { ReportSource } from "@/lib/payroll/report";
 import { countsForFiling, keepFiledItems } from "@/lib/payroll/filings";
 import type { FilingItem, FilingEmployee, PeriodFilingStatus } from "@/lib/payroll/filings";
 import type { FilingEntity } from "@/lib/payroll/filingHtml";
+import type { TaxPriorRow } from "@/lib/payroll/taxYear";
 import type {
   Employee,
   PayComponent,
@@ -179,9 +181,11 @@ export async function getPeriodDetail(entityId: string, periodId: string): Promi
   items: ItemRow[];
   /** กิจการของงวด — หัวสลิปเงินเดือน (ชื่อ/ที่อยู่/เลขผู้เสียภาษี) · null = อ่านไม่สำเร็จ */
   entity: FilingEntity | null;
+  /** บรรทัดของงวดก่อนหน้าในปีเดียวกัน — ยอดสะสมที่ใช้คิดภาษี (D242) */
+  taxPrior: TaxPriorRow[];
 }> {
   const supabase = await createClient();
-  const [p, it] = await Promise.all([
+  const [p, it, taxPrior] = await Promise.all([
     supabase
       .from("payroll_periods")
       .select("period_id, entity_id, year, month, work_days_std, pay_date, status, post_state")
@@ -189,6 +193,7 @@ export async function getPeriodDetail(entityId: string, periodId: string): Promi
       .eq("period_id", periodId)
       .maybeSingle(),
     supabase.from("payroll_items").select("*").eq("entity_id", entityId).eq("period_id", periodId).order("emp_id"),
+    getTaxPrior(supabase, entityId, periodId),
   ]);
   const pr = mustRead(p, "งวดเงินเดือน");
   const period = pr ? toPeriod(pr) : null;
@@ -207,7 +212,44 @@ export async function getPeriodDetail(entityId: string, periodId: string): Promi
     period,
     items: items.map(toItem),
     entity,
+    taxPrior,
   };
+}
+
+/**
+ * บรรทัดของงวดก่อนหน้าในปีภาษีเดียวกัน (กิจการเดียวกัน) — D242
+ * 🚨 อ่านไม่ได้/ไม่ครบต้อง throw — ยอดสะสมขาด = ภาษีเดือน ธ.ค. ผิดโดยไม่มีอะไรฟ้อง
+ * ★ รหัสงวดเป็น PR-YYYY-MM เรียงตามตัวอักษรได้
+ */
+async function getTaxPrior(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  entityId: string,
+  periodId: string,
+): Promise<TaxPriorRow[]> {
+  const year = /^PR-(\d{4})-\d{2}$/.exec(periodId)?.[1];
+  if (!year) return [];
+  const like = `PR-${year}-%`;
+  const [per, rows] = await Promise.all([
+    supabase.from("payroll_periods").select("period_id, status")
+      .eq("entity_id", entityId).like("period_id", like).lt("period_id", periodId),
+    fetchAllRows<any>(async (from, to) => // eslint-disable-line @typescript-eslint/no-explicit-any
+      supabase.from("payroll_items").select("period_id, emp_id, base_amount, sso, wht, computed", { count: "exact" })
+        .eq("entity_id", entityId).like("period_id", like).lt("period_id", periodId)
+        .order("period_id").order("emp_id").range(from, to),
+      { label: "ยอดเงินเดือนงวดก่อนหน้า" }),
+  ]);
+  const statusOf = new Map(
+    mustRead(per, "สถานะงวดก่อนหน้า").map((r) => [r.period_id as string, r.status as TaxPriorRow["status"]]),
+  );
+  return rows.map((r) => ({
+    empId: r.emp_id,
+    month: Number(String(r.period_id).slice(8, 10)),
+    status: statusOf.get(r.period_id) ?? "draft",
+    baseAmount: Number(r.base_amount),
+    sso: Number(r.sso),
+    wht: Number(r.wht),
+    computed: r.computed ?? {},
+  }));
 }
 
 /** รวมค่าซ้ำ ตัดค่าว่าง แล้วเรียงแบบไทย */
@@ -249,6 +291,7 @@ function toComponent(r: any): PayComponent {
     ssoBase: r.sso_base,
     otBase: r.ot_base,
     prorateBase: r.prorate_base,
+    regular: r.regular ?? null,
     variableCode: r.variable_code ?? undefined,
     sort: r.sort,
     active: r.active,
@@ -297,6 +340,7 @@ function toRates(r: any): PayRates {
     personalAllowance: Number(r.personal_allowance),
     expenseRate: Number(r.expense_rate),
     expenseCap: Number(r.expense_cap),
+    allowanceCaps: r.allowance_caps ?? undefined,
   };
 }
 

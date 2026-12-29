@@ -15,6 +15,8 @@ import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { notInPeriodReason } from "@/lib/payroll/employment";
 import { formulaWorkDays, overrideFromInput, resolveWorkDays, ruleOf, storedOverride, workDayCaption } from "@/lib/payroll/workDays";
 import type { PayrollLine } from "@/lib/payroll/types";
+import { groupTaxWarnings, periodContext, type TaxPriorRow } from "@/lib/payroll/taxYear";
+import { TaxDetailModal } from "./TaxDetailModal";
 import {
   createPeriodAction,
   savePeriodLinesAction,
@@ -70,6 +72,10 @@ export function PeriodTab({
   const [items, setItems] = useState<ItemRow[]>([]);
   /** กิจการของงวด — หัวสลิป · null = อ่านไม่สำเร็จ (ปุ่มพิมพ์บอกผู้ใช้เอง) */
   const [entity, setEntity] = useState<FilingEntity | null>(null);
+  /** ยอดงวดก่อนหน้าของปีเดียวกัน — ใช้คิดภาษีสะสม (D242) */
+  const [taxPrior, setTaxPrior] = useState<TaxPriorRow[]>([]);
+  /** คนที่เปิดดูที่มาของภาษี */
+  const [taxOf, setTaxOf] = useState<string | null>(null);
   const [draft, setDraft] = useState<Record<string, LineInput>>({});
   /** ค่าที่โหลดมาตอนเปิดงวด/หลังบันทึก — ไว้เทียบว่ามีอะไรแก้ค้าง (D173 งานค้าง ข้อ 1) */
   const [baseline, setBaseline] = useState<Record<string, LineInput>>({});
@@ -97,6 +103,7 @@ export function PeriodTab({
       shownId.current = id;
       setPeriod(d.period);
       setItems(d.items);
+      setTaxPrior(d.taxPrior);
       setEntity(d.entity);
       // ★ D151 — ฟอร์มด้านบนต้องเป็นค่าของงวดที่เลือก ไม่งั้นกด "เติมพนักงาน" แล้ววันมาตรฐาน
       //   กับวันจ่ายของงวดถูกเขียนทับด้วยค่าปริยายของฟอร์มโดยไม่รู้ตัว
@@ -124,6 +131,7 @@ export function PeriodTab({
         shownId.current = null;
         setPeriod(null);
         setItems([]);
+        setTaxPrior([]);
         setEntity(null);
         setDraft({});
         setBaseline({});
@@ -169,19 +177,20 @@ export function PeriodTab({
       const d = draft[it.empId];
       if (!d) continue;
       const emp = empOf(it, employees);
-      if (!emp) continue;
+      const row = employees.find((e) => e.empId === it.empId);
+      if (!emp || !row) continue;
       out[it.empId] = calcPayrollLine(
         emp,
         { workDays: days[it.empId] ?? 0, values: d.values, manual: d.manual, whtOverride: d.whtOverride },
         config.components,
         rates,
         config.settings,
-        { workDaysStd: period.workDaysStd, monthOfYear: period.month, yearBE: String(period.year + 543) },
+        periodContext(period, row, taxPrior, config.components),
         config.variables,
       );
     }
     return out;
-  }, [items, draft, days, period, rates, config, employees]);
+  }, [items, draft, days, period, rates, config, employees, taxPrior]);
 
   /**
    * ค่าที่ "เอาไปแสดง" — ตัดสินจาก **สถานะของงวด** ไม่ใช่ว่าเคยบันทึกไว้หรือยัง
@@ -217,6 +226,14 @@ export function PeriodTab({
   }, [items, shown]);
 
   const drifted = Object.keys(storedDiff).length;
+
+  /** เรื่องภาษีที่ต้องตรวจก่อนบันทึก — เฉพาะงวดที่ยังแก้ได้ */
+  const taxNotes = useMemo(
+    () => (locked ? [] : groupTaxWarnings(items.map((it) => ({ name: nameOf(it, employees), tax: shown[it.empId]?.tax })))),
+    [locked, items, employees, shown],
+  );
+  const taxItem = taxOf ? items.find((it) => it.empId === taxOf) : undefined;
+  const taxLine = taxOf ? shown[taxOf] : undefined;
 
   const totals = useMemo(() => {
     const v = Object.values(shown);
@@ -352,6 +369,9 @@ export function PeriodTab({
   return (
     <div className="space-y-4">
       {confirmNode}
+      {taxItem && taxLine?.tax && (
+        <TaxDetailModal name={nameOf(taxItem, employees)} tax={taxLine.tax} charged={taxLine.wht} onClose={() => setTaxOf(null)} />
+      )}
       <Card title="เลือก / สร้างงวด">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
           <Field label="งวดที่มีอยู่">
@@ -410,7 +430,8 @@ export function PeriodTab({
           {drifted > 0 && (
             <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
               ⚠ มี <b>{drifted}</b> คนที่ยอด<b>ยังไม่ตรงกับที่บันทึกไว้</b> —
-              เกิดจากแก้เกณฑ์การคำนวณ หรือแก้ข้อมูลในทะเบียนพนักงาน (เงินเดือน / ชนิดค่าจ้าง) หลังบันทึกงวดนี้
+              เกิดจากแก้เกณฑ์การคำนวณ แก้ข้อมูลในทะเบียนพนักงาน (เงินเดือน / ชนิดค่าจ้าง / ค่าลดหย่อน)
+              หรือแก้งวดก่อนหน้าของปีเดียวกัน หลังบันทึกงวดนี้
               <br />
               {locked ? (
                 <>
@@ -444,6 +465,15 @@ export function PeriodTab({
                   <span className="ml-1">แล้วกด <b>คำนวณ &amp; บันทึก</b></span>
                 </>
               )}
+            </div>
+          )}
+
+          {!loading && taxNotes.length > 0 && (
+            <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
+              ⚠ ภาษีหัก ณ ที่จ่ายที่ต้องตรวจก่อนบันทึก
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {taxNotes.map((g) => <li key={g.text}><b>{g.names.join(", ")}</b> — {g.text}</li>)}
+              </ul>
             </div>
           )}
 
@@ -529,7 +559,17 @@ export function PeriodTab({
                           </td>
                           <td className="num">{fmt(l?.gross ?? it.gross)}</td>
                           <td className="num">{fmt(l?.sso ?? it.sso)}</td>
-                          <td className="num">{fmt(l?.wht ?? it.wht)}</td>
+                          <td className="num">
+                            {fmt(l?.wht ?? it.wht)}
+                            {l?.tax && l.tax.wht !== l.wht && (
+                              <div className="text-xs text-faint">ระบบคิดได้ {fmt(l.tax.wht)}</div>
+                            )}
+                            {l?.tax && (
+                              <TextBtn onClick={() => setTaxOf(it.empId)} tone="brand" className="block w-full text-right text-xs hover:underline">
+                                ที่มา
+                              </TextBtn>
+                            )}
+                          </td>
                           <td className="num font-semibold">
                             {fmt(l?.net ?? it.net)}
                             {/* ★ ต่างจากที่บันทึกไว้ = โชว์ทั้งสองอัน ไม่ให้ต้องเดาว่าเลขไหนคือเลขไหน
