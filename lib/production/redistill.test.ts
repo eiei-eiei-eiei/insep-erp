@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { diluteRowActions } from "./rowActions";
 import {
   nextLotNumber,
   nextRoundNo,
@@ -489,10 +490,13 @@ describe("การต่อสายฝั่งหน้าจอ (อ่า�
   });
 
   it("🚨 แถวปรุงที่มาจากล็อต ต้องแก้/ลบจากแท็บปรุงไม่ได้ (ค่าเดียวมีสองนิยาม — D81/D88)", () => {
+    // ต้องปิดทั้งปุ่มแก้และปุ่มลบ ไม่ใช่ปิดข้างเดียว (D244: จอคอม · ปัด · ⋮ ใช้ลิสต์เดียวกัน)
+    expect(diluteRowActions({ redistill_lot: "S1/69" }, true).map((a) => [a.key, !!a.reason])).toEqual([["edit", true], ["delete", true]]);
+    expect(diluteRowActions({ redistill_lot: null }, true).some((a) => a.reason)).toBe(false);
     const dilute = read("app/(app)/production/_components/DiluteTab.tsx");
-    expect(dilute).toContain("disabled={pending || !!r.redistill_lot}");
-    // ต้องปิดทั้งปุ่มแก้และปุ่มลบ ไม่ใช่ปิดข้างเดียว
-    expect(dilute.split("disabled={pending || !!r.redistill_lot}").length - 1).toBe(2);
+    expect(dilute).toContain("diluteRowActions(r, canWrite)");
+    expect(dilute).toContain("<LogBtns actions={actionsOf(r)} />");
+    expect(read("app/(app)/production/_components/RowKit.tsx")).toContain("disabled={a.disabled || !!a.reason}");
   });
 
   it("ข้อความหมายเหตุที่ลงฟอร์มถูกสร้างจาก lotNoteText ฝั่ง lib เท่านั้น", () => {

@@ -2,7 +2,7 @@
 
 import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
-import { Combobox, useConfirm, TextBtn } from "@/lib/shared/ui";
+import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { useEffect, useState } from "react";
 import { diluteCalc, isFermented } from "@/lib/production/calc";
@@ -13,16 +13,21 @@ import { AbvCalcCard } from "./AbvCalcCard";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { usePhone } from "@/lib/shared/usePhone";
+import { ListCard } from "@/lib/shared/listCard";
+import { diluteRowActions } from "@/lib/production/rowActions";
+import { CardEdit, LogBtns } from "./RowKit";
 
 type RecentDilute = Awaited<ReturnType<typeof getRecentDilutesAction>>[number];
 type EditFields = { date: string; productName: string; bottleSize: string; startVol: string; startAbv: string; water: string; finalVol: string; finalAbv: string; note: string };
 
-export function DiluteTab({ products }: { products: Product[] }) {
+export function DiluteTab({ products, canWrite }: { products: Product[]; canWrite: boolean }) {
   // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
   const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
+  const phone = usePhone();
   const [date, setDate] = useState(todayISO());
   const [productName, setProductName] = useState("");
   const [remaining, setRemaining] = useState<number | null>(null);
@@ -145,36 +150,75 @@ export function DiluteTab({ products }: { products: Product[] }) {
     );
   }
 
+  // ช่องแก้ชุดเดียว ใช้ทั้งแถวตารางจอคอม (กว้างคงที่) และฟอร์มในการ์ดมือถือ (เต็มช่อง)
+  const cell = (w: string) => (phone ? "" : w);
+  const setE = (k: keyof EditFields) => (e: { target: { value: string } }) => setEdit({ ...edit, [k]: e.target.value });
+  const f = {
+    when: <TextInput type="date" value={edit.date} onChange={setE("date")} className={cell("w-36")} />,
+    product: (
+      <Select value={edit.productName} onChange={setE("productName")} className={cell("w-40")}>
+        {!productNames.includes(edit.productName) && edit.productName && <option value={edit.productName}>{edit.productName}</option>}
+        {productNames.map((n) => <option key={n} value={n}>{n}</option>)}
+      </Select>
+    ),
+    bottle: <TextInput value={edit.bottleSize} onChange={setE("bottleSize")} className={cell("mt-1 w-40")} placeholder="ขนาดขวด" />,
+    v1: <NumInput value={edit.startVol} onChange={setE("startVol")} className={cell("w-20 text-right")} />,
+    v2: <NumInput value={edit.finalVol} onChange={setE("finalVol")} className={cell("w-20 text-right")} />,
+    water: <NumInput value={edit.water} onChange={setE("water")} className={cell("mt-1 w-full text-right")} placeholder="น้ำที่เติม" />,
+    c1: <NumInput value={edit.startAbv} onChange={setE("startAbv")} className={cell("w-16 text-right")} />,
+    c2: <NumInput value={edit.finalAbv} onChange={setE("finalAbv")} className={cell("w-16 text-right")} />,
+    note: <TextInput value={edit.note} onChange={setE("note")} />,
+  };
+  const cantSave = pending || !edit.productName;
+  /*
+    🚨 D94 — แถวที่ระบบสร้างจากล็อตกลั่นซ้ำ **แก้/ลบที่นี่ไม่ได้** (เหตุผล + กติกาอยู่ที่ diluteRowActions)
+    🪤 ปุ่มยังอยู่แต่ปิดไว้ + บอกว่าต้องไปกดที่ไหน — ซ่อนปุ่มแย่กว่าปุ่มเทา (D86)
+  */
+  const actionsOf = (r: RecentDilute) => diluteRowActions(r, canWrite).map((a) => ({
+    ...a, disabled: pending,
+    icon: a.key === "edit" ? <IconEdit size={16} /> : <IconTrash size={16} />,
+    onClick: () => (a.key === "edit" ? startEdit(r) : void del(r)),
+  }));
+  const pickProduct = (
+    <Field label="ชื่อสุรา">
+      <Combobox
+        options={productNames.map((n) => ({ value: n, label: n }))}
+        value={productName}
+        onChange={setProductName}
+        placeholder="-- เลือกชื่อสุรา --"
+      />
+    </Field>
+  );
+  const remainText = remaining !== null && (
+    <span className="rounded-lg bg-raised px-3 py-1 text-sm text-muted">
+      คงเหลือรอปรุง: <b>{remaining.toFixed(2)}</b> ล.
+    </span>
+  );
+
   return (
     <div className="space-y-5">
       {confirmNode}
-    <AbvCalcCard onUse={(abv20) => recalc("v1", { c1: abv20 })} />
+    <AbvCalcCard onUse={canWrite ? (abv20) => recalc("v1", { c1: abv20 }) : undefined} />
 
-    <Card title="ปรุง / ปรับดีกรี (C1·V1 = C2·V2)">
+    {!canWrite && (
+      <Card title="สุรากลั่นคงเหลือรอปรุง">
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">{pickProduct}<div>{remainText}</div></div>
+      </Card>
+    )}
+    {canWrite && <Card title="ปรุง / ปรับดีกรี (C1·V1 = C2·V2)">
       <div className="mb-4 flex flex-wrap items-center gap-4">
         <label className="flex items-center gap-2 text-sm text-muted">
           <input type="checkbox" checked={calcMode} onChange={(e) => setCalcMode(e.target.checked)} />
           ระบบช่วยคำนวณ 2 ทาง (กรอกปริมาตรตั้งต้นหรือปลายทาง อีกช่อง+น้ำจะคำนวณให้)
         </label>
-        {remaining !== null && (
-          <span className="rounded-lg bg-raised px-3 py-1 text-sm text-muted">
-            คงเหลือรอปรุง: <b>{remaining.toFixed(2)}</b> ล.
-          </span>
-        )}
+        {remainText}
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="วันที่ปรุงแต่ง">
           <TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
-        <Field label="ชื่อสุรา">
-          <Combobox
-            options={productNames.map((n) => ({ value: n, label: n }))}
-            value={productName}
-            onChange={setProductName}
-            placeholder="-- เลือกชื่อสุรา --"
-          />
-        </Field>
+        {pickProduct}
         <Field label="ขนาดขวด">
           <TextInput value={bottleSize} onChange={(e) => setBottleSize(e.target.value)} />
         </Field>
@@ -205,30 +249,52 @@ export function DiluteTab({ products }: { products: Product[] }) {
         </SaveButton>
         <MissingHint checks={[{ label: "ชื่อสุรา", ok: !!productName }]} />
       </div>
-    </Card>
+    </Card>}
 
-    <Card title="รายการล่าสุด (แก้ไข / ลบ ได้จากแอป)" help="แสดง 30 รายการล่าสุด · แก้/ลบแล้วปริมาณคงเหลือรอปรุงปรับให้อัตโนมัติ">
-      {recent.length === 0 ? <p className="text-sm text-faint">— ยังไม่มีรายการ —</p> : (
-        <div className="overflow-x-auto">
+    <Card title={canWrite ? "รายการล่าสุด (แก้ไข / ลบ ได้จากแอป)" : "รายการล่าสุด"} help="แสดง 30 รายการล่าสุด · แก้/ลบแล้วปริมาณคงเหลือรอปรุงปรับให้อัตโนมัติ">
+      {recent.length === 0 ? <p className="text-sm text-faint">— ยังไม่มีรายการ —</p> : (<>
+        {phone && <div className="space-y-2">
+          {recent.map((r, i) => (
+            <ListCard key={r.id as number} hint={i === 0}
+              title={r.product_name as string}
+              amount={<>{(r.start_vol as number) ?? "—"} → {(r.final_vol as number) ?? "—"} ล.</>}
+              meta={<span className="text-xs text-muted">{(r.start_abv as number) ?? "—"}° → {(r.final_abv as number) ?? "—"}°</span>}
+              sub={<>
+                <div>{[d.date(String(r.dilute_date)), r.note].filter(Boolean).join(" · ")}</div>
+                {r.redistill_lot ? <div className="text-brand">ล็อต {r.redistill_lot as string} · {r.redistill_leg as string}</div> : null}
+              </>}
+              menuTitle={`${r.product_name} · ${d.date(String(r.dilute_date))}`}
+              actions={actionsOf(r)}
+              below={canWrite && editId === (r.id as number) && (
+                <CardEdit onSave={saveEdit} onCancel={() => setEditId(null)} disabled={cantSave}>
+                  <div className="col-span-2"><Field label="วันที่ปรุงแต่ง">{f.when}</Field></div>
+                  <div className="col-span-2"><Field label="ชื่อสุรา">{f.product}</Field></div>
+                  <Field label="ตั้งต้น V1 (ล.)">{f.v1}</Field>
+                  <Field label="ปลายทาง V2 (ล.)">{f.v2}</Field>
+                  <Field label="ดีกรีตั้งต้น C1">{f.c1}</Field>
+                  <Field label="ดีกรีปลายทาง C2">{f.c2}</Field>
+                  <Field label="น้ำที่เติม (ล.)">{f.water}</Field>
+                  <Field label="ขนาดขวด">{f.bottle}</Field>
+                  <div className="col-span-2"><Field label="หมายเหตุ">{f.note}</Field></div>
+                </CardEdit>
+              )}
+            />
+          ))}
+        </div>}
+        {!phone && <div className="overflow-x-auto">
           <table className="tbl">
             <thead><tr><th>วันที่</th><th>ชื่อสุรา</th><th className="num">V1→V2 (ล.)</th><th className="num">ดีกรี</th><th>หมายเหตุ</th><th></th></tr></thead>
             <tbody>
               {recent.map((r) => (
-                editId === (r.id as number) ? (
+                canWrite && editId === (r.id as number) ? (
                   <tr key={r.id as number} className="editing">
-                    <td><TextInput type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} className="w-36" /></td>
-                    <td>
-                      <Select value={edit.productName} onChange={(e) => setEdit({ ...edit, productName: e.target.value })} className="w-40">
-                        {!productNames.includes(edit.productName) && edit.productName && <option value={edit.productName}>{edit.productName}</option>}
-                        {productNames.map((n) => <option key={n} value={n}>{n}</option>)}
-                      </Select>
-                      <TextInput value={edit.bottleSize} onChange={(e) => setEdit({ ...edit, bottleSize: e.target.value })} className="mt-1 w-40" placeholder="ขนาดขวด" />
-                    </td>
-                    <td><div className="flex items-center gap-1"><NumInput value={edit.startVol} onChange={(e) => setEdit({ ...edit, startVol: e.target.value })} className="w-20 text-right" />→<NumInput value={edit.finalVol} onChange={(e) => setEdit({ ...edit, finalVol: e.target.value })} className="w-20 text-right" /></div><NumInput value={edit.water} onChange={(e) => setEdit({ ...edit, water: e.target.value })} className="mt-1 w-full text-right" placeholder="น้ำที่เติม" /></td>
-                    <td><div className="flex items-center gap-1"><NumInput value={edit.startAbv} onChange={(e) => setEdit({ ...edit, startAbv: e.target.value })} className="w-16 text-right" />→<NumInput value={edit.finalAbv} onChange={(e) => setEdit({ ...edit, finalAbv: e.target.value })} className="w-16 text-right" /></div></td>
-                    <td><TextInput value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></td>
+                    <td>{f.when}</td>
+                    <td>{f.product}{f.bottle}</td>
+                    <td><div className="flex items-center gap-1">{f.v1}→{f.v2}</div>{f.water}</td>
+                    <td><div className="flex items-center gap-1">{f.c1}→{f.c2}</div></td>
+                    <td>{f.note}</td>
                     <td className="whitespace-nowrap">
-                      <RowBtn tone="green" onClick={saveEdit} disabled={pending || !edit.productName}>บันทึก</RowBtn>
+                      <RowBtn tone="green" onClick={saveEdit} disabled={cantSave}>บันทึก</RowBtn>
                       <RowBtn onClick={() => setEditId(null)} className="ml-1">ยกเลิก</RowBtn>
                     </td>
                   </tr>
@@ -247,38 +313,22 @@ export function DiluteTab({ products }: { products: Product[] }) {
                     <td className="whitespace-nowrap num">{(r.start_abv as number) ?? "—"}° → {(r.final_abv as number) ?? "—"}°</td>
                     <td className="text-faint">{(r.note as string) ?? ""}</td>
                     <td className="whitespace-nowrap">
-                      {/*
-                        🚨 D94 — แถวที่ระบบสร้างจากล็อตกลั่นซ้ำ **แก้/ลบที่นี่ไม่ได้**
-                        เปิดให้แก้สองทาง = วันหนึ่งจะมีคนแก้ 240 เป็น 180 ตรงนี้ แล้วเลขในล็อต
-                        กับเลขบนฟอร์ม ภส. เถียงกันโดยไม่มีอะไรฟ้อง (ตระกูล D81/D88)
-                        🪤 ปุ่มยัง render อยู่แต่ปิดไว้ + title บอกว่าต้องไปกดที่ไหน —
-                           ซ่อนปุ่มแย่กว่าปุ่มเทา (D86) และทุกครั้งที่ปิดปุ่มต้องตอบได้ว่าให้กดอะไรแทน
-                      */}
-                      <TextBtn onClick={() => startEdit(r)} disabled={pending || !!r.redistill_lot}
-                        tone="muted" className="disabled:opacity-40"
-                        title={r.redistill_lot ? "แถวนี้มาจากล็อตกลั่นซ้ำ — แก้ที่แท็บ กลั่นซ้ำ" : "แก้ไข"}>
-                        <IconEdit size={16} />
-                      </TextBtn>
-                      <TextBtn onClick={() => del(r)} disabled={pending || !!r.redistill_lot}
-                        tone="crit" className="ml-2 disabled:opacity-40"
-                        title={r.redistill_lot ? "แถวนี้มาจากล็อตกลั่นซ้ำ — ลบล็อตที่แท็บ กลั่นซ้ำ" : "ลบ"}>
-                        <IconTrash size={16} />
-                      </TextBtn>
+                      <LogBtns actions={actionsOf(r)} />
                     </td>
                   </tr>
                 )
               ))}
             </tbody>
           </table>
-          <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
-          {recent.some((r) => r.redistill_lot) && (
-            <p className="mt-1 text-xs text-warn">
-              แถวที่ติดป้าย <b>ล็อต …</b> ถูกสร้างจากแท็บ <b>กลั่นซ้ำ</b> — แก้หรือลบได้ที่แท็บนั้นทางเดียว
-              เพื่อไม่ให้ตัวเลขในล็อตกับตัวเลขบนฟอร์ม ภส. ไม่ตรงกัน
-            </p>
-          )}
-        </div>
-      )}
+        </div>}
+        <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
+        {canWrite && recent.some((r) => r.redistill_lot) && (
+          <p className="mt-1 text-xs text-warn">
+            แถวที่ติดป้าย <b>ล็อต …</b> ถูกสร้างจากแท็บ <b>กลั่นซ้ำ</b> — แก้หรือลบได้ที่แท็บนั้นทางเดียว
+            เพื่อไม่ให้ตัวเลขในล็อตกับตัวเลขบนฟอร์ม ภส. ไม่ตรงกัน
+          </p>
+        )}
+      </>)}
     </Card>
     </div>
   );

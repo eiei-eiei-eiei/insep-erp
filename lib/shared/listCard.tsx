@@ -222,7 +222,7 @@ export function ListCard({
                   <button
                     type="button"
                     onClick={() => setMenu(true)}
-                    aria-label={openLabel ? `ปุ่มทั้งหมด — ${openLabel}` : "ปุ่มทั้งหมด"}
+                    aria-label={(() => { const n = openLabel ?? [menuTitle, title].find((t) => typeof t === "string"); return n ? `ปุ่มทั้งหมด — ${n}` : "ปุ่มทั้งหมด"; })()}
                     aria-haspopup="dialog"
                     className="-my-2 -mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-faint hover:bg-raised hover:text-ink"
                   >

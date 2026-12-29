@@ -394,7 +394,7 @@ function TenantPanel({
       <div className="border-t border-line-soft pt-4">
         <h3 className="mb-2 text-sm font-semibold text-ink">กิจการ</h3>
         <TableWrap minWidth={420}>
-          <table className="tbl">
+          <table className="tbl tbl-cards">
             <thead>
               <tr>
                 <th>รหัส</th>
@@ -407,11 +407,11 @@ function TenantPanel({
             <tbody>
               {t.entities.map((e) => (
                 <tr key={e.entityId}>
-                  <td className="font-medium text-ink">{e.entityId}</td>
-                  <td>{e.name}</td>
-                  <td>{e.isVat ? "จด VAT" : <span className="text-warn">ไม่จด VAT</span>}</td>
-                  <td>{e.isDefault ? "✓" : ""}</td>
-                  <td>
+                  <td className="c-a font-medium text-ink">{e.entityId}</td>
+                  <td className="c-t">{e.name}</td>
+                  <td className="c-s">{e.isVat ? "จด VAT" : <span className="text-warn">ไม่จด VAT</span>}</td>
+                  <td className="c-s">{e.isDefault && <><span className="hidden md:inline">✓</span><span className="md:hidden">กิจการค่าเริ่มต้น</span></>}</td>
+                  <td className="c-x">
                     {/* 🚨 จุดเดียวที่แก้ is_vat ได้ — หน้าตั้งค่าฝั่งลูกค้าจงใจไม่มี (D55) */}
                     <RowBtn
                       type="button"
@@ -494,7 +494,7 @@ function TenantPanel({
       <div className="border-t border-line-soft pt-4">
         <h3 className="mb-2 text-sm font-semibold text-ink">ผู้ใช้ของลูกค้ารายนี้</h3>
         <TableWrap minWidth={520}>
-          <table className="tbl">
+          <table className="tbl tbl-cards">
             <thead>
               <tr>
                 <th>ชื่อผู้ใช้</th>
@@ -507,17 +507,17 @@ function TenantPanel({
             <tbody>
               {t.users.map((u) => (
                 <tr key={u.id}>
-                  <td className="font-medium text-ink">{u.username ?? "—"}</td>
-                  <td>{u.displayName ?? "—"}</td>
-                  <td>{ROLE_LABEL[toRole(u.role)]}</td>
-                  <td>
+                  <td className="c-t font-medium text-ink">{u.username ?? "—"}</td>
+                  <td className="c-s">{u.displayName ?? "—"}</td>
+                  <td className="c-s">{ROLE_LABEL[toRole(u.role)]}</td>
+                  <td className="c-s">
                     {u.mustChangePassword ? (
                       <Badge tone="warn">รอเจ้าตัวตั้งรหัสเอง</Badge>
                     ) : (
                       <Badge tone="ok">ตั้งเองแล้ว</Badge>
                     )}
                   </td>
-                  <td className="act">
+                  <td className="c-a act">
                     <RowBtn
                       type="button"
                       tone="red"
@@ -593,7 +593,7 @@ export function PlatformManager({ tenants }: { tenants: TenantRow[] }) {
 
       <Card>
         <TableWrap minWidth={760}>
-          <table className="tbl">
+          <table className="tbl tbl-cards">
             <thead>
               <tr>
                 <th>ชื่อย่อ</th>
@@ -608,9 +608,9 @@ export function PlatformManager({ tenants }: { tenants: TenantRow[] }) {
             <tbody>
               {tenants.map((t) => (
                 <tr key={t.id} className={t.id === openId ? "editing" : undefined}>
-                  <td className="font-medium text-ink">{t.slug}</td>
-                  <td>{t.name}</td>
-                  <td>
+                  <td className="c-s font-medium md:text-ink">{t.slug}</td>
+                  <td className="c-t">{t.name}</td>
+                  <td className="c-s">
                     <span className="flex flex-wrap gap-1">
                       {MODULES.filter((m) => t.modules.includes(m)).map((m) => (
                         <Badge key={m} tone="brand">
@@ -620,12 +620,12 @@ export function PlatformManager({ tenants }: { tenants: TenantRow[] }) {
                       {t.modules.length === 0 && <Badge tone="warn">ไม่ได้ตั้ง = เปิดหมด</Badge>}
                     </span>
                   </td>
-                  <td className="num">
+                  <td className="c-k num" data-l="กิจการ">
                     {t.entities.length}/{t.maxEntities}
                   </td>
-                  <td className="num">{t.users.length}</td>
-                  <td>{df.date(t.createdAt)}</td>
-                  <td className="act">
+                  <td className="c-k num" data-l="ผู้ใช้">{t.users.length}</td>
+                  <td className="c-k" data-l="เปิดใช้เมื่อ">{df.date(t.createdAt)}</td>
+                  <td className="c-a act">
                     <RowBtn type="button" onClick={() => setOpenId(t.id === openId ? null : t.id)}>
                       {t.id === openId ? "ปิด" : "จัดการ"}
                     </RowBtn>

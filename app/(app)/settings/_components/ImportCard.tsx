@@ -183,7 +183,7 @@ function OutcomeView({ o }: { o: Outcome }) {
         <b>{def.label}</b> — {importSummary(r)}
       </p>
       {r.rows.length > 0 && <div className="mt-2 max-h-80 overflow-auto">
-        <table className="tbl">
+        <table className="tbl tbl-cards">
           <thead>
             <tr className="text-left text-faint">
               <th>ประเภท</th>
@@ -194,11 +194,11 @@ function OutcomeView({ o }: { o: Outcome }) {
           <tbody>
             {r.rows.map((row, i) => (
               <tr key={i}>
-                <td className="whitespace-nowrap text-muted">{importTableLabel(o.kind, row.table)}</td>
-                <td>{row.name}</td>
-                <td className={row.action === "new" ? "text-ok" : "text-faint"}>
+                <td className="c-s text-muted md:whitespace-nowrap">{importTableLabel(o.kind, row.table)}</td>
+                <td className="c-t">{row.name}</td>
+                <td className={`c-a ${row.action === "new" ? "text-ok" : "text-faint"}`}>
                   {IMPORT_ACTION_LABEL[row.action] ?? row.action}
-                  {row.note ? <span className="block text-xs text-warn">{row.note}</span> : null}
+                  {row.note ? <span className="block text-xs font-normal text-warn">{row.note}</span> : null}
                 </td>
               </tr>
             ))}

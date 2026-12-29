@@ -324,6 +324,16 @@ body {
     .tbl.tbl-cards > tbody > tr:not(.editing):hover > td {
       background: transparent;
     }
+    /* แถวที่เปิดจัดการอยู่ — ระบายทั้งแถว ไม่ใช่ทีละช่อง (เหตุผลเดียวกัน) */
+    .tbl.tbl-cards > tbody > tr.editing {
+      margin: 0 -0.5rem;
+      padding-inline: 0.5rem;
+      border-radius: 0.5rem;
+      background: var(--color-warn-bg);
+    }
+    .tbl.tbl-cards > tbody > tr.editing > td {
+      background: transparent;
+    }
     .tbl.tbl-cards > tbody > tr > td:empty {
       display: none;
     }

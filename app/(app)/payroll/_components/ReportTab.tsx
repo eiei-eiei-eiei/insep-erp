@@ -167,7 +167,7 @@ function YearReport({ active }: { active: boolean }) {
 
           <Card title="แยกรายคน" help="ใช้ดู performance ได้ — เช่นใครทำคอมมิชชั่นได้เท่าไร ใครทำล่วงเวลาเยอะ">
             <div className="overflow-x-auto">
-              <table className="tbl">
+              <table className="tbl tbl-cards">
                 <thead>
                   <tr className="text-left text-faint">
                     <th>ชื่อ</th><th>กลุ่ม</th><th className="num">งวด</th>
@@ -180,31 +180,32 @@ function YearReport({ active }: { active: boolean }) {
                 <tbody>
                   {report.rows.map((r) => (
                     <tr key={r.empId}>
-                      <td className="whitespace-nowrap">{r.empName}</td>
-                      <td>{r.groupCode ?? "—"}</td>
-                      <td className="num">{r.periods}</td>
-                      <td className="num">{fmt(r.baseAmount)}</td>
+                      <td className="c-t md:whitespace-nowrap">{r.empName}</td>
+                      <td className="c-s"><span className="md:hidden">กลุ่ม </span>{r.groupCode ?? "—"}</td>
+                      <td className="c-k num" data-l="งวด">{r.periods}</td>
+                      <td className="c-k num" data-l="ค่าจ้างฐาน">{fmt(r.baseAmount)}</td>
+                      {/* มือถือ: รายการที่คนนี้ไม่ได้ ไม่ต้องกินที่ */}
                       {report.components.map((c) => (
-                        <td key={c.code} className="num">
+                        <td key={c.code} className={`c-k num ${r.byComponent[c.code] ? "" : "max-md:hidden"}`} data-l={c.name}>
                           {r.byComponent[c.code] ? fmt(r.byComponent[c.code]) : "—"}
                         </td>
                       ))}
-                      <td className="num">{fmt(r.gross)}</td>
-                      <td className="num">{fmt(r.sso)}</td>
-                      <td className="num">{fmt(r.wht)}</td>
-                      <td className="num font-semibold">{fmt(r.net)}</td>
+                      <td className="c-k num" data-l="รวมได้">{fmt(r.gross)}</td>
+                      <td className="c-k num" data-l="ปกส.">{fmt(r.sso)}</td>
+                      <td className="c-k num" data-l="ภาษี">{fmt(r.wht)}</td>
+                      <td className="c-a num font-semibold">{fmt(r.net)}<div className="text-xs font-normal text-faint md:hidden">จ่ายจริง</div></td>
                     </tr>
                   ))}
                   <tr className="font-semibold">
-                    <td colSpan={3}>รวม</td>
-                    <td className="num">{fmt(report.total.baseAmount)}</td>
+                    <td className="c-t" colSpan={3}>รวม</td>
+                    <td className="c-k num" data-l="ค่าจ้างฐาน">{fmt(report.total.baseAmount)}</td>
                     {report.components.map((c) => (
-                      <td key={c.code} className="num">{fmt(c.total)}</td>
+                      <td key={c.code} className="c-k num" data-l={c.name}>{fmt(c.total)}</td>
                     ))}
-                    <td className="num">{fmt(report.total.gross)}</td>
-                    <td className="num">{fmt(report.total.sso)}</td>
-                    <td className="num">{fmt(report.total.wht)}</td>
-                    <td className="num">{fmt(report.total.net)}</td>
+                    <td className="c-k num" data-l="รวมได้">{fmt(report.total.gross)}</td>
+                    <td className="c-k num" data-l="ปกส.">{fmt(report.total.sso)}</td>
+                    <td className="c-k num" data-l="ภาษี">{fmt(report.total.wht)}</td>
+                    <td className="c-a num">{fmt(report.total.net)}</td>
                   </tr>
                 </tbody>
               </table>

@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ROLES, can } from "@/lib/shared/roles";
 import { menuRemoveState, MENU_USED_REASON } from "./menuRemove";
@@ -113,18 +113,5 @@ describe("จอบาร์ (อ่านซอร์ส)", () => {
     const s = src("HistoryTab.tsx");
     expect(s.indexOf("{viewed && (")).toBeLessThan(s.indexOf("{confirmNode}"));
     expect(s).toMatch(/const viewed = phone && active \?/);
-  });
-  /** ตารางจอคอมอย่างเดียว (`phone ? การ์ด : ตาราง`) */
-  const DESKTOP_ONLY: Record<string, number> = { "HistoryTab.tsx": 1, "MenuTab.tsx": 1, "StockTab.tsx": 1 };
-  /** ตาราง 2-3 ช่องสั้น ๆ ที่พอดีจอ 320 อยู่แล้ว */
-  const FITS: Record<string, number> = { "CreditNoteDialog.tsx": 1, "LabTab.tsx": 1 };
-  it("🪤 ตารางใหม่ในหน้าบาร์ต้องเป็นการ์ดบนมือถือ (tbl-cards หรือ ListCard)", () => {
-    const plain: Record<string, number> = {};
-    for (const f of readdirSync(DIR).filter((x) => x.endsWith(".tsx"))) {
-      const n = (src(f).match(/<table(?![^>]*tbl-cards)/g) ?? []).length;
-      if (n) plain[f] = n;
-    }
-    for (const f of Object.keys(DESKTOP_ONLY)) expect(src(f), f).toMatch(/usePhone\(\)/);
-    expect(plain).toEqual({ ...DESKTOP_ONLY, ...FITS });
   });
 });

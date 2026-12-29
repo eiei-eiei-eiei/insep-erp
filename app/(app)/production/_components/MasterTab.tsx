@@ -10,6 +10,11 @@ import type { Container, Material, Product } from "./types";
 import { LIQUOR_PROCESS } from "@/lib/production/calc";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { usePhone } from "@/lib/shared/usePhone";
+import { ListCard } from "@/lib/shared/listCard";
+import { logRowActions } from "@/lib/production/rowActions";
+import { CardEdit } from "./RowKit";
+import { Field as FormField } from "./ui";
 
 type Field = {
   key: string;
@@ -56,6 +61,37 @@ function FieldWarn({ text }: { text: string | null }) {
   return <span className="mt-0.5 block text-[11px] leading-tight text-warn">⚠ {text}</span>;
 }
 
+const PK_LOCKED = "รหัสเป็นกุญแจของแถว แก้ไม่ได้ — ถ้าพิมพ์ผิด ให้ลบแถวนี้แล้วสร้างใหม่";
+
+/** ช่องกรอก 1 ช่อง — แถวตารางจอคอม (กะทัดรัด) กับฟอร์มในการ์ดมือถือ ใช้ตัวเดียวกัน · `locked` = รหัสตอนแก้ */
+function CellInput({ f, value, onChange, locked, compact }: {
+  f: Field; value: string; onChange: (v: string) => void; locked?: boolean; compact: boolean;
+}) {
+  const p = {
+    className: compact ? cellCls : "",
+    disabled: locked,
+    title: locked ? PK_LOCKED : undefined,
+    value,
+    onChange: (e: { target: { value: string } }) => onChange(e.target.value),
+  };
+  if (f.options) {
+    return (
+      <Select {...p}>
+        <option value="">— เลือก —</option>
+        {/* ★ ค่าเดิมที่ไม่อยู่ในชุด (ของลูกค้าที่พิมพ์เองไว้ก่อน) ต้องไม่หาย */}
+        {value && !f.options.includes(value) && <option value={value}>{value} (ค่าเดิม)</option>}
+        {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
+      </Select>
+    );
+  }
+  return (
+    <>
+      {f.num ? <NumInput {...p} placeholder={compact && !locked ? f.label : undefined} /> : <TextInput {...p} placeholder={compact && !locked ? f.label : undefined} />}
+      <FieldWarn text={f.warn?.(value) ?? null} />
+    </>
+  );
+}
+
 function buildPayload(fields: Field[], row: Record<string, string>) {
   const out: Record<string, unknown> = {};
   for (const f of fields) {
@@ -84,6 +120,8 @@ function CrudSection({
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [editPk, setEditPk] = useState<string | null>(null);
   const [editRow, setEditRow] = useState<Record<string, string>>({});
+  const phone = usePhone();
+  const [adding, setAdding] = useState(false);
 
   function validate(row: Record<string, string>): string | null {
     for (const f of fields) {
@@ -95,7 +133,7 @@ function CrudSection({
   function add() {
     const err = validate(draft);
     if (err) return run(async () => ({ ok: false, error: err }), "");
-    run(() => upsertMaster(entityId, table, buildPayload(fields, draft)), "เพิ่มแล้ว", () => setDraft({}));
+    run(() => upsertMaster(entityId, table, buildPayload(fields, draft)), "เพิ่มแล้ว", () => { setDraft({}); setAdding(false); });
   }
   function save() {
     const err = validate(editRow);
@@ -109,10 +147,67 @@ function CrudSection({
     setEditRow(r);
   }
 
+  // ★ แท็บนี้เปิดได้เฉพาะคนที่มี prod.write (ทะเบียนแท็บ) ⇒ ปุ่มครบเสมอ
+  const actionsOf = (row: Record<string, unknown>) => {
+    const id = String(row[pk]);
+    return logRowActions(true).map((a) => ({
+      ...a, disabled: pending,
+      icon: a.key === "edit" ? <IconEdit size={16} /> : <IconTrash size={16} />,
+      onClick: async () => {
+        if (a.key === "edit") return startEdit(row);
+        if (await ask({ title: `ลบ "${id}" ?`, confirmText: "ลบ", danger: true })) run(() => deleteMaster(entityId, table, id), "ลบแล้ว");
+      },
+    }));
+  };
+
+  /** จอมือถือ: การ์ด (แตะ ⋮ / ปัดซ้าย = แก้ไข · ลบ) + ฟอร์มกางใต้การ์ด */
+  function cards() {
+    const text = (row: Record<string, unknown>, f: Field) => (row[f.key] == null ? "" : String(row[f.key]));
+    // ชื่อเป็นหัวการ์ด: ช่องแรกที่ไม่ใช่รหัส (ชื่อวัตถุดิบ · ประเภทภาชนะ · ชื่อสุรา) ว่าง = ใช้รหัส
+    const main = fields.find((f) => !f.pk)!;
+    const form = (row: Record<string, string>, set: (r: Record<string, string>) => void, isEdit: boolean) =>
+      fields.map((f) => (
+        <div key={f.key} className={f.num || f.options ? "" : "col-span-2"}>
+          <FormField label={f.label}><CellInput f={f} compact={false} locked={isEdit && !!f.pk} value={row[f.key] ?? ""} onChange={(v) => set({ ...row, [f.key]: v })} /></FormField>
+          {isEdit && f.pk && <p className="mt-1 text-xs text-faint">{PK_LOCKED}</p>}
+        </div>
+      ));
+    return (
+      <>
+        {adding ? (
+          <div className="mb-3 overflow-hidden rounded-lg border border-line">
+            <CardEdit onSave={add} onCancel={() => { setAdding(false); setDraft({}); }} disabled={pending}>{form(draft, setDraft, false)}</CardEdit>
+          </div>
+        ) : (
+          <Button tone="primary" className="mb-3 w-full" onClick={() => setAdding(true)}>+ เพิ่ม{title}</Button>
+        )}
+        <div className="space-y-2">
+          {rows.map((row, i) => {
+            const id = String(row[pk]);
+            const warns = fields.map((f) => f.warn?.(text(row, f)) ?? null).filter(Boolean);
+            return (
+              <ListCard key={id} hint={i === 0}
+                title={text(row, main) || id}
+                sub={<>
+                  <div>{[`รหัส ${id}`, ...fields.filter((f) => !f.pk && f !== main && text(row, f)).map((f) => `${f.label} ${text(row, f)}`)].join(" · ")}</div>
+                  {warns.map((w) => <FieldWarn key={w} text={w} />)}
+                </>}
+                menuTitle={text(row, main) || id}
+                actions={actionsOf(row)}
+                below={editPk === id && <CardEdit onSave={save} onCancel={() => setEditPk(null)} disabled={pending}>{form(editRow, setEditRow, true)}</CardEdit>}
+              />
+            );
+          })}
+          {rows.length === 0 && <p className="py-3 text-center text-sm text-faint">ยังไม่มีข้อมูล</p>}
+        </div>
+      </>
+    );
+  }
+
   return (
     <SettingsCard title={title} count={rows.length}>
       {confirmNode}
-      <div className="overflow-x-auto">
+      {phone ? cards() : <div className="overflow-x-auto">
         <table className="tbl">
           <thead>
             <tr>
@@ -125,35 +220,7 @@ function CrudSection({
             <tr className="bg-raised">
               {fields.map((f) => (
                 <td key={f.key}>
-                  {f.options ? (
-                    <Select
-                      className={cellCls}
-                      value={draft[f.key] ?? ""}
-                      onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
-                    >
-                      <option value="">— เลือก —</option>
-                      {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
-                    </Select>
-                  ) : (
-                    <>
-                      {f.num ? (
-                        <NumInput
-                          className={cellCls}
-                          placeholder={f.label}
-                          value={draft[f.key] ?? ""}
-                          onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
-                        />
-                      ) : (
-                        <TextInput
-                          className={cellCls}
-                          placeholder={f.label}
-                          value={draft[f.key] ?? ""}
-                          onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}
-                        />
-                      )}
-                      <FieldWarn text={f.warn?.(draft[f.key] ?? "") ?? null} />
-                    </>
-                  )}
+                  <CellInput f={f} compact value={draft[f.key] ?? ""} onChange={(v) => setDraft({ ...draft, [f.key]: v })} />
                 </td>
               ))}
               <td className="num">
@@ -171,42 +238,8 @@ function CrudSection({
                 <tr key={id}>
                   {fields.map((f) => (
                     <td key={f.key}>
-                      {editing && f.options ? (
-                        <Select
-                          className={cellCls}
-                          disabled={f.pk}
-                          title={f.pk ? "รหัสเป็นกุญแจของแถว แก้ไม่ได้ — ถ้าพิมพ์ผิด ให้ลบแถวนี้แล้วสร้างใหม่" : undefined}
-                          value={editRow[f.key] ?? ""}
-                          onChange={(e) => setEditRow({ ...editRow, [f.key]: e.target.value })}
-                        >
-                          <option value="">— เลือก —</option>
-                          {/* ★ ค่าเดิมที่ไม่อยู่ในชุด (ของลูกค้าที่พิมพ์เองไว้ก่อน) ต้องไม่หาย */}
-                          {editRow[f.key] && !f.options.includes(editRow[f.key]) && (
-                            <option value={editRow[f.key]}>{editRow[f.key]} (ค่าเดิม)</option>
-                          )}
-                          {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
-                        </Select>
-                      ) : editing ? (
-                        <>
-                          {f.num ? (
-                            <NumInput
-                              className={cellCls}
-                              disabled={f.pk}
-                              title={f.pk ? "รหัสเป็นกุญแจของแถว แก้ไม่ได้ — ถ้าพิมพ์ผิด ให้ลบแถวนี้แล้วสร้างใหม่" : undefined}
-                              value={editRow[f.key] ?? ""}
-                              onChange={(e) => setEditRow({ ...editRow, [f.key]: e.target.value })}
-                            />
-                          ) : (
-                            <TextInput
-                              className={cellCls}
-                              disabled={f.pk}
-                              title={f.pk ? "รหัสเป็นกุญแจของแถว แก้ไม่ได้ — ถ้าพิมพ์ผิด ให้ลบแถวนี้แล้วสร้างใหม่" : undefined}
-                              value={editRow[f.key] ?? ""}
-                              onChange={(e) => setEditRow({ ...editRow, [f.key]: e.target.value })}
-                            />
-                          )}
-                          <FieldWarn text={f.warn?.(editRow[f.key] ?? "") ?? null} />
-                        </>
+                      {editing ? (
+                        <CellInput f={f} compact locked={!!f.pk} value={editRow[f.key] ?? ""} onChange={(v) => setEditRow({ ...editRow, [f.key]: v })} />
                       ) : (
                         <span className={f.pk ? "font-medium text-muted" : "text-muted"}>
                           {row[f.key] == null || row[f.key] === "" ? "—" : String(row[f.key])}
@@ -223,19 +256,10 @@ function CrudSection({
                         <Button tone="secondary" size="sm" onClick={() => setEditPk(null)}>ยกเลิก</Button>
                       </>
                     ) : (
-                      <>
-                        <IconBtn onClick={() => startEdit(row)} title="แก้ไข" aria-label={`แก้ไข ${id}`} className="inline-grid"><IconEdit size={16} /></IconBtn>
-                        <IconBtn
-                          tone="red"
-                          disabled={pending}
-                          onClick={async () => { if (await ask({ title: `ลบ "${id}" ?`, confirmText: "ลบ", danger: true })) run(() => deleteMaster(entityId, table, id), "ลบแล้ว"); }}
-                          title="ลบ"
-                          aria-label={`ลบ ${id}`}
-                          className="ml-1 inline-grid"
-                        >
-                          <IconTrash size={16} />
-                        </IconBtn>
-                      </>
+                      actionsOf(row).map((a) => (
+                        <IconBtn key={a.key} tone={a.tone === "danger" ? "red" : "slate"} disabled={a.disabled} onClick={a.onClick} title={a.label}
+                          aria-label={`${a.label} ${id}`} className={`inline-grid ${a.key === "delete" ? "ml-1" : ""}`}>{a.icon}</IconBtn>
+                      ))
                     )}
                   </td>
                 </tr>
@@ -246,7 +270,7 @@ function CrudSection({
             )}
           </tbody>
         </table>
-      </div>
+      </div>}
     </SettingsCard>
   );
 }

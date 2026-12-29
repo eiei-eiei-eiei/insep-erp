@@ -259,7 +259,7 @@ function BillingPanel({
           ) : (
             <>
               <TableWrap minWidth={480}>
-                <table className="tbl">
+                <table className="tbl tbl-cards">
                   <thead>
                     <tr>
                       <th>วันที่จ่าย</th>
@@ -271,10 +271,10 @@ function BillingPanel({
                   <tbody>
                     {row.payments.map((p) => (
                       <tr key={p.id}>
-                        <td>{df.date(p.paidOn)}</td>
-                        <td className="num">{fmt(p.amount)}</td>
-                        <td>{df.date(p.periodEndAfter)}</td>
-                        <td>{p.note ?? ""}</td>
+                        <td className="c-t">{df.date(p.paidOn)}</td>
+                        <td className="c-a num">{fmt(p.amount)}</td>
+                        <td className="c-s"><span className="md:hidden">ครบกำหนดถัดไป </span>{df.date(p.periodEndAfter)}</td>
+                        <td className="c-s">{p.note ?? ""}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -368,7 +368,7 @@ export function BillingManager({ rows, todayISO }: { rows: BillingRow[]; todayIS
 
       <Card>
         <TableWrap minWidth={820}>
-          <table className="tbl">
+          <table className="tbl tbl-cards">
             <thead>
               <tr>
                 <th>ลูกค้า</th>
@@ -385,13 +385,13 @@ export function BillingManager({ rows, todayISO }: { rows: BillingRow[]; todayIS
                 const sub = r.subscription;
                 return (
                   <tr key={r.tenantId} className={r.tenantId === openId ? "editing" : undefined}>
-                    <td>
+                    <td className="c-t">
                       <div className="font-medium text-ink">{r.name}</div>
                       <div className="text-xs text-faint">{r.slug}</div>
                     </td>
-                    <td>{sub ? `${sub.plan} · ${CYCLE_LABEL[sub.cycle]}` : "—"}</td>
-                    <td className="num">{sub ? fmt(sub.price) : "—"}</td>
-                    <td className="whitespace-nowrap">
+                    <td className="c-s">{sub ? `${sub.plan} · ${CYCLE_LABEL[sub.cycle]}` : "—"}</td>
+                    <td className="c-k num" data-l="ราคา/รอบ">{sub ? fmt(sub.price) : "—"}</td>
+                    <td className="c-k md:whitespace-nowrap" data-l="ครบกำหนด">
                       {sub ? (
                         <>
                           {df.date(sub.currentPeriodEnd)}
@@ -401,13 +401,13 @@ export function BillingManager({ rows, todayISO }: { rows: BillingRow[]; todayIS
                         "—"
                       )}
                     </td>
-                    <td>
+                    <td className="c-s">
                       <span className="flex flex-wrap gap-1">
                         <Badge tone={TONE[st]}>{BILLING_STATE_LABEL[st]}</Badge>
                         {!r.isActive && <Badge tone="crit">ถูกระงับ</Badge>}
                       </span>
                     </td>
-                    <td className="act">
+                    <td className="c-a act">
                       <RowBtn
                         type="button"
                         onClick={() => setOpenId(r.tenantId === openId ? null : r.tenantId)}

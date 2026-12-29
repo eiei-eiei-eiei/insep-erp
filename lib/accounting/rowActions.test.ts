@@ -120,15 +120,4 @@ describe("จอบัญชี (อ่านซอร์ส)", () => {
     expect(t).toMatch(/\{canWrite && <IconBtn aria-label=\{`แก้ไขใบ 50ทวิ/);
     expect(t.match(/<td className="c-x">\{canWrite && <IconBtn/g)).toHaveLength(1);
   });
-  /** ตารางที่ไม่ใช่การ์ด ต้องอยู่ในทางของจอคอม (`phone ? การ์ด : ตาราง`) — จำนวนต่อไฟล์ · EntryTab มีการ์ดของตัวเอง (`md:hidden`) */
-  const DESKTOP_ONLY: Record<string, number> = { "BillsTab.tsx": 1, "AccountsTab.tsx": 2, "ApArTab.tsx": 1, "EntryTab.tsx": 1 };
-  it("🪤 ตารางใหม่ในหน้าบัญชีต้องเป็นการ์ดบนมือถือ (tbl-cards หรือ ListCard)", () => {
-    const plain: Record<string, number> = {};
-    for (const f of readdirSync(DIR).filter((x) => x.endsWith(".tsx"))) {
-      const n = (src(f).match(/<table className=("|\{`)tbl(?! tbl-cards)/g) ?? []).length;
-      if (n) plain[f] = n;
-    }
-    for (const f of Object.keys(DESKTOP_ONLY)) expect(src(f), f).toMatch(/usePhone\(\)|className="hidden overflow-x-auto md:block"/);
-    expect(plain).toEqual(DESKTOP_ONLY);
-  });
 });

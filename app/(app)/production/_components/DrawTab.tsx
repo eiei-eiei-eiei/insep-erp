@@ -2,7 +2,7 @@
 
 import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
-import { Combobox, useConfirm, TextBtn } from "@/lib/shared/ui";
+import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useEffect, useState } from "react";
 import { diluteCalc, isFermented } from "@/lib/production/calc";
 import {
@@ -17,6 +17,10 @@ import type { PendingBatch, Product } from "./types";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { usePhone } from "@/lib/shared/usePhone";
+import { ListCard } from "@/lib/shared/listCard";
+import { logRowActions } from "@/lib/production/rowActions";
+import { CardEdit, LogBtns } from "./RowKit";
 
 type RecentDraw = Awaited<ReturnType<typeof getRecentDrawsAction>>[number];
 type EditFields = {
@@ -38,17 +42,20 @@ export function DrawTab({
   pending,
   batch,
   onBatchChange,
+  canWrite,
 }: {
   products: Product[];
   pending: PendingBatch[];
   batch: string;
   onBatchChange: (b: string) => void;
+  canWrite: boolean;
 }) {
   // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
   const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending: busy, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
+  const phone = usePhone();
   const [date, setDate] = useState(todayISO());
   const [productName, setProductName] = useState("");
   const [vol, setVol] = useState("");
@@ -186,16 +193,59 @@ export function DrawTab({
     );
   }
 
+  // ช่องแก้ชุดเดียว ใช้ทั้งแถวตารางจอคอม (กว้างคงที่) และฟอร์มในการ์ดมือถือ (เต็มช่อง)
+  const cell = (w: string) => (phone ? "" : w);
+  const setE = (k: keyof EditFields) => (e: { target: { value: string } }) => setEdit({ ...edit, [k]: e.target.value });
+  const f = {
+    when: <TextInput type="date" value={edit.date} onChange={setE("date")} className={cell("w-36")} />,
+    adjusted: <TextInput type="date" value={edit.adjustDate} onChange={setE("adjustDate")} className={cell("mt-1 w-36")} title="วันที่ปรุงเสร็จ" />,
+    product: (
+      <Select value={edit.productName} onChange={setE("productName")} className={cell("w-40")}>
+        {!fermentedNames.includes(edit.productName) && edit.productName && <option value={edit.productName}>{edit.productName}</option>}
+        {fermentedNames.map((n) => <option key={n} value={n}>{n}</option>)}
+      </Select>
+    ),
+    batch: <TextInput value={edit.batch} onChange={setE("batch")} className={cell("w-20")} />,
+    vol: <NumInput value={edit.vol} onChange={setE("vol")} className={cell("w-20 text-right")} />,
+    abv: <NumInput value={edit.abv} onChange={setE("abv")} className={cell("w-16 text-right")} />,
+    finalVol: <NumInput value={edit.finalVol} onChange={setE("finalVol")} className={cell("w-20 text-right")} />,
+    water: <NumInput value={edit.water} onChange={setE("water")} className={cell("mt-1 w-20 text-right")} placeholder="น้ำที่เติม" />,
+    finalAbv: <NumInput value={edit.finalAbv} onChange={setE("finalAbv")} className={cell("w-16 text-right")} />,
+    note: <TextInput value={edit.note} onChange={setE("note")} />,
+  };
+  const cantSave = busy || !edit.productName || !edit.batch;
+  const actionsOf = (r: RecentDraw) => logRowActions(canWrite).map((a) => ({
+    ...a, disabled: busy,
+    icon: a.key === "edit" ? <IconEdit size={16} /> : <IconTrash size={16} />,
+    onClick: () => (a.key === "edit" ? startEdit(r) : void del(r)),
+  }));
+  const pickProduct = (
+    <Field label="ชื่อสุรา (ประเภทสุราแช่)">
+      <Combobox
+        options={fermentedNames.map((n) => ({ value: n, label: n }))}
+        value={productName}
+        onChange={(v) => { setProductName(v); onBatchChange(""); }}
+        placeholder="-- เลือกชื่อสุรา --"
+      />
+    </Field>
+  );
+  const remainText = remaining !== null && (
+    <span className="rounded-lg bg-raised px-3 py-1 text-sm text-muted">
+      น้ำสุราแช่คงเหลือรอบรรจุ: <b>{remaining.toFixed(2)}</b> ล.
+    </span>
+  );
+
   return (
     <div className="space-y-5">
       {confirmNode}
-      <Card title="รินน้ำสุราแช่ออกจากถังหมัก (1 ครั้งที่หมัก = 1 รายการ)">
+      {!canWrite && (
+        <Card title="น้ำสุราแช่คงเหลือรอบรรจุ">
+          <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2">{pickProduct}<div>{remainText}</div></div>
+        </Card>
+      )}
+      {canWrite && <Card title="รินน้ำสุราแช่ออกจากถังหมัก (1 ครั้งที่หมัก = 1 รายการ)">
         <div className="mb-4 flex flex-wrap items-center gap-3">
-          {remaining !== null && (
-            <span className="rounded-lg bg-raised px-3 py-1 text-sm text-muted">
-              น้ำสุราแช่คงเหลือรอบรรจุ: <b>{remaining.toFixed(2)}</b> ล.
-            </span>
-          )}
+          {remainText}
           {picked && (
             <span className="rounded-lg bg-warn-bg px-3 py-1 text-sm text-warn">
               น้ำหมักของ {picked.batch} = <b>{picked.fermVol.toFixed(2)}</b> ล. — บันทึกแล้ว
@@ -208,14 +258,7 @@ export function DrawTab({
           <Field label="วันที่ริน">
             <TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
-          <Field label="ชื่อสุรา (ประเภทสุราแช่)">
-            <Combobox
-              options={fermentedNames.map((n) => ({ value: n, label: n }))}
-              value={productName}
-              onChange={(v) => { setProductName(v); onBatchChange(""); }}
-              placeholder="-- เลือกชื่อสุรา --"
-            />
-          </Field>
+          {pickProduct}
           <Field label="ครั้งที่หมัก (ที่ยังไม่ริน)">
             <Combobox
               options={batchOptions.map((b) => ({ value: b.batch, label: `${b.batch} · น้ำหมัก ${b.fermVol} ล.` }))}
@@ -239,7 +282,7 @@ export function DrawTab({
         <div className="mt-4 rounded-lg border border-line p-3">
           <label className="flex items-center gap-2 text-sm text-muted">
             <input type="checkbox" checked={adjust} onChange={(e) => setAdjust(e.target.checked)} />
-            ปรุง/ปรับดีกรีก่อนบรรจุ (เติมน้ำ/น้ำตาล) — <b>ยอดหลังปรุงคือยอดที่ลงฟอร์ม ภส.</b>
+            <span>ปรุง/ปรับดีกรีก่อนบรรจุ (เติมน้ำ/น้ำตาล) — <b>ยอดหลังปรุงคือยอดที่ลงฟอร์ม ภส.</b></span>
           </label>
           {adjust && (
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -272,11 +315,43 @@ export function DrawTab({
             ]}
           />
         </div>
-      </Card>
+      </Card>}
 
-      <Card title="รายการล่าสุด (แก้ไข / ลบ ได้จากแอป)">
-        {recent.length === 0 ? <p className="text-sm text-faint">— ยังไม่มีรายการ —</p> : (
-          <div className="overflow-x-auto">
+      <Card title={canWrite ? "รายการล่าสุด (แก้ไข / ลบ ได้จากแอป)" : "รายการล่าสุด"}>
+        {recent.length === 0 ? <p className="text-sm text-faint">— ยังไม่มีรายการ —</p> : (<>
+          {phone && <div className="space-y-2">
+            {recent.map((r, i) => (
+              <ListCard key={r.id as number} hint={i === 0}
+                title={r.product_name as string}
+                amount={`${(r.vol as number) ?? "—"} ล.`}
+                meta={<span className="text-xs text-muted">{(r.abv as number) ?? "—"}°</span>}
+                sub={<>
+                  <div>{[d.date(String(r.draw_date)), `หมักครั้งที่ ${r.batch}`].join(" · ")}</div>
+                  {(r.final_vol != null || r.final_abv != null) && (
+                    <div>หลังปรุง {(r.final_vol as number) ?? "—"} ล. {r.final_abv == null ? "" : `${r.final_abv as number}°`}{r.adjust_date ? ` · ${d.date(String(r.adjust_date))}` : ""}</div>
+                  )}
+                  {r.note ? <div className="text-faint">{r.note as string}</div> : null}
+                </>}
+                menuTitle={`${r.product_name} · หมักครั้งที่ ${r.batch}`}
+                actions={actionsOf(r)}
+                below={canWrite && editId === (r.id as number) && (
+                  <CardEdit onSave={saveEdit} onCancel={() => setEditId(null)} disabled={cantSave}>
+                    <div className="col-span-2"><Field label="วันที่ริน">{f.when}</Field></div>
+                    <div className="col-span-2"><Field label="ชื่อสุรา">{f.product}</Field></div>
+                    <div className="col-span-2"><Field label="ครั้งที่หมัก">{f.batch}</Field></div>
+                    <Field label="รินได้ (ล.)">{f.vol}</Field>
+                    <Field label="ดีกรีตอนริน">{f.abv}</Field>
+                    <Field label="หลังปรุง (ล.)">{f.finalVol}</Field>
+                    <Field label="ดีกรีหลังปรุง">{f.finalAbv}</Field>
+                    <div className="col-span-2"><Field label="วันที่ปรุงเสร็จ">{f.adjusted}</Field></div>
+                    <Field label="น้ำที่เติม (ล.)">{f.water}</Field>
+                    <Field label="หมายเหตุ">{f.note}</Field>
+                  </CardEdit>
+                )}
+              />
+            ))}
+          </div>}
+          {!phone && <div className="overflow-x-auto">
             <table className="tbl">
               <thead>
                 <tr>
@@ -288,29 +363,18 @@ export function DrawTab({
               </thead>
               <tbody>
                 {recent.map((r) => (
-                  editId === (r.id as number) ? (
+                  canWrite && editId === (r.id as number) ? (
                     <tr key={r.id as number} className="editing">
-                      <td>
-                        <TextInput type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} className="w-36" />
-                        <TextInput type="date" value={edit.adjustDate} onChange={(e) => setEdit({ ...edit, adjustDate: e.target.value })} className="mt-1 w-36" title="วันที่ปรุงเสร็จ" />
-                      </td>
-                      <td>
-                        <Select value={edit.productName} onChange={(e) => setEdit({ ...edit, productName: e.target.value })} className="w-40">
-                          {!fermentedNames.includes(edit.productName) && edit.productName && <option value={edit.productName}>{edit.productName}</option>}
-                          {fermentedNames.map((n) => <option key={n} value={n}>{n}</option>)}
-                        </Select>
-                      </td>
-                      <td><TextInput value={edit.batch} onChange={(e) => setEdit({ ...edit, batch: e.target.value })} className="w-20" /></td>
-                      <td><NumInput value={edit.vol} onChange={(e) => setEdit({ ...edit, vol: e.target.value })} className="w-20 text-right" /></td>
-                      <td><NumInput value={edit.abv} onChange={(e) => setEdit({ ...edit, abv: e.target.value })} className="w-16 text-right" /></td>
-                      <td>
-                        <NumInput value={edit.finalVol} onChange={(e) => setEdit({ ...edit, finalVol: e.target.value })} className="w-20 text-right" />
-                        <NumInput value={edit.water} onChange={(e) => setEdit({ ...edit, water: e.target.value })} className="mt-1 w-20 text-right" placeholder="น้ำที่เติม" />
-                      </td>
-                      <td><NumInput value={edit.finalAbv} onChange={(e) => setEdit({ ...edit, finalAbv: e.target.value })} className="w-16 text-right" /></td>
-                      <td><TextInput value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} /></td>
+                      <td>{f.when}{f.adjusted}</td>
+                      <td>{f.product}</td>
+                      <td>{f.batch}</td>
+                      <td>{f.vol}</td>
+                      <td>{f.abv}</td>
+                      <td>{f.finalVol}{f.water}</td>
+                      <td>{f.finalAbv}</td>
+                      <td>{f.note}</td>
                       <td className="whitespace-nowrap">
-                        <RowBtn tone="green" onClick={saveEdit} disabled={busy || !edit.productName || !edit.batch}>บันทึก</RowBtn>
+                        <RowBtn tone="green" onClick={saveEdit} disabled={cantSave}>บันทึก</RowBtn>
                         <RowBtn onClick={() => setEditId(null)} className="ml-1">ยกเลิก</RowBtn>
                       </td>
                     </tr>
@@ -328,21 +392,20 @@ export function DrawTab({
                       <td className="num">{r.final_abv === null ? "—" : `${r.final_abv as number}°`}</td>
                       <td className="text-faint">{(r.note as string) ?? ""}</td>
                       <td className="whitespace-nowrap">
-                        <TextBtn onClick={() => startEdit(r)} disabled={busy} tone="muted" title="แก้ไข"><IconEdit size={16} /></TextBtn>
-                        <TextBtn onClick={() => del(r)} disabled={busy} tone="crit" className="ml-2" title="ลบ"><IconTrash size={16} /></TextBtn>
+                        <LogBtns actions={actionsOf(r)} />
                       </td>
                     </tr>
                   )
                 ))}
               </tbody>
             </table>
-            <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
-            <p className="mt-1 text-xs text-faint">
-              แสดง 30 รายการล่าสุด · ช่อง &quot;หลังปรุง&quot; ว่าง = ไม่ได้ปรุง (ฟอร์มจะใช้ยอดตอนริน)
-              · แก้/ลบแล้วยอดคงเหลือทั้งน้ำหมักและน้ำสุราแช่ปรับให้อัตโนมัติ
-            </p>
-          </div>
-        )}
+          </div>}
+          <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
+          <p className="mt-1 text-xs text-faint">
+            แสดง 30 รายการล่าสุด · {phone ? "ไม่มีบรรทัด" : "ช่อง"} &quot;หลังปรุง&quot;{phone ? "" : " ว่าง"} = ไม่ได้ปรุง (ฟอร์มจะใช้ยอดตอนริน)
+            {canWrite && " · แก้/ลบแล้วยอดคงเหลือทั้งน้ำหมักและน้ำสุราแช่ปรับให้อัตโนมัติ"}
+          </p>
+        </>)}
       </Card>
     </div>
   );

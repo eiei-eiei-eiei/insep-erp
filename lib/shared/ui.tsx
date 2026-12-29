@@ -800,11 +800,17 @@ export const TOUCH_44 = "pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px]
  */
 export function CellCheck({
   type = "checkbox",
+  children,
   ...props
-}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> & { type?: "checkbox" | "radio" }) {
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> & {
+  type?: "checkbox" | "radio";
+  /** คำข้างช่องติ๊ก (แตะที่คำก็ติ๊ก) — ใช้ตอนหัวคอลัมน์หายไปบนมือถือ */
+  children?: React.ReactNode;
+}) {
   return (
     <label className="pointer-coarse:min-w-[44px] pointer-coarse:justify-center">
       <input type={type} {...props} />
+      {children}
     </label>
   );
 }
@@ -945,7 +951,7 @@ export function SegmentedToggle<T extends string>({
  * ใช้คู่กับ <table className="tbl"> (สไตล์อยู่ใน globals.css layer components)
  *
  *   <TableWrap minWidth={620}>
- *     <table className="tbl">…</table>
+ *     <table className="tbl tbl-cards">…</table>   ← จอมือถือ (< 768) เป็นการ์ด ไม่ใช้ minWidth (D244)
  *   </TableWrap>
  */
 export function TableWrap({
@@ -954,13 +960,13 @@ export function TableWrap({
   className = "",
 }: {
   children: React.ReactNode;
-  /** ความกว้างขั้นต่ำของตาราง (px) — ต่ำกว่านี้จะเลื่อนแนวนอนแทนบีบคอลัมน์ */
+  /** ความกว้างขั้นต่ำของตาราง (px · จอ ≥ 768) — ต่ำกว่านี้จะเลื่อนแนวนอนแทนบีบคอลัมน์ */
   minWidth?: number;
   className?: string;
 }) {
   return (
     <div className={`-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0 ${className}`}>
-      <div style={minWidth ? { minWidth } : undefined}>{children}</div>
+      <div className={minWidth ? "md:min-w-(--tbl-min)" : undefined} style={minWidth ? ({ "--tbl-min": `${minWidth}px` } as React.CSSProperties) : undefined}>{children}</div>
     </div>
   );
 }

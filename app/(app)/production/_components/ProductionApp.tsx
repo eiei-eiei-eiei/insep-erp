@@ -19,7 +19,8 @@ import { ExciseTab } from "./ExciseTab";
 import { IconStill } from "@/lib/shared/icons";
 import { ModuleTabs, PageHeader } from "@/lib/shared/page";
 import { tabsFor, labelFromSlug, slugFromLabel } from "@/lib/shared/tabs";
-import type { Role } from "@/lib/shared/roles";
+import { can, type Role } from "@/lib/shared/roles";
+import { prodReadOnlyText } from "@/lib/production/rowActions";
 import { processesOf } from "@/lib/production/calc";
 import { useTabUrl } from "../../_components/useTabUrl";
 import type { ScreenEntity } from "@/lib/shared/screenEntity";
@@ -52,6 +53,9 @@ export function ProductionApp({
   role: Role;
 }) {
   const sp = useSearchParams();
+  // D244 — ดูอย่างเดียวต้องไม่เห็นฟอร์ม/ปุ่มที่กดแล้วเจอ "ไม่มีสิทธิ์" (ด่านจริงอยู่ที่ entity_guard/RLS)
+  const canWrite = can(role, "prod.write");
+  const readOnly = prodReadOnlyText(canWrite);
   // D78: ซ่อนแท็บของเส้นทางที่โรงนี้ไม่ได้ทำ — ตัดสินจาก **ประเภทสุราของสินค้าจริง**
   //   (ยังไม่มีสินค้า = เห็นครบ · แถบเมนูด้านบนกรองด้วยชุดเดียวกันจาก layout)
   const TABS = useMemo(
@@ -84,24 +88,25 @@ export function ProductionApp({
         <ScreenEntityBadge entity={entity} />
       </PageHeader>
       <ModuleTabs tabs={TABS} active={tab} onPick={setTab} label="แท็บของผลิต" />
+      {readOnly && <p className="mb-4 rounded-lg bg-raised px-3 py-2 text-sm text-muted">{readOnly}</p>}
 
       {visited.has("กระดาน batch") && (
-        <div className={show("กระดาน batch")}><BoardTab active={tab === "กระดาน batch"} onOpen={openBatch} /></div>
+        <div className={show("กระดาน batch")}><BoardTab active={tab === "กระดาน batch"} onOpen={openBatch} canWrite={canWrite} /></div>
       )}
-      {visited.has("วัตถุดิบ") && <div className={show("วัตถุดิบ")}><MaterialTab materials={materials} /></div>}
+      {visited.has("วัตถุดิบ") && <div className={show("วัตถุดิบ")}><MaterialTab materials={materials} canWrite={canWrite} /></div>}
       {visited.has("ลงหมัก") && (
-        <div className={show("ลงหมัก")}><FermentTab materials={materials} containers={containers} products={products} /></div>
+        <div className={show("ลงหมัก")}><FermentTab materials={materials} containers={containers} products={products} canWrite={canWrite} /></div>
       )}
-      {visited.has("ติดตามหมัก") && <div className={show("ติดตามหมัก")}><MonitorTab pending={pending} batch={batch} onBatchChange={setBatch} /></div>}
-      {visited.has("กลั่น") && <div className={show("กลั่น")}><DistillTab pending={pending} batch={batch} onBatchChange={setBatch} /></div>}
+      {visited.has("ติดตามหมัก") && <div className={show("ติดตามหมัก")}><MonitorTab pending={pending} batch={batch} onBatchChange={setBatch} canWrite={canWrite} /></div>}
+      {visited.has("กลั่น") && <div className={show("กลั่น")}><DistillTab pending={pending} batch={batch} onBatchChange={setBatch} canWrite={canWrite} canConfig={can(role, "prod.config")} /></div>}
       {visited.has("กลั่นซ้ำ") && (
-        <div className={show("กลั่นซ้ำ")}><RedistillTab products={products} materials={materials} /></div>
+        <div className={show("กลั่นซ้ำ")}><RedistillTab products={products} materials={materials} canWrite={canWrite} /></div>
       )}
-      {visited.has("ปรุง/ปรับดีกรี") && <div className={show("ปรุง/ปรับดีกรี")}><DiluteTab products={products} /></div>}
+      {visited.has("ปรุง/ปรับดีกรี") && <div className={show("ปรุง/ปรับดีกรี")}><DiluteTab products={products} canWrite={canWrite} /></div>}
       {visited.has("รินน้ำสุราแช่") && (
-        <div className={show("รินน้ำสุราแช่")}><DrawTab products={products} pending={pending} batch={batch} onBatchChange={setBatch} /></div>
+        <div className={show("รินน้ำสุราแช่")}><DrawTab products={products} pending={pending} batch={batch} onBatchChange={setBatch} canWrite={canWrite} /></div>
       )}
-      {visited.has("บรรจุ/จ่าย") && <div className={show("บรรจุ/จ่าย")}><ProductTab products={products} /></div>}
+      {visited.has("บรรจุ/จ่าย") && <div className={show("บรรจุ/จ่าย")}><ProductTab products={products} canWrite={canWrite} /></div>}
       {visited.has("ประวัติ/เทียบ") && <div className={show("ประวัติ/เทียบ")}><HistoryTab products={products} /></div>}
       {visited.has("สต็อก") && <div className={show("สต็อก")}><StockTab stock={stock} stockCheck={stockCheck} role={role} /></div>}
       {visited.has("รายงานสรรพสามิต") && <div className={show("รายงานสรรพสามิต")}><ExciseTab active={tab === "รายงานสรรพสามิต"} role={role} /></div>}

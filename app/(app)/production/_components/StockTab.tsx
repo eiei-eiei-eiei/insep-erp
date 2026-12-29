@@ -49,7 +49,7 @@ export function StockTab({ stock, stockCheck, role }: { stock: StockRow[]; stock
         <p className="text-sm text-faint">ยังไม่มีข้อมูลสต็อก</p>
       ) : (
         <div className="overflow-x-auto">
-          <table className="tbl">
+          <table className="tbl tbl-cards">
             <thead>
               <tr>
                 <th className="px-3">รหัสสินค้า</th>
@@ -61,11 +61,11 @@ export function StockTab({ stock, stockCheck, role }: { stock: StockRow[]; stock
             <tbody>
               {stock.map((s) => (
                 <tr key={s.product_id}>
-                  <td className="px-3 font-medium text-muted">{s.product_id}</td>
-                  <td className="px-3">{s.products?.name ?? "—"}</td>
-                  <td className="px-3 font-semibold num">{Number(s.balance).toLocaleString()}</td>
-                  <td className="px-3 text-faint">
-                    {s.last_updated ? d.dateTime(s.last_updated) : "—"}
+                  <td className="c-s md:px-3 md:font-medium md:text-muted">{s.product_id}</td>
+                  <td className="c-t md:px-3">{s.products?.name ?? "—"}</td>
+                  <td className="c-a md:px-3 font-semibold num">{Number(s.balance).toLocaleString()}<span className="font-normal text-muted md:hidden"> ขวด</span></td>
+                  <td className="c-s md:px-3 md:text-faint">
+                    <span className="md:hidden">อัปเดต </span>{s.last_updated ? d.dateTime(s.last_updated) : "—"}
                   </td>
                 </tr>
               ))}

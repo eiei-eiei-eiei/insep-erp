@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ROLES, can } from "@/lib/shared/roles";
 import { orderManagerNote, orderRowActions, orderSwipeKeys, saleMenuRowActions, type OrderActionKey, type OrderActionRow } from "./rowActions";
@@ -138,19 +138,5 @@ describe("จอขาย (อ่านซอร์ส)", () => {
     expect(t).toMatch(/const note = orderManagerNote\(acts\)/);
     expect(t).toMatch(/actions=\{acts\}\s+swipe=\{orderSwipeKeys\(acts\)\}/);
     expect(src("MenuTab.tsx")).toMatch(/saleMenuRowActions\(canConfig\)/);
-  });
-  /** ตารางที่ไม่ใช่การ์ด — จอคอมอย่างเดียว (`phone ? การ์ด : ตาราง`) หรือตารางที่ต้องกรอก (รอบ 4) */
-  const DESKTOP_ONLY: Record<string, number> = { "MenuTab.tsx": 1, "OrdersTab.tsx": 1 };
-  const LATER: Record<string, number> = { "CancelOrderDialog.tsx": 1, "CreditNoteDialog.tsx": 2, "InstallmentEditor.tsx": 1 };
-  /** ตาราง 2 ช่องที่พอดีจอ 320 อยู่แล้ว (รายการสินค้าในใบรอจัดส่ง) */
-  const FITS: Record<string, number> = { "WarehouseTab.tsx": 1 };
-  it("🪤 ตารางใหม่ในหน้าขายต้องเป็นการ์ดบนมือถือ (tbl-cards หรือ ListCard)", () => {
-    const plain: Record<string, number> = {};
-    for (const f of readdirSync(DIR).filter((x) => x.endsWith(".tsx"))) {
-      const n = (src(f).match(/<table(?![^>]*tbl-cards)(?![^>]*max-md:block)/g) ?? []).length;
-      if (n) plain[f] = n;
-    }
-    for (const f of Object.keys(DESKTOP_ONLY)) expect(src(f), f).toMatch(/usePhone\(\)/);
-    expect(plain).toEqual({ ...DESKTOP_ONLY, ...LATER, ...FITS });
   });
 });

@@ -102,8 +102,9 @@ export function InstallmentEditor({
         </div>
       )}
       <div className="overflow-x-auto">
-        <table className="w-full">
-          <thead>
+        {/* D244 — มือถือ: 1 งวด = 1 การ์ด (งวด+ชื่อ · % · จำนวนเงิน · ลูกค้าจ่าย · ส่งของ · ปุ่ม) */}
+        <table className="w-full max-md:block">
+          <thead className="max-md:hidden">
             <tr className="text-faint">
               <th className="w-8 text-left font-normal">งวด</th>
               <th className="text-left font-normal">ชื่องวด</th>
@@ -118,17 +119,18 @@ export function InstallmentEditor({
               <th className="w-16" />
             </tr>
           </thead>
-          <tbody>
+          <tbody className="max-md:block">
             {rows.map((r, i) => {
               const last = i === rows.length - 1;
               const lastHint = last ? "งวดสุดท้ายรับยอดที่เหลือ (ไม่มีเศษสตางค์ตกหล่น)" : undefined;
               return (
-                <tr key={i} className="border-t border-line">
-                  <td className="py-1 text-muted">{startSeq + i}</td>
+                <tr key={i} className="border-t border-line max-md:grid max-md:grid-cols-12 max-md:items-center max-md:gap-x-2 max-md:py-2">
+                  <td className="py-1 text-muted max-md:col-span-3"><span className="md:hidden">งวดที่ </span>{startSeq + i}</td>
                   {/* D226 (B6) — ชื่องวดมีความกว้างขั้นต่ำ: จอ 360/320 เดิมถูกบีบเหลือ ~13-25px มองไม่เห็นชื่อ · ตารางอยู่ในกรอบ overflow-x-auto ⇒ เลื่อนแทนหด */}
-                  <td className="py-1 pr-1"><TextInput value={r.label} onChange={(e) => set(i, { label: e.target.value })} className="h-8 min-w-[7rem] text-xs" /></td>
-                  <td className="py-1 pl-1">
-                    <div className="ml-auto w-20" title={fixed(r) ? "คิดจากจำนวนเงินที่กรอก — พิมพ์ % ใหม่เพื่อกลับไปกรอกเป็น %" : undefined}>
+                  <td className="py-1 pr-1 max-md:col-span-9 max-md:pr-0"><TextInput aria-label={`ชื่องวดที่ ${startSeq + i}`} value={r.label} onChange={(e) => set(i, { label: e.target.value })} className="h-8 min-w-[7rem] text-xs" /></td>
+                  <td className="py-1 pl-1 max-md:col-span-5 max-md:pl-0">
+                    <span className="text-faint md:hidden">%</span>
+                    <div className="ml-auto w-20 max-md:w-full" title={fixed(r) ? "คิดจากจำนวนเงินที่กรอก — พิมพ์ % ใหม่เพื่อกลับไปกรอกเป็น %" : undefined}>
                       <NumBox
                         value={rowPercent(r, net, ctx)}
                         blankZero
@@ -137,8 +139,9 @@ export function InstallmentEditor({
                       />
                     </div>
                   </td>
-                  <td className="py-1 pl-1">
-                    <div className="ml-auto w-28" title={!fixed(r) && !last ? "คิดจาก % — พิมพ์จำนวนเงินเพื่อกรอกเป็นเงินแทน" : lastHint}>
+                  <td className="py-1 pl-1 max-md:col-span-7 max-md:pl-0">
+                    <span className="text-faint md:hidden">{amountHead}</span>
+                    <div className="ml-auto w-28 max-md:w-full" title={!fixed(r) && !last ? "คิดจาก % — พิมพ์จำนวนเงินเพื่อกรอกเป็นเงินแทน" : lastHint}>
                       <NumBox
                         value={shownAmount(r, i)}
                         blankZero
@@ -148,20 +151,20 @@ export function InstallmentEditor({
                     </div>
                   </td>
                   {showNet && (
-                    <td className={`py-1 text-right ${last ? "text-muted" : ""}`} title={lastHint}>{fmt(amounts[i] ?? 0)}</td>
+                    <td className={`py-1 text-right max-md:col-span-12 max-md:text-left ${last ? "text-muted" : ""}`} title={lastHint}><span className="text-faint md:hidden">ลูกค้าจ่าย </span>{fmt(amounts[i] ?? 0)}</td>
                   )}
                   {!sent && (
-                    <td className="py-1 text-center">
+                    <td className="py-1 text-center max-md:col-span-7 max-md:text-left">
                       <CellCheck
                         type="radio"
                         name={`ship-${startSeq}`}
                         checked={r.shipPoint}
                         onChange={() => set(i, { shipPoint: true })}
                         aria-label={`ส่งของเมื่อรับงวดที่ ${startSeq + i}`}
-                      />
+                      ><span className="ml-1.5 text-muted md:hidden">ส่งของเมื่อรับงวดนี้</span></CellCheck>
                     </td>
                   )}
-                  <td className="py-1 text-right whitespace-nowrap">
+                  <td className="py-1 text-right whitespace-nowrap max-md:col-span-5 max-md:col-start-8 max-md:empty:hidden">
                     {i < rows.length - 1 && (
                       <TextBtn tone="inherit" onClick={() => mergeNext(i)} title="รวมกับงวดถัดไป" className="mr-1 rounded border border-line px-1.5 py-0.5 text-faint hover:text-ink">รวม</TextBtn>
                     )}

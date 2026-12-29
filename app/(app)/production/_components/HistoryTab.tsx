@@ -120,8 +120,9 @@ function FermentCompare({ list }: { list: BatchInfo[] }) {
           <div><p className="mb-1 text-sm font-medium text-muted">pH</p><XYChart series={chart("ph")} xLabel="วันจากเริ่มหมัก" /></div>
           <div><p className="mb-1 text-sm font-medium text-muted">อุณหภูมิ (°C)</p><XYChart series={chart("temp")} xLabel="วันจากเริ่มหมัก" /></div>
 
+          <p className="text-xs text-faint md:hidden">~ดีกรี = ดีกรีน้ำส่าประมาณจาก Brix (apparent) ไม่ใช่ค่าทางการ</p>
           <div className="overflow-x-auto">
-            <table className="tbl">
+            <table className="tbl tbl-cards">
               <thead>
                 <tr><th>Batch</th><th className="num">วันหมัก</th><th className="num">Brix เริ่ม→จบ</th><th className="num">Atten%</th><th className="num"><span className="inline-flex items-center gap-1.5">~ดีกรี<Help>~ดีกรีน้ำส่าประมาณจาก Brix (apparent) ไม่ใช่ค่าทางการ</Help></span></th><th className="num">pH เริ่ม→จบ</th><th className="num">Temp พีค</th></tr>
               </thead>
@@ -130,13 +131,13 @@ function FermentCompare({ list }: { list: BatchInfo[] }) {
                   const s = fermentSummary(data[b] ?? [], startMap[b] ?? null);
                   return (
                     <tr key={b}>
-                      <td className="font-medium">{b}</td>
-                      <td className="num">{fmt(s.days)}</td>
-                      <td className="num">{fmt(s.firstBrix)}→{fmt(s.lastBrix)}</td>
-                      <td className="num">{fmt(s.atten)}%</td>
-                      <td className="num">~{fmt(s.estAbv)}</td>
-                      <td className="num">{fmt(s.firstPh, 2)}→{fmt(s.lastPh, 2)}</td>
-                      <td className="num">{fmt(s.tempPeak)}</td>
+                      <td className="c-t font-medium">{b}</td>
+                      <td className="c-a num">{fmt(s.days)}<span className="font-normal text-muted md:hidden"> วัน</span></td>
+                      <td className="c-k num" data-l="Brix เริ่ม→จบ">{fmt(s.firstBrix)}→{fmt(s.lastBrix)}</td>
+                      <td className="c-k num" data-l="Atten%">{fmt(s.atten)}%</td>
+                      <td className="c-k num" data-l="~ดีกรี">~{fmt(s.estAbv)}</td>
+                      <td className="c-k num" data-l="pH เริ่ม→จบ">{fmt(s.firstPh, 2)}→{fmt(s.lastPh, 2)}</td>
+                      <td className="c-k num" data-l="Temp พีค">{fmt(s.tempPeak)}</td>
                     </tr>
                   );
                 })}
@@ -242,7 +243,7 @@ function DistillCompare({ list, degreeMap, redistill = false }: {
         <div className="mt-4 space-y-4">
           <XYChart series={series} xLabel={xaxis === "cum" ? "ปริมาณสะสม (ล.)" : "นาทีที่"} height={300} />
           <div className="overflow-x-auto">
-            <table className="tbl">
+            <table className="tbl tbl-cards">
               <thead>
                 <tr><th>Batch</th><th className="num">หม้อ</th><th className="num">หัวใจ(ล.)</th><th className="num">ดีกรี@20</th><th className="num">เป้าหมาย°</th><th className="num">ปริมาณ@เป้า(ล.)</th><th className="num">Yield</th></tr>
               </thead>
@@ -257,13 +258,13 @@ function DistillCompare({ list, degreeMap, redistill = false }: {
                   const yld = !isNaN(eq) && s.charge > 0 ? (eq / s.charge) * 100 : NaN;
                   return (
                     <tr key={b}>
-                      <td className="font-medium">{b}</td>
-                      <td className="num">{s.potCount}</td>
-                      <td className="num">{fmt(vol, 2)}</td>
-                      <td className="num">{fmt(abv)}%</td>
-                      <td className="num">{isNaN(target) ? "—" : fmt(target, 0) + "°"}</td>
-                      <td className="num">{isNaN(eq) ? "—" : fmt(eq, 2)}</td>
-                      <td className="num">{isNaN(yld) ? "—" : fmt(yld) + "%"}</td>
+                      <td className="c-t font-medium">{b}</td>
+                      <td className="c-a num">{s.potCount}<span className="font-normal text-muted md:hidden"> หม้อ</span></td>
+                      <td className="c-k num" data-l="หัวใจ (ล.)">{fmt(vol, 2)}</td>
+                      <td className="c-k num" data-l="ดีกรี@20">{fmt(abv)}%</td>
+                      <td className="c-k num" data-l="เป้าหมาย">{isNaN(target) ? "—" : fmt(target, 0) + "°"}</td>
+                      <td className="c-k num" data-l="ปริมาณ@เป้า (ล.)">{isNaN(eq) ? "—" : fmt(eq, 2)}</td>
+                      <td className="c-k num" data-l="Yield">{isNaN(yld) ? "—" : fmt(yld) + "%"}</td>
                     </tr>
                   );
                 })}

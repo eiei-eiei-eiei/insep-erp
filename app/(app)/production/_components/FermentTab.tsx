@@ -2,7 +2,7 @@
 
 import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
-import { Combobox, useConfirm, TextBtn } from "@/lib/shared/ui";
+import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { useEffect, useState } from "react";
 import { getNextBatchNumberAction, saveFermentAction, getRecentFermentsAction, deleteFermentBatchAction } from "../actions";
@@ -11,6 +11,10 @@ import type { Container, Material, Product } from "./types";
 import { IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
+import { usePhone } from "@/lib/shared/usePhone";
+import { ListCard } from "@/lib/shared/listCard";
+import { deleteOnlyActions } from "@/lib/production/rowActions";
+import { LogBtns } from "./RowKit";
 
 import { Button } from "@/lib/shared/page";
 type MatRow = { material_id: string; amount: string };
@@ -20,16 +24,19 @@ export function FermentTab({
   materials,
   containers,
   products,
+  canWrite,
 }: {
   materials: Material[];
   containers: Container[];
   products: Product[];
+  canWrite: boolean;
 }) {
   // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
   const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
+  const phone = usePhone();
   const [date, setDate] = useState(todayISO());
   const [productName, setProductName] = useState("");
   const [batch, setBatch] = useState("");
@@ -113,10 +120,12 @@ export function FermentTab({
     );
   }
 
+  const actionsOf = (r: RecentFerment) => deleteOnlyActions(canWrite, "ลบ batch").map((a) => ({ ...a, disabled: pending, icon: <IconTrash size={16} />, onClick: () => void del(r) }));
+
   return (
     <div className="space-y-5">
       {confirmNode}
-    <Card title="ลงหมัก (เบิกวัตถุดิบให้อัตโนมัติ)">
+    {canWrite && <Card title="ลงหมัก (เบิกวัตถุดิบให้อัตโนมัติ)">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="วันที่ลงหมัก">
           <TextInput type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -225,11 +234,23 @@ export function FermentTab({
           ]}
         />
       </div>
-    </Card>
+    </Card>}
 
     <Card title="batch หมักล่าสุด">
-      {recent.length === 0 ? <p className="text-sm text-faint">— ยังไม่มี batch —</p> : (
-        <div className="overflow-x-auto">
+      {recent.length === 0 ? <p className="text-sm text-faint">— ยังไม่มี batch —</p> : (<>
+        {phone && <div className="space-y-2">
+          {recent.map((r, i) => (
+            <ListCard key={r.batch} hint={i === 0}
+              title={r.batch}
+              amount={r.tanks ? `${r.tanks} ถัง` : undefined}
+              meta={r.volPerTank ? <span className="text-xs text-muted">ถังละ {r.volPerTank} ล.</span> : undefined}
+              sub={[r.productName, d.date(String(r.fermentDate))].filter(Boolean).join(" · ")}
+              menuTitle={`batch ${r.batch} · ${r.productName}`}
+              actions={actionsOf(r)}
+            />
+          ))}
+        </div>}
+        {!phone && <div className="overflow-x-auto">
           <table className="tbl">
             <thead><tr><th>วันที่</th><th>Batch</th><th>ชื่อสุรา</th><th className="num">ถัง</th><th className="num">ต่อถัง (ล.)</th><th></th></tr></thead>
             <tbody>
@@ -240,15 +261,15 @@ export function FermentTab({
                   <td>{r.productName}</td>
                   <td className="num">{r.tanks || "—"}</td>
                   <td className="num">{r.volPerTank ?? "—"}</td>
-                  <td><TextBtn onClick={() => del(r)} disabled={pending} tone="crit" title="ลบ batch"><IconTrash size={16} /></TextBtn></td>
+                  <td><LogBtns actions={actionsOf(r)} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
-          <p className="mt-1 text-xs text-faint">ลบ batch = คืนวัตถุดิบที่เบิก + ลบค่าติดตามหมัก · batch ที่กลั่นแล้วหรือรินสุราแช่แล้วลบไม่ได้ (กันข้อมูล ภส. หาย)</p>
-        </div>
-      )}
+        </div>}
+        <LoadMore shown={recent.length} hasMore={recentList.hasMore} step={recentList.step} onMore={() => void recentList.more()} pending={recentList.pending} />
+        {canWrite && <p className="mt-1 text-xs text-faint">ลบ batch = คืนวัตถุดิบที่เบิก + ลบค่าติดตามหมัก · batch ที่กลั่นแล้วหรือรินสุราแช่แล้วลบไม่ได้ (กันข้อมูล ภส. หาย)</p>}
+      </>)}
     </Card>
     </div>
   );

@@ -32,9 +32,12 @@ const NEXT_STEP: Record<BatchCard["stage"], { label: string; tab: string }> = {
 export function BoardTab({
   active,
   onOpen,
+  canWrite,
 }: {
   active: boolean;
   onOpen: (batch: string, tab: string) => void;
+  /** ดูอย่างเดียว = ปุ่มพาไปดูที่แท็บนั้น ไม่ใช่ "บันทึก…" (D244) */
+  canWrite: boolean;
 }) {
   const d = useDateFmt();
   const [rows, setRows] = useState<BatchCard[]>([]);
@@ -86,6 +89,10 @@ export function BoardTab({
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((b) => {
             const next = NEXT_STEP[b.stage];
+            const side = b.fermented ? { tab: "รินน้ำสุราแช่", label: "ไปรินน้ำสุรา" }
+              : b.stage === "กำลังกลั่น" ? { tab: "ติดตามหมัก", label: "ค่าหมัก" }
+              : { tab: "กลั่น", label: "ไปกลั่น" };
+            const labelOf = (t: { tab: string; label: string }) => (canWrite ? t.label : `ดูแท็บ ${t.tab}`);
             return (
               <div key={b.batch} className="rounded-lg border border-line p-3">
                 <div className="flex items-start justify-between gap-2">
@@ -127,12 +134,12 @@ export function BoardTab({
                   <Button tone="primary"
                     onClick={() => onOpen(b.batch, next.tab)}
                     className="flex-1">
-                    {next.label}
+                    {labelOf(next)}
                   </Button>
                   {!b.closed && !b.drawn && b.stage !== "ลงหมัก" && (
                     <Button tone="secondary"
-                      onClick={() => onOpen(b.batch, b.fermented ? "รินน้ำสุราแช่" : b.stage === "กำลังกลั่น" ? "ติดตามหมัก" : "กลั่น")}>
-                      {b.fermented ? "ไปรินน้ำสุรา" : b.stage === "กำลังกลั่น" ? "ค่าหมัก" : "ไปกลั่น"}
+                      onClick={() => onOpen(b.batch, side.tab)}>
+                      {labelOf(side)}
                     </Button>
                   )}
                 </div>

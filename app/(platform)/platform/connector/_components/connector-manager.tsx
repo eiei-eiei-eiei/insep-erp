@@ -78,7 +78,7 @@ export function ConnectorManager({ tenants, envOn }: { tenants: ConnectorTenantR
             <Empty>— ลูกค้ารายนี้ยังไม่มีผู้ใช้ —</Empty>
           ) : (
             <TableWrap minWidth={620}>
-              <table className="tbl">
+              <table className="tbl tbl-cards">
                 <thead>
                   <tr>
                     <th>ผู้ใช้</th>
@@ -92,12 +92,12 @@ export function ConnectorManager({ tenants, envOn }: { tenants: ConnectorTenantR
                     const block = grantBlock({ role: u.role, must_change_password: u.mustChangePassword }, t.isActive);
                     return (
                       <tr key={u.userId}>
-                        <td>
+                        <td className="c-t">
                           <div className="font-medium text-ink">{u.username}</div>
                           {u.displayName && u.displayName !== u.username && <div className="text-xs text-faint">{u.displayName}</div>}
                         </td>
-                        <td>{ROLE_LABEL[toRole(u.role)]}</td>
-                        <td>
+                        <td className="c-s">{ROLE_LABEL[toRole(u.role)]}</td>
+                        <td className="c-s">
                           {u.allowed ? (
                             <Badge tone="ok">อนุญาต{u.allowedAt ? ` · ${df.date(u.allowedAt)}` : ""}</Badge>
                           ) : (
@@ -105,13 +105,13 @@ export function ConnectorManager({ tenants, envOn }: { tenants: ConnectorTenantR
                           )}
                           {u.mustChangePassword && <div className="mt-1 text-xs text-warn">ยังใช้รหัสชั่วคราว</div>}
                         </td>
-                        <td className="text-right">
+                        <td className="c-a text-right">
                           {u.allowed ? (
                             <RowBtn tone="red" disabled={pending} onClick={() => revoke(u)}>ถอนสิทธิ์</RowBtn>
                           ) : (
                             <>
                               <RowBtn disabled={pending || Boolean(block)} title={block ?? undefined} onClick={() => grant(u)}>อนุญาต</RowBtn>
-                              {block && <div className="mt-1 text-xs text-warn">{block}</div>}
+                              {block && <div className="mt-1 text-xs font-normal text-warn">{block}</div>}
                             </>
                           )}
                         </td>

@@ -284,7 +284,7 @@ function Pnd1View({
           </Button>
         </DocActions>
         <div className="overflow-x-auto">
-          <table className="tbl">
+          <table className="tbl tbl-cards">
             <thead>
               <tr className="text-left text-faint">
                 <th>ที่</th><th>ชื่อ-สกุล</th><th>เลขประจำตัวผู้เสียภาษี</th>
@@ -294,11 +294,11 @@ function Pnd1View({
             <tbody>
               {r.rows.map((x) => (
                 <tr key={x.empId}>
-                  <td>{x.seq}</td>
-                  <td>{x.name}</td>
-                  <td className="tnum">{formatNationalId(x.nationalId) || "—"}</td>
-                  <td className="num">{fmt(x.income)}</td>
-                  <td className="num">{fmt(x.wht)}</td>
+                  <td className="max-md:hidden">{x.seq}</td>
+                  <td className="c-t"><span className="md:hidden">{x.seq}. </span>{x.name}</td>
+                  <td className="c-s tnum">{formatNationalId(x.nationalId) || "—"}</td>
+                  <td className="c-a num">{fmt(x.income)}</td>
+                  <td className="c-s num max-md:text-left"><span className="md:hidden">ภาษีที่หัก </span>{fmt(x.wht)}</td>
                 </tr>
               ))}
             </tbody>
@@ -339,7 +339,7 @@ function Sso110View({
           </Button>
         </DocActions>
         <div className="overflow-x-auto">
-          <table className="tbl">
+          <table className="tbl tbl-cards">
             <thead>
               <tr className="text-left text-faint">
                 <th>ที่</th><th>เลข ปกส./เลขบัตร</th><th>ชื่อ-สกุล</th>
@@ -349,11 +349,11 @@ function Sso110View({
             <tbody>
               {r.rows.map((x) => (
                 <tr key={x.empId}>
-                  <td>{x.seq}</td>
-                  <td className="tnum">{x.ssoRef || "—"}</td>
-                  <td>{x.name}</td>
-                  <td className="num">{x.wageEstimated ? "≈ " : ""}{fmt(x.wage)}</td>
-                  <td className="num">{fmt(x.sso)}</td>
+                  <td className="max-md:hidden">{x.seq}</td>
+                  <td className="c-s tnum">{x.ssoRef || "—"}</td>
+                  <td className="c-t"><span className="md:hidden">{x.seq}. </span>{x.name}</td>
+                  <td className="c-a num">{x.wageEstimated ? "≈ " : ""}{fmt(x.wage)}</td>
+                  <td className="c-s num max-md:text-left"><span className="md:hidden">เงินสมทบ </span>{fmt(x.sso)}</td>
                 </tr>
               ))}
             </tbody>
@@ -411,7 +411,7 @@ function Pnd1kView({
           </Button>
         </DocActions>
         <div className="overflow-x-auto">
-          <table className="tbl">
+          <table className="tbl tbl-cards">
             <thead>
               <tr className="text-left text-faint">
                 <th>ที่</th><th>ชื่อ-สกุล</th><th>เลขประจำตัวผู้เสียภาษี</th>
@@ -422,12 +422,12 @@ function Pnd1kView({
             <tbody>
               {r.rows.map((x) => (
                 <tr key={x.empId}>
-                  <td>{x.seq}</td>
-                  <td>{x.name}</td>
-                  <td className="tnum">{formatNationalId(x.nationalId) || "—"}</td>
-                  <td className="num">{x.periods}</td>
-                  <td className="num">{fmt(x.income)}</td>
-                  <td className="num">{fmt(x.wht)}</td>
+                  <td className="max-md:hidden">{x.seq}</td>
+                  <td className="c-t"><span className="md:hidden">{x.seq}. </span>{x.name}</td>
+                  <td className="c-s tnum">{formatNationalId(x.nationalId) || "—"}</td>
+                  <td className="c-s num max-md:text-left"><span className="md:hidden">รวม </span>{x.periods}<span className="md:hidden"> งวด</span></td>
+                  <td className="c-a num">{fmt(x.income)}</td>
+                  <td className="c-s num max-md:text-left"><span className="md:hidden">ภาษีหักทั้งปี </span>{fmt(x.wht)}</td>
                 </tr>
               ))}
             </tbody>
@@ -482,7 +482,7 @@ function Wht50View({
       </p>
 
       <div className="overflow-x-auto">
-        <table className="tbl">
+        <table className="tbl tbl-cards">
           <thead>
             <tr className="text-left text-faint">
               <th>รหัส</th><th>ชื่อ-สกุล</th><th className="num">งวด</th>
@@ -503,16 +503,17 @@ function Wht50View({
                 empId;
               return (
                 <tr key={empId}>
-                  <td className="tnum">{empId}</td>
-                  <td>{name}</td>
-                  <td className="num">{t.periods}</td>
-                  <td className="num">{fmt(t.income)}</td>
-                  <td className="num">{fmt(t.wht)}</td>
-                  <td className="num">{fmt(t.sso)}</td>
-                  <td className="text-xs">
+                  <td className="c-s tnum">{empId}</td>
+                  <td className="c-t">{name}</td>
+                  <td className="c-k num" data-l="งวด">{t.periods}</td>
+                  <td className="c-a num">{fmt(t.income)}</td>
+                  <td className="c-k num" data-l="ภาษีทั้งปี">{fmt(t.wht)}</td>
+                  <td className="c-k num" data-l="ประกันสังคม">{fmt(t.sso)}</td>
+                  <td className="c-s text-xs">
+                    <span className="md:hidden">ใบที่ออกแล้ว </span>
                     {cert ? `${cert.docNo} (${df.date(cert.issueDate)})` : <span className="text-faint">—</span>}
                   </td>
-                  <td className="whitespace-nowrap">
+                  <td className={`md:whitespace-nowrap ${cert ? "max-md:hidden" : "c-x"}`}>
                     {cert ? (
                       <span className="text-xs text-faint">ออกแล้ว</span>
                     ) : (

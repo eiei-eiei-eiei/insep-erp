@@ -20,6 +20,8 @@ import { slipCompany } from "@/lib/payroll/slip";
 import { getPeriodCalcAction } from "../read-actions";
 import type { EmployeeRow, PeriodRow } from "../data";
 import type { PayrollConfig } from "./PayrollApp";
+import { usePhone } from "@/lib/shared/usePhone";
+import { ListCard } from "@/lib/shared/listCard";
 
 /**
  * รายงานการคำนวณเงินเดือนรายคน ของงวดเดียว (D196)
@@ -59,6 +61,9 @@ export function PeriodCalcReport({
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const phone = usePhone();
+  /** มือถือ: คนที่กางดูทุกขั้นการคำนวณอยู่ */
+  const [openEmp, setOpenEmp] = useState<string | null>(null);
 
   const load = useCallback(
     (id: string) => {
@@ -174,7 +179,44 @@ export function PeriodCalcReport({
               </li>
             ))}
           </ul>
-          <div className="overflow-x-auto">
+          {phone && <div className="space-y-2">
+            {report.rows.map((r) => {
+              const isOpen = openEmp === r.empId;
+              const cell = (k: string) => { const c = report.columns.find((x) => x.key === k); return c ? calcCellText(c, r.cells[k]) : ""; };
+              return (
+                <ListCard key={r.empId}
+                  title={cell("name")}
+                  amount={r.saved ? cell("net") : "—"}
+                  meta={<span className="text-xs text-faint">{isOpen ? "ซ่อน ▲" : "ดูทุกขั้น ▼"}</span>}
+                  sub={<>
+                    <div>{[cell("empId"), cell("wage")].filter(Boolean).join(" · ")}</div>
+                    {r.notes.length > 0 && <div className="text-warn">{r.notes.join(" · ")}</div>}
+                  </>}
+                  onOpen={() => setOpenEmp(isOpen ? null : r.empId)}
+                  openLabel={`${isOpen ? "ซ่อน" : "ดู"}การคำนวณของ ${cell("name")}`}
+                  below={isOpen && (
+                    <dl className="border-t border-line-soft">
+                      {report.columns.filter((c) => c.key !== "name" && c.key !== "empId").map((c) => (
+                        <div key={c.key} className={`flex items-start justify-between gap-3 border-b border-line-soft px-3 py-1.5 last:border-b-0 ${GROUP_HEAD[c.group]}`}>
+                          <dt className="min-w-0 text-xs text-ink">
+                            {c.label}
+                            {c.formula && <span className="block text-[11px] leading-tight text-faint">{c.formula}</span>}
+                          </dt>
+                          <dd className={`tnum shrink-0 text-right text-sm ${c.key === "net" || c.key === "gross" ? "font-semibold" : ""}`}>
+                            {calcCellText(c, r.cells[c.key]) || "—"}
+                            {r.marks[c.key] && <span className="block text-[11px] text-faint">{r.marks[c.key]}</span>}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                />
+              );
+            })}
+            <ListCard title="รวมทุกคน" amount={calcCellText(report.columns.find((c) => c.key === "net")!, report.totals.net ?? 0)}
+              sub={report.columns.filter((c) => c.money && c.group === "summary" && c.key !== "net").map((c) => `${c.label} ${calcCellText(c, report.totals[c.key] ?? 0)}`).join(" · ")} />
+          </div>}
+          {!phone && <div className="overflow-x-auto">
             <table className="tbl">
               <thead>
                 <tr className="text-left align-bottom text-faint">
@@ -219,7 +261,7 @@ export function PeriodCalcReport({
                 </tr>
               </tbody>
             </table>
-          </div>
+          </div>}
         </Card>
       )}
     </div>

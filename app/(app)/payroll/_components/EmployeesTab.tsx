@@ -12,6 +12,8 @@ import { TaxAllowanceEditor } from "./TaxAllowanceEditor";
 import type { EmployeeRow } from "../data";
 import type { PayrollConfig } from "./PayrollApp";
 import { Button } from "@/lib/shared/page";
+import { usePhone } from "@/lib/shared/usePhone";
+import { ListCard } from "@/lib/shared/listCard";
 
 const WHT_LABEL: Record<string, string> = {
   none: "ไม่หัก",
@@ -29,6 +31,7 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
   const { entityId } = useScreenEntity();
   const [edit, setEdit] = useState<Partial<EmployeeRow> | null>(null);
   const [q, setQ] = useState("");
+  const phone = usePhone();
   const today = bangkokDateISO();
 
   // 🪤 เก็บรายชื่อเป็น state แล้วอัปเดตทันทีหลังบันทึก
@@ -76,7 +79,28 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
           </Button>
         </div>
 
-        <div className="overflow-x-auto">
+        {phone && <div className="space-y-2">
+          {rows.map((e) => {
+            const missing = e.active ? allowanceYearsMissing(e, today) : [];
+            return (
+              <ListCard key={e.empId}
+                title={e.name}
+                amount={e.baseWage.toLocaleString()}
+                meta={<span className="text-xs text-faint">{wageUnit(e.wageType)}</span>}
+                sub={<>
+                  <div>{[e.empId, e.groupCode, WAGE_LABEL[e.wageType]].filter(Boolean).join(" · ")}</div>
+                  <div>ภาษี {WHT_LABEL[e.whtMode]}{e.active ? "" : " · พ้นสภาพ"}</div>
+                  {missing.length > 0 && <div className="text-warn">ยังไม่กรอกลดหย่อน {missing.join(", ")}</div>}
+                </>}
+                faded={!e.active}
+                onOpen={() => setEdit(e)}
+                openLabel={`แก้ไข ${e.name}`}
+              />
+            );
+          })}
+          {rows.length === 0 && <Empty />}
+        </div>}
+        {!phone && <div className="overflow-x-auto">
           <table className="tbl">
             <thead>
               <tr className="text-left text-faint">
@@ -107,7 +131,7 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
             </tbody>
           </table>
           {rows.length === 0 && <Empty />}
-        </div>
+        </div>}
         <p className="mt-2 text-xs text-faint">
           ★ ลบพนักงานไม่ได้โดยตั้งใจ — มีประวัติเงินเดือนผูกอยู่ · คนที่ออกแล้วให้ตั้งเป็น &ldquo;พ้นสภาพ&rdquo;
           (งวดใหม่จะไม่ดึงมา แต่งวดเก่ายังอยู่ครบ)

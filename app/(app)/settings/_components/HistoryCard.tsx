@@ -8,6 +8,8 @@ import { changedFields, rawBefore, rowPkLabel, ACTION_LABEL_TH, EDIT_HISTORY_STE
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Button } from "@/lib/shared/page";
 import { LoadMore } from "@/lib/shared/loadMoreButton";
+import { usePhone } from "@/lib/shared/usePhone";
+import { ListCard } from "@/lib/shared/listCard";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTransition } from "react";
 
@@ -47,6 +49,7 @@ export function HistoryCard({
     startTransition(() => router.replace(`?${next.toString()}`, { scroll: false }));
   }
   const [copied, setCopied] = useState<string | null>(null);
+  const phone = usePhone();
 
   const tables = [...auditTables].sort((a, b) => tableLabel(a).localeCompare(tableLabel(b), "th"));
 
@@ -58,6 +61,47 @@ export function HistoryCard({
     } catch {
       /* เบราว์เซอร์ไม่ให้เข้าคลิปบอร์ด — ผู้ใช้ยังลากคลุมคัดลอกเองได้ ไม่ต้องเด้ง error */
     }
+  }
+
+  /** ช่องที่เปลี่ยนของแถวเดียว — กางใต้แถว (จอคอม) หรือใต้การ์ด (มือถือ) */
+  function changes(r: EditLogRow) {
+    const fields = changedFields(r);
+    if (fields.length === 0) return <p className="py-2 text-sm text-faint">ไม่มีช่องไหนเปลี่ยนค่า (บันทึกซ้ำด้วยค่าเดิม)</p>;
+    return (
+      <div className="overflow-x-auto">
+        <table className="tbl tbl-cards">
+          <thead>
+            <tr>
+              <th>ช่อง</th>
+              <th>ค่าก่อน</th>
+              <th>ค่าหลัง</th>
+              <th className="num"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {fields.map((f) => (
+              <tr key={f.key}>
+                <td className="c-t md:text-muted">{f.label}</td>
+                <td className="c-s text-crit"><span className="text-faint md:hidden">ก่อน </span>{f.before}</td>
+                <td className="c-s text-ok"><span className="text-faint md:hidden">หลัง </span>{f.after}</td>
+                <td className="c-a num whitespace-nowrap">
+                  {f.before !== "—" && (
+                    <RowBtn
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        copy(`${r.id}-${f.key}`, rawBefore(r, f.key));
+                      }}
+                    >
+                      {copied === `${r.id}-${f.key}` ? "คัดลอกแล้ว" : "คัดลอกค่าเก่า"}
+                    </RowBtn>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
   }
 
   return (
@@ -122,7 +166,25 @@ export function HistoryCard({
                 ดูต่อได้ที่ปุ่ม &quot;โหลดเพิ่ม&quot; ท้ายตาราง หรือใช้ตัวกรองด้านบนเพื่อแคบลง
               </p>
             )}
-            <div className="overflow-x-auto">
+            {phone && <div className="space-y-2">
+              {rows.map((r) => {
+                const n = changedFields(r).length;
+                const isOpen = open === r.id;
+                const pk = r.rowPk ? rowPkLabel(r.tableName, r.rowPk) : "—";
+                return (
+                  <ListCard key={r.id}
+                    title={pk}
+                    amount={<Badge tone={ACTION_TONE[r.action]}>{ACTION_LABEL_TH[r.action]}</Badge>}
+                    meta={<span className="text-xs text-faint">{n ? `${n} ช่อง` : "—"} {isOpen ? "▲" : "▼"}</span>}
+                    sub={<><div>{tableLabel(r.tableName)}</div><div>{df.dateTime(r.createdAt)} · {r.userName}</div></>}
+                    onOpen={() => setOpen(isOpen ? null : r.id)}
+                    openLabel={`${isOpen ? "ซ่อน" : "ดู"}ช่องที่เปลี่ยนของ ${pk}`}
+                    below={isOpen && <div className="border-t border-line-soft bg-raised px-3">{changes(r)}</div>}
+                  />
+                );
+              })}
+            </div>}
+            {!phone && <div className="overflow-x-auto">
               <table className="tbl">
                 <thead>
                   <tr>
@@ -159,45 +221,7 @@ export function HistoryCard({
                         {isOpen && (
                           <tr>
                             <td colSpan={6} className="bg-raised">
-                              {fields.length === 0 ? (
-                                <p className="py-2 text-sm text-faint">
-                                  ไม่มีช่องไหนเปลี่ยนค่า (บันทึกซ้ำด้วยค่าเดิม)
-                                </p>
-                              ) : (
-                                <div className="overflow-x-auto">
-                                  <table className="tbl">
-                                    <thead>
-                                      <tr>
-                                        <th>ช่อง</th>
-                                        <th>ค่าก่อน</th>
-                                        <th>ค่าหลัง</th>
-                                        <th className="num"></th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {fields.map((f) => (
-                                        <tr key={f.key}>
-                                          <td className="text-muted">{f.label}</td>
-                                          <td className="text-crit">{f.before}</td>
-                                          <td className="text-ok">{f.after}</td>
-                                          <td className="num whitespace-nowrap">
-                                            {f.before !== "—" && (
-                                              <RowBtn
-                                                onClick={(e) => {
-                                                  e.stopPropagation();
-                                                  copy(`${r.id}-${f.key}`, rawBefore(r, f.key));
-                                                }}
-                                              >
-                                                {copied === `${r.id}-${f.key}` ? "คัดลอกแล้ว" : "คัดลอกค่าเก่า"}
-                                              </RowBtn>
-                                            )}
-                                          </td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              )}
+                              {changes(r)}
                             </td>
                           </tr>
                         )}
@@ -206,7 +230,7 @@ export function HistoryCard({
                   })}
                 </tbody>
               </table>
-            </div>
+            </div>}
             <LoadMore shown={rows.length} total={total} hasMore={total > rows.length} step={EDIT_HISTORY_STEP} onMore={loadMore} pending={pending} />
           </>
         )}

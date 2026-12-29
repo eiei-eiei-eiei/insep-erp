@@ -485,7 +485,8 @@ export function PeriodTab({
             ) : (
               <div className="overflow-x-auto">
                 {dayCaption && !locked && <p className="mb-2 text-xs text-faint">{dayCaption} (ตั้งที่แท็บตั้งค่าการคำนวณ · ช่องว่างในตารางคิดจากสูตร พิมพ์ทับได้รายคน)</p>}
-                <table className="tbl">
+                {/* D244 — มือถือ: 1 คน = 1 การ์ด (ชื่อ + สุทธิ บนสุด · ช่องกรอก 2 ช่องต่อแถว · ยอดที่คิดได้ · ปุ่ม) */}
+                <table className="tbl tbl-cards">
                   <thead>
                     <tr className="text-left text-faint">
                       <th>ชื่อ</th>
@@ -509,7 +510,7 @@ export function PeriodTab({
                       const formula = wage ? formulaWorkDays(ruleOf(config.workDayRules, wage), period.workDaysStd, d.values) : period.workDaysStd;
                       return (
                         <tr key={it.empId}>
-                          <td className="whitespace-nowrap">
+                          <td className="c-t md:whitespace-nowrap">
                             {nameOf(it, employees)}
                             {/* ★ แถวที่ถูกเติมไปก่อนหน้าแล้วตอนนี้ไม่เข้าเงื่อนไขแล้ว — ต้องเห็นว่าทำไม
                                 ไม่ใช่หายไปเองเงียบ ๆ (ผู้ใช้ต้องตัดสินใจลบเอง) */}
@@ -519,7 +520,7 @@ export function PeriodTab({
                               </div>
                             )}
                           </td>
-                          <td className="num">
+                          <td className="c-f num" data-l="วันทำงาน">
                             {wage === "monthly" ? (
                               <span className="text-xs text-faint">เต็มเดือน</span>
                             ) : locked ? (
@@ -534,7 +535,7 @@ export function PeriodTab({
                                   onChange={(v) => setRow(it.empId, { workDaysOverride: overrideFromInput(v, formula) })}
                                 />
                                 {d.workDaysOverride != null && (
-                                  <TextBtn onClick={() => backToFormula([it.empId])} tone="brand" className="mt-0.5 block w-full text-right text-xs hover:underline">
+                                  <TextBtn onClick={() => backToFormula([it.empId])} tone="brand" className="mt-0.5 block w-full text-left text-xs hover:underline md:text-right">
                                     ใช้สูตร ({formula})
                                   </TextBtn>
                                 )}
@@ -542,36 +543,37 @@ export function PeriodTab({
                             )}
                           </td>
                           {config.inputs.map((i) => (
-                            <td key={i.code} className="num">
+                            <td key={i.code} className="c-f num" data-l={i.label}>
                               <NumBox value={d.values[i.code] ?? 0} blankZero readOnly={locked} className={CELL_W}
                                 onChange={(v) => setVal(it.empId, i.code, v === "" ? 0 : v, "values")} />
                             </td>
                           ))}
                           {manualComps.map((c) => (
-                            <td key={c.code} className="num">
+                            <td key={c.code} className="c-f num" data-l={c.name}>
                               <NumBox value={d.manual[c.code] ?? 0} blankZero readOnly={locked} className={CELL_W}
                                 onChange={(v) => setVal(it.empId, c.code, v === "" ? 0 : v, "manual")} />
                             </td>
                           ))}
-                          <td className="num">
+                          <td className="c-f num" data-l="ภาษี (พิมพ์ทับ)">
                             <NumBox value={d.whtOverride ?? ""} blankZero readOnly={locked} className={CELL_W}
                               onChange={(v) => setRow(it.empId, { whtOverride: v === "" ? null : v })} />
                           </td>
-                          <td className="num">{fmt(l?.gross ?? it.gross)}</td>
-                          <td className="num">{fmt(l?.sso ?? it.sso)}</td>
-                          <td className="num">
+                          <td className="c-k num" data-l="รวมได้">{fmt(l?.gross ?? it.gross)}</td>
+                          <td className="c-k num" data-l="ปกส.">{fmt(l?.sso ?? it.sso)}</td>
+                          <td className="c-k num" data-l="ภาษี">
                             {fmt(l?.wht ?? it.wht)}
                             {l?.tax && l.tax.wht !== l.wht && (
-                              <div className="text-xs text-faint">ระบบคิดได้ {fmt(l.tax.wht)}</div>
+                              <div className="text-xs text-faint max-md:whitespace-normal">ระบบคิดได้ {fmt(l.tax.wht)}</div>
                             )}
                             {l?.tax && (
-                              <TextBtn onClick={() => setTaxOf(it.empId)} tone="brand" className="block w-full text-right text-xs hover:underline">
+                              <TextBtn onClick={() => setTaxOf(it.empId)} tone="brand" className="block w-full text-left text-xs hover:underline md:text-right">
                                 ที่มา
                               </TextBtn>
                             )}
                           </td>
-                          <td className="num font-semibold">
+                          <td className="c-a num font-semibold">
                             {fmt(l?.net ?? it.net)}
+                            <div className="text-xs font-normal text-faint md:hidden">สุทธิ</div>
                             {/* ★ ต่างจากที่บันทึกไว้ = โชว์ทั้งสองอัน ไม่ให้ต้องเดาว่าเลขไหนคือเลขไหน
                                 (ที่บันทึกไว้ = ตัวที่รายงาน/บัญชีใช้อยู่ตอนนี้) */}
                             {storedDiff[it.empId] && (
@@ -580,7 +582,7 @@ export function PeriodTab({
                               </div>
                             )}
                           </td>
-                          <td className="whitespace-nowrap">
+                          <td className="c-x md:whitespace-nowrap">
                             <TextBtn
                               onClick={() => doPrint(it)}
                               title={`สลิปของ ${nameOf(it, employees)} — พิมพ์ / คัดลอกเป็นภาพ / แชร์`}
@@ -604,11 +606,11 @@ export function PeriodTab({
                       );
                     })}
                     <tr className="font-semibold">
-                      <td colSpan={2 + config.inputs.length + manualComps.length + 1}>รวมทั้งงวด</td>
-                      <td className="num">{fmt(totals.gross)}</td>
-                      <td className="num">{fmt(totals.sso)}</td>
-                      <td className="num">{fmt(totals.wht)}</td>
-                      <td className="num">{fmt(totals.net)}</td>
+                      <td className="c-t" colSpan={2 + config.inputs.length + manualComps.length + 1}>รวมทั้งงวด</td>
+                      <td className="c-k num" data-l="รวมได้">{fmt(totals.gross)}</td>
+                      <td className="c-k num" data-l="ปกส.">{fmt(totals.sso)}</td>
+                      <td className="c-k num" data-l="ภาษี">{fmt(totals.wht)}</td>
+                      <td className="c-a num">{fmt(totals.net)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -643,7 +645,7 @@ export function PeriodTab({
               <Empty>— ยังไม่ได้ตั้งขาลงบัญชี (ไปที่แท็บตั้งค่าการคำนวณ) —</Empty>
             ) : (
               <div className="overflow-x-auto">
-                <table className="tbl">
+                <table className="tbl tbl-cards">
                   <thead>
                     <tr className="text-left text-faint">
                       <th>ขา</th><th className="num">ยอด</th><th>วันที่</th><th>สถานะ</th><th></th>
@@ -656,13 +658,13 @@ export function PeriodTab({
                       const on = posted(l.code);
                       return (
                         <tr key={l.code}>
-                          <td className="whitespace-nowrap">{l.name}
+                          <td className="c-t md:whitespace-nowrap">{l.name}
                             <span className="ml-1 text-xs text-faint">{l.splitByEmployee ? "(แยกรายคน)" : ""}</span>
                           </td>
-                          <td className="num">{fmt(amount)}</td>
-                          <td className="text-xs">{df.date(on ? (period.postState[l.code]?.date ?? "") : date)}</td>
-                          <td>{on ? <span className="text-ok">ลงแล้ว</span> : <span className="text-faint">ยังไม่ลง</span>}</td>
-                          <td className="whitespace-nowrap">
+                          <td className="c-a num">{fmt(amount)}</td>
+                          <td className="c-s text-xs"><span className="md:hidden">วันที่ลงบัญชี </span>{df.date(on ? (period.postState[l.code]?.date ?? "") : date)}</td>
+                          <td className="c-s">{on ? <span className="text-ok">ลงแล้ว</span> : <span className="text-faint">ยังไม่ลง</span>}</td>
+                          <td className="c-x md:whitespace-nowrap">
                             {on ? (
                               <TextBtn onClick={() => doUnpost(l.code, l.name)} disabled={pending} tone="crit" className="text-xs hover:underline">ถอน</TextBtn>
                             ) : (

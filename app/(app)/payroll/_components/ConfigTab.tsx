@@ -8,6 +8,9 @@ import { CAP_KEYS, CAP_LABEL, DEFAULT_ALLOWANCE_CAPS, hasOwnCaps } from "@/lib/p
 import { isRegularPay } from "@/lib/payroll/taxYear";
 import { ListEmpty, ListRow, SettingsCard, SettingsList, SettingsShell } from "@/lib/shared/settings";
 import { IconEdit, IconPlus, IconTrash } from "@/lib/shared/icons";
+import { usePhone } from "@/lib/shared/usePhone";
+import { ListCard } from "@/lib/shared/listCard";
+import { rateRowActions } from "@/lib/payroll/rowActions";
 import type {
   LegAmountSource,
   PayComponent,
@@ -1227,6 +1230,7 @@ function Rates({ config }: { config: PayrollConfig }) {
   //    จะ upsert ทับชุดนั้นทั้งที่ผู้ใช้คิดว่ากำลังเพิ่มชุดใหม่ (คีย์ของตารางคือ effective_from)
   //    → เริ่มที่ชุดเปล่าเสมอ · จะแก้ของเดิมต้องกดปุ่ม "แก้" ในตารางให้ชัดเจน
   const [form, setForm] = useState<PayRates>(blankRates);
+  const phone = usePhone();
   const set = <K extends keyof PayRates>(k: K, v: PayRates[K]) => setForm((p) => ({ ...p, [k]: v }));
 
   // ★ วันที่ของชุดที่กำลังแก้อยู่ — null = กำลังเพิ่มชุดใหม่
@@ -1244,6 +1248,19 @@ function Rates({ config }: { config: PayrollConfig }) {
     setEditing(null);
   }
 
+  // แท็บนี้เปิดได้เฉพาะ pay.config (ทะเบียนแท็บ) ⇒ ปุ่มครบเสมอ
+  const actionsOf = (r: PayRates) => rateRowActions(true).map((a) => ({
+    ...a, disabled: pending,
+    icon: a.key === "edit" ? <IconEdit size={16} /> : <IconTrash size={16} />,
+    onClick: () => {
+      if (a.key === "edit") return startEdit(r);
+      askDelete(
+        `ชุดอัตราที่เริ่มมีผล ${df.date(r.effectiveFrom)}`,
+        () => run(() => deletePayRatesAction(r.effectiveFrom), "ลบแล้ว", () => { startNew(); router.refresh(); }),
+      );
+    },
+  }));
+
   return (
     <SettingsCard title="ชุดอัตราตามกฎหมาย (มีวันเริ่มมีผล)" count={config.rates.length} unit="ชุด">
       {confirmNode}
@@ -1253,7 +1270,20 @@ function Rates({ config }: { config: PayrollConfig }) {
         <b> ค่าที่ใส่ต้องตรวจกับประกาศจริงก่อนใช้ยื่น</b> ระบบไม่ได้อัปเดตให้อัตโนมัติ
       </p>
 
-      {config.rates.length > 0 && (
+      {phone && config.rates.length > 0 && (
+        <div className="mb-3 space-y-2">
+          {config.rates.map((r, i) => (
+            <ListCard key={r.effectiveFrom} hint={i === 0}
+              title={<span className={editing === r.effectiveFrom ? "text-brand" : ""}>{df.date(r.effectiveFrom)}</span>}
+              amount={`ปกส. ${r.ssoRate}%`}
+              sub={`เพดานฐาน ${r.ssoWageMax.toLocaleString()} · ลดหย่อนส่วนตัว ${r.personalAllowance.toLocaleString()} · ขั้นภาษี ${(r.pitBrackets ?? []).length} ขั้น`}
+              menuTitle={`ชุดอัตราที่เริ่มมีผล ${df.date(r.effectiveFrom)}`}
+              actions={actionsOf(r)}
+            />
+          ))}
+        </div>
+      )}
+      {!phone && config.rates.length > 0 && (
         <div className="mb-3 overflow-x-auto">
           <table className="tbl">
             <thead><tr className="text-left text-faint"><th>เริ่มมีผล</th><th className="num">อัตรา ปกส.</th><th className="num">เพดานฐาน</th><th className="num">ลดหย่อนส่วนตัว</th><th className="num">ขั้นภาษี</th><th></th></tr></thead>
@@ -1267,17 +1297,10 @@ function Rates({ config }: { config: PayrollConfig }) {
                   <td className="num">{(r.pitBrackets ?? []).length} ขั้น</td>
                   <td className="whitespace-nowrap">
                     <div className="flex items-center gap-1">
-                      <IconBtn onClick={() => startEdit(r)} aria-label={`แก้ไขชุดอัตราที่เริ่มมีผล ${df.date(r.effectiveFrom)}`} title="แก้ไข"><IconEdit size={16} /></IconBtn>
-                      <IconBtn
-                        tone="red"
-                        disabled={pending}
-                        onClick={() => askDelete(
-                          `ชุดอัตราที่เริ่มมีผล ${df.date(r.effectiveFrom)}`,
-                          () => run(() => deletePayRatesAction(r.effectiveFrom), "ลบแล้ว", () => { startNew(); router.refresh(); }),
-                        )}
-                        aria-label={`ลบชุดอัตราที่เริ่มมีผล ${df.date(r.effectiveFrom)}`}
-                        title="ลบชุดอัตรานี้"
-                      ><IconTrash size={16} /></IconBtn>
+                      {actionsOf(r).map((a) => (
+                        <IconBtn key={a.key} tone={a.tone === "danger" ? "red" : "slate"} disabled={a.key === "delete" && a.disabled} onClick={a.onClick}
+                          aria-label={`${a.label}ชุดอัตราที่เริ่มมีผล ${df.date(r.effectiveFrom)}`} title={a.label}>{a.icon}</IconBtn>
+                      ))}
                     </div>
                   </td>
                 </tr>

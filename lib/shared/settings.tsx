@@ -132,8 +132,8 @@ export function SettingsCard({
           <span className="min-w-0">{title}</span>
           {help && <Help>{help}</Help>}
         </h2>
-        <div className="ml-auto flex items-center gap-3">
-          {c && <span className="tnum text-xs text-faint">{c}</span>}
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3 gap-y-2">
+          {c && <span className="tnum whitespace-nowrap text-xs text-faint">{c}</span>}
           {action}
         </div>
       </header>
