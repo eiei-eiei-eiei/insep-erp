@@ -1,3 +1,5 @@
+import { isOldTabError, OLD_TAB_TEXT } from "./oldTab";
+
 /**
  * แปล error จาก Postgres/Supabase เป็นข้อความไทยที่ผู้ใช้ (เขียนโค้ดไม่ได้) เข้าใจ
  * ใช้แทน `fail(error.message)` ที่คืน SQLSTATE ดิบเป็นภาษาอังกฤษ
@@ -37,11 +39,18 @@ export function mapDbError(err: { code?: string | null; message?: string | null 
  * 🪤 D245 — ข้อความไทยที่ `mustRead` โยนใน server action **ไปไม่ถึงจอตอน production**: Next.js แทนด้วยประโยคอังกฤษ
  *    ยาว ๆ ("An error occurred in the Server Components render…") ส่วนเน็ตหลุดได้ "Failed to fetch"
  *    ⇒ สองแบบนี้ใช้ข้อความของเราแทน · error อื่น (สร้าง PDF · ข้อความไทยของเราเอง) ใช้ของเดิม
+ * 🪤 D250 — แท็บเปิดค้างข้ามเวอร์ชัน: คำสั่งเก่าไม่มีแล้ว ("Server Action … was not found") หรือชิ้นส่วนของหน้าหาย
+ *    ("Loading chunk … failed") ⇒ ลองใหม่กี่ครั้งก็ไม่หาย ต้องบอกให้โหลดหน้าใหม่ ไม่ใช่ข้อความของผู้เรียก
  */
 export function thrownText(e: unknown, fallback = "โหลดข้อมูลไม่สำเร็จ — ตรวจอินเทอร์เน็ตแล้วลองใหม่"): string {
+  if (isOldTabError(e)) return OLD_TAB_TEXT;
   const m = e instanceof Error ? e.message : "";
+  if (/Loading (CSS )?chunk|dynamically imported module/i.test(m)) return CHUNK_TEXT;
   return !m || /Server Components render|Failed to fetch|Load failed|NetworkError/i.test(m) ? fallback : m;
 }
+
+/** ชิ้นส่วนของหน้าโหลดไม่ขึ้น — แยกไม่ออกว่าเน็ตหลุดหรือมีเวอร์ชันใหม่ จึงบอกทั้งสองทาง */
+export const CHUNK_TEXT = "เปิดส่วนนี้ไม่ได้ — ตรวจอินเทอร์เน็ตแล้วโหลดหน้าใหม่ (แอปอาจมีเวอร์ชันใหม่)";
 
 /** ส่งคำสั่งบันทึกไปแล้วไม่ได้คำตอบ — 🚨 ไม่ใช่ "ไม่สำเร็จ" (อาจเข้าไปแล้ว) ⇒ ต้องให้ดูก่อนกดซ้ำ (D247) */
 export const NO_REPLY_TEXT = "ไม่ได้คำตอบจากระบบ — รีเฟรชดูก่อนว่าบันทึกเข้าแล้วหรือยัง";

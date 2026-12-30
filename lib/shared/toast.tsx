@@ -22,6 +22,8 @@
  * 🚨 z-index สูงกว่าป๊อปอัพ (z-50) และกล่องยืนยัน (z-60) — บันทึกจากในป๊อปอัพก็ต้องเห็น
  */
 import { useEffect, useRef, useState } from "react";
+import { OLD_TAB_TAG, OLD_TAB_TEXT, watchOldTab } from "./oldTab";
+import { ReloadButton } from "./reloadButton";
 
 export type ToastMsg = {
   ok: boolean;
@@ -42,7 +44,9 @@ export function toastLife(m: ToastMsg): number | null {
 /** ส่งป้ายขึ้นจอ · ข้อความว่าง = ไม่ส่ง */
 export function showToast(m: ToastMsg): void {
   if (typeof window === "undefined" || !m.text) return;
-  window.dispatchEvent(new CustomEvent<ToastMsg>(EVENT, { detail: m }));
+  // D250 — ข้อความ "มีเวอร์ชันใหม่" มาได้ทั้งจากตัวเฝ้าและจาก thrownText() ของจอ ⇒ ป้ายเดียวเสมอ
+  const detail = m.text === OLD_TAB_TEXT ? OLD_TAB_TOAST : m;
+  window.dispatchEvent(new CustomEvent<ToastMsg>(EVENT, { detail }));
 }
 
 /** เก็บป้ายของเรื่องที่จบไปแล้ว เช่น "ส่งไม่สำเร็จ" หลังส่งใหม่ผ่าน (D247) */
@@ -51,15 +55,30 @@ export function hideToast(tag: string): void {
   window.dispatchEvent(new CustomEvent<ToastMsg>(EVENT, { detail: { ok: true, text: "", tag } }));
 }
 
-type Item = ToastMsg & { id: number };
+export type ToastItem = ToastMsg & { id: number };
+
+const OLD_TAB_TOAST: ToastMsg = { ok: false, warn: true, text: OLD_TAB_TEXT, tag: OLD_TAB_TAG };
 
 /** จำนวนป้ายที่โชว์พร้อมกันสูงสุด — เกินนี้ตัดอันเก่าสุดทิ้ง (กันจอเต็มตอนกดรัว) */
 const MAX = 3;
 
+/**
+ * ป้ายใหม่เข้ามา — ข้อความเดียวกันซ้ำติดกัน (กดรัว) / เรื่องเดียวกัน = แทนที่ ไม่ซ้อน
+ * ★ D250 — ป้าย "มีเวอร์ชันใหม่" อยู่ท้ายสุดเสมอ: มือถือโชว์ป้ายเดียว (ท้ายสุด) ป้ายอื่นที่ตามมาห้ามบังทางออกเดียวที่มี
+ */
+export function stackToasts(prev: readonly ToastItem[], next: ToastItem): ToastItem[] {
+  const rest = prev.filter((p) => !(next.tag && p.tag === next.tag) && !(p.text === next.text && p.ok === next.ok && !!p.warn === !!next.warn));
+  const all = [...rest, next];
+  return [...all.filter((p) => p.tag !== OLD_TAB_TAG), ...all.filter((p) => p.tag === OLD_TAB_TAG)].slice(-MAX);
+}
+
 /** วางครั้งเดียวต่อ layout — `app/(app)/layout.tsx` และ `app/(platform)/layout.tsx` */
 export function ToastHost() {
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<ToastItem[]>([]);
   const seq = useRef(0);
+
+  // D250 — แท็บเปิดค้างข้ามเวอร์ชัน: เฝ้าที่นี่เพราะทุก layout มีตัวรับป้ายอยู่แล้ว
+  useEffect(() => watchOldTab(() => showToast(OLD_TAB_TOAST), window), []);
 
   useEffect(() => {
     const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -70,11 +89,7 @@ export function ToastHost() {
         return;
       }
       const id = ++seq.current;
-      setItems((prev) => {
-        // ข้อความเดียวกันซ้ำติดกัน (กดรัว) = แทนที่ ไม่ซ้อน
-        const rest = prev.filter((p) => !(m.tag && p.tag === m.tag) && !(p.text === m.text && p.ok === m.ok && !!p.warn === !!m.warn));
-        return [...rest, { ...m, id }].slice(-MAX);
-      });
+      setItems((prev) => stackToasts(prev, { ...m, id }));
       const life = toastLife(m);
       if (life != null) {
         const t = setTimeout(() => {
@@ -111,15 +126,19 @@ export function ToastHost() {
             className={`pointer-events-auto flex w-full max-w-md items-start gap-2 rounded-lg border px-3 py-2 text-sm shadow-lg max-md:not-last:hidden ${tone}`}
           >
             <span aria-hidden>{icon}</span>
-            <span className="flex-1 whitespace-pre-line">{t.text}</span>
-            <button
+            <span className="min-w-0 flex-1 whitespace-pre-line wrap-anywhere">
+              {t.text}
+              {t.tag === OLD_TAB_TAG && <span className="mt-2 block"><ReloadButton size="sm" /></span>}
+            </span>
+            {/* D250 — ป้ายนี้ปิดไม่ได้: บันทึก/โหลดอะไรไม่ได้แล้วจนกว่าจะโหลดหน้าใหม่ */}
+            {t.tag !== OLD_TAB_TAG && <button
               type="button"
               aria-label="ปิดข้อความ"
               onClick={() => setItems((prev) => prev.filter((p) => p.id !== t.id))}
               className="shrink-0 px-1 opacity-70 hover:opacity-100"
             >
               ✕
-            </button>
+            </button>}
           </div>
         );
       })}

@@ -3,7 +3,9 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { IconAlert, IconRefresh } from "@/lib/shared/icons";
+import { isOldTabError, OLD_TAB_TEXT } from "@/lib/shared/oldTab";
 import { Button } from "@/lib/shared/page";
+import { ReloadButton } from "@/lib/shared/reloadButton";
 
 /**
  * หน้า error ภาษาไทยของทุก workspace — แทนจอขาว Next default ภาษาอังกฤษ
@@ -13,6 +15,16 @@ export default function AppError({ error, reset }: { error: Error & { digest?: s
   useEffect(() => {
     console.error(error);
   }, [error]);
+
+  // D250 — แท็บเปิดค้างข้ามเวอร์ชัน: "ลองใหม่" วาดหน้าเดิมซ้ำด้วยโค้ดเก่า ไม่มีวันหาย
+  if (isOldTabError(error)) {
+    return (
+      <div className="mx-auto max-w-lg py-16 text-center">
+        <p className="mb-5 text-sm text-ink">{OLD_TAB_TEXT}</p>
+        <div className="flex justify-center"><ReloadButton /></div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-lg py-16 text-center">

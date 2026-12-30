@@ -14,6 +14,7 @@ import {
 import type { TonightPick } from "@/lib/bar/countPlan";
 import { countItems } from "@/lib/bar/stockBatch";
 import { useRead } from "@/lib/shared/ui";
+import { isOldTabError, OLD_TAB_TEXT } from "@/lib/shared/oldTab";
 import { showToast } from "@/lib/shared/toast";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 
@@ -87,7 +88,9 @@ export function useCount({ boot, active, onReload }: { boot: BarBoot; active: bo
       let r: Awaited<ReturnType<typeof countAction>>;
       try {
         r = await countAction(entityId, rows);
-      } catch {
+      } catch (e) {
+        // D250 — แท็บเก่า: รอบนี้ไม่ถูกทำแน่ และกดอีกกี่ครั้งก็ไม่ผ่าน (สมุดที่นับไว้อยู่ในเครื่อง โหลดหน้าใหม่ไม่หาย)
+        if (isOldTabError(e)) { showToast({ ok: false, text: OLD_TAB_TEXT }); return false; }
         lost.current = true;
         showToast({ ok: false, tag: TAG, text: "ไม่ได้คำตอบจากระบบ (สัญญาณหลุด) — ที่นับไว้ยังอยู่ครบ กดบันทึกอีกครั้งได้ ยอดไม่เพี้ยน" });
         return false;

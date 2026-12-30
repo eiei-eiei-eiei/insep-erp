@@ -128,7 +128,7 @@ export function BarApp({ entity, boot }: { entity: ScreenEntity; boot: BarBoot }
       {/* D247 — บันทึกแล้ว/กลับเข้าแอปแล้วแต่โหลดของใหม่ไม่ได้: ยังใช้ต่อได้ แต่ต้องรู้ว่าเลขบนจออาจเก่า */}
       {stale && (
         <div role="status" className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
-          <span className="min-w-0 flex-1">ข้อมูลบนจออาจไม่ล่าสุด — โหลดใหม่ไม่สำเร็จ: {stale}</span>
+          <span className="min-w-0 flex-1 wrap-anywhere">ข้อมูลบนจออาจไม่ล่าสุด — โหลดใหม่ไม่สำเร็จ: {stale}</span>
           <Button size="sm" tone="secondary" onClick={() => void reload()}>ลองใหม่</Button>
         </div>
       )}

@@ -12,6 +12,8 @@
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useTransition } from "react";
+import { unstable_rethrow } from "next/navigation";
+import { NO_REPLY_TEXT, thrownText } from "./dbError";
 import { showToast } from "./toast";
 
 import { missingText, type FieldCheck } from "./forms";
@@ -93,7 +95,16 @@ export function useSaver<R extends SaveResultLike = SaveResultLike>() {
   function run(fn: () => Promise<R>, okText: string, onOk?: (data?: unknown) => void) {
     setMsg(null);
     startTransition(async () => {
-      const r = await fn();
+      let r: R;
+      try {
+        r = await fn();
+      } catch (e) {
+        unstable_rethrow(e); // redirect()/notFound() ของ Next เดินทางมาเป็น error — ต้องปล่อยผ่าน
+        // 🚨 D250 — เดิมไม่มีที่รับ: เน็ตหลุด/แท็บเก่าตอนกดบันทึก ⇒ ทั้งหน้ากลายเป็น "เปิดหน้านี้ไม่สำเร็จ"
+        //    **ของที่กรอกไว้หายหมด** · ไม่ได้คำตอบ ≠ ไม่สำเร็จ จึงบอกให้ดูก่อนกดซ้ำ
+        setMsg({ ok: false, text: thrownText(e, NO_REPLY_TEXT) });
+        return;
+      }
       if (r.ok) {
         // 🪤 D134 — เดิมตั้งเขียวก่อนแล้ว onOk ทับด้วยเหลืองบนแถบเดียวกัน (เห็นแค่อันหลัง)
         //    พอเป็นป้ายลอย สองข้อความจะขึ้นคู่กัน "สำเร็จ" กับ "สำเร็จบางส่วน" ขัดกันเอง

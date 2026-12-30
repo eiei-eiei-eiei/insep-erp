@@ -1,5 +1,6 @@
 "use client";
 
+import { thrownText } from "@/lib/shared/dbError";
 import { showToast } from "@/lib/shared/toast";
 import { useState, useTransition } from "react";
 import { Modal, ModalCancel, TextInput } from "@/lib/shared/ui";
@@ -68,7 +69,7 @@ export function DataManager() {
     const kind = ask;
     setMsg(null);
     startTransition(async () => {
-      const res = await exportTenantDataAction(password);
+      const res = await exportTenantDataAction(password).catch((e) => ({ ok: false as const, error: thrownText(e, "ดึงข้อมูลไม่สำเร็จ — ตรวจอินเทอร์เน็ตแล้วลองใหม่"), data: undefined }));
       if (!res.ok || !res.data) {
         setMsg({ ok: false, text: res.error ?? "ดึงข้อมูลไม่สำเร็จ" });
         return;
@@ -77,7 +78,7 @@ export function DataManager() {
       try {
         await deliver(kind, data);
       } catch (e) {
-        setMsg({ ok: false, text: `สร้างไฟล์ไม่สำเร็จ: ${e instanceof Error ? e.message : e}` });
+        setMsg({ ok: false, text: `สร้างไฟล์ไม่สำเร็จ: ${thrownText(e, "ลองใหม่อีกครั้ง")}` });
         return;
       }
       setResult(data);

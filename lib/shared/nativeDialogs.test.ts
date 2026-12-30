@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { stackToasts } from "./toast";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { toastLife } from "./toast";
@@ -114,5 +115,7 @@ describe("D134 — ผลการบันทึกขึ้นเป็นป�
 it("ป้ายแจ้งผลบนมือถือทับแถบชื่อแอป ไม่บังแถบบิล/หมวดที่ค้างใต้แถบบน · ป้ายเรื่องเดียวกันแทนที่กัน (D247)", () => {
   const s = readFileSync("lib/shared/toast.tsx", "utf8");
   expect(s).toMatch(/className="[^"]*max-md:top-\[calc\(env\(safe-area-inset-top\)\+0\.25rem\)\]/);
-  expect(s).toMatch(/!\(m\.tag && p\.tag === m\.tag\)/);
+  const red = { id: 1, ok: false, text: "ส่งไม่สำเร็จ", tag: "ส่ง" };
+  expect(stackToasts([red], { id: 2, ok: true, text: "ส่งแล้ว", tag: "ส่ง" }).map((t) => t.id)).toEqual([2]);
+  expect(stackToasts([red], { id: 2, ok: true, text: "ส่งแล้ว", tag: "อื่น" }).map((t) => t.id)).toEqual([1, 2]);
 });

@@ -12,6 +12,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { thrownText } from "@/lib/shared/dbError";
+import { OLD_TAB_TEXT } from "@/lib/shared/oldTab";
 import { wantsRefresh } from "@/lib/shared/pageSwipe";
 import type { BarBoot } from "../data";
 
@@ -44,11 +45,13 @@ export function useBarData(boot: BarBoot, load: () => Promise<BarLoad>) {
     return null;
   }, []);
   const reload = useCallback(async () => {
-    if (!(await once())) return;
+    const first = await once();
+    // D250 — แท็บเก่า ลองซ้ำก็ไม่ผ่าน · ป้าย "มีเวอร์ชันใหม่" ขึ้นแล้วพร้อมปุ่มโหลดหน้าใหม่ ไม่ต้องมีแถบเหลืองซ้อน
+    if (!first || first === OLD_TAB_TEXT) return;
     // สัญญาณสะดุดแวบเดียวเจอบ่อย (เพิ่งปลดล็อกจอ) — ลองอีกครั้งก่อนบอกผู้ใช้
     await new Promise((r) => setTimeout(r, 1200));
     const err = await once();
-    if (err) setStale(err);
+    if (err && err !== OLD_TAB_TEXT) setStale(err);
   }, [once]);
 
   useEffect(() => {

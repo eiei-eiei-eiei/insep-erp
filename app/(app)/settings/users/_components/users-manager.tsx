@@ -1,5 +1,6 @@
 "use client";
 
+import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
 import { showToast } from "@/lib/shared/toast";
 import { useState, useTransition } from "react";
 import { ROLE_LABEL, ROLE_HINT, type Role } from "@/lib/shared/roles";
@@ -81,7 +82,7 @@ export function UsersManager({
   function run(action: () => Promise<ActionResult>, successText: string, onOk?: () => void) {
     setMsg(null);
     startTransition(async () => {
-      const res = await action();
+      const res = await action().catch((e): ActionResult => ({ ok: false, error: thrownText(e, NO_REPLY_TEXT) }));
       if (res.ok) {
         setMsg({ ok: true, text: successText });
         onOk?.();

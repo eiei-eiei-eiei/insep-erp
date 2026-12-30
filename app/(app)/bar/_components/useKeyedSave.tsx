@@ -9,6 +9,7 @@
  *   แก้ตัวเลขแล้วส่งด้วยรหัสเดิม = ระบบตอบว่าเคยรับแล้วแต่ของที่แก้ไม่เข้า · ใช้รหัสใหม่ = อาจเข้าสองรอบ
  */
 import { useCallback, useRef, useState } from "react";
+import { isOldTabError, OLD_TAB_TEXT } from "@/lib/shared/oldTab";
 
 type Res = { ok: boolean; error?: string; data?: unknown };
 
@@ -28,7 +29,9 @@ export function useKeyedSave() {
     let r: Res;
     try {
       r = await fn(key.current);
-    } catch {
+    } catch (e) {
+      // D250 — แท็บเก่า: คำสั่งรอบนี้ไม่ถูกทำ จึงไม่ต้องล็อกฟอร์ม (แต่ถ้าล็อกอยู่แล้วจากรอบที่เน็ตหลุด ให้ล็อกต่อ)
+      if (isOldTabError(e)) return { ok: false, error: OLD_TAB_TEXT };
       setUnsure(true);
       return { ok: false, error: UNSURE_TEXT };
     }
