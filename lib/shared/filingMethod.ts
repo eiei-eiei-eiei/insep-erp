@@ -22,3 +22,6 @@ export function toFilingMethod(v: unknown): FilingMethod | null {
 export const RD_ONLINE_UNTIL = "2027-01-31";
 /** แบบที่ครบกำหนดตามกฎหมายวันที่ `legalDue` (yyyy-MM-dd) ยังได้สิทธิยื่นออนไลน์เพิ่มไหม */
 export const rdOnlineExtended = (legalDue: string) => legalDue <= RD_ONLINE_UNTIL;
+/** บอกว่าทำไมไม่ขึ้นวันของออนไลน์แล้ว (บัญชี · LINE · เงินเดือน ใช้ประโยคเดียวกัน) — `until` = วันที่ที่จัดรูปแล้ว */
+export const rdOnlineEndedText = (lastDay: number, until: string) =>
+  `สิทธิยื่นออนไลน์ถึงวันที่ ${lastDay} ใช้ได้กับแบบที่ครบกำหนดไม่เกิน ${until} — เช็กประกาศต่ออายุก่อน`;

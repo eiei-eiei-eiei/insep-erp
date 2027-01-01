@@ -25,6 +25,8 @@ import { SettingsCard } from "@/lib/shared/settings";
 import { companyFromEntity } from "@/lib/sales/company";
 import { cashSettingText } from "@/lib/sales/cashAccount";
 import { FILING_METHODS, FILING_METHOD_LABEL, toFilingMethod } from "@/lib/accounting/taxFiling";
+import { RD_ONLINE_UNTIL } from "@/lib/shared/filingMethod";
+import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { companyHeaderPreviewHtml } from "../../sales/_components/print";
 import type { CompanySections } from "@/lib/shared/moduleScope";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
@@ -66,6 +68,7 @@ export function CompanyCard({
 }) {
   const router = useRouter();
   const { pending, run } = useSaver();
+  const df = useDateFmt();
   const rev = useSaver();
 
   const multiEntity = entities.length > 1;
@@ -208,7 +211,8 @@ export function CompanyCard({
             <span className="mt-1 block text-xs text-faint">
               ยื่นกระดาษ: ภพ.30 ภายในวันที่ 15 · ภงด.3/53 วันที่ 7 —
               ยื่นออนไลน์ (e-Filing) ได้ถึงวันที่ 23 และ 15 ตามลำดับ
-              {form.filingMethod === "" && " · ยังไม่ตั้ง = เตือนตามกำหนดกระดาษ ซึ่งเร็วกว่าเสมอ"}
+              เฉพาะแบบที่ครบกำหนดไม่เกิน {df.date(RD_ONLINE_UNTIL)} — หลังจากนั้นระบบใช้วันของกระดาษ จนกว่าจะมีประกาศต่ออายุ
+              {form.filingMethod === "" && " · ยังไม่ตั้ง = เตือนตามกำหนดกระดาษ"}
             </span>
           </Field>
           )}

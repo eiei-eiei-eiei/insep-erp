@@ -26,7 +26,7 @@
  */
 
 import { formatMonthThai } from "../shared/format";
-import type { FilingMethod } from "../shared/filingMethod";
+import { RD_ONLINE_UNTIL, rdOnlineEndedText, rdOnlineExtended, type FilingMethod } from "../shared/filingMethod";
 import {
   DUE_STAGES,
   nextMonth,
@@ -64,6 +64,8 @@ export const TAX_KIND_FULL: Record<TaxKind, string> = {
  * กำหนดยื่น = วันที่ N ของ **เดือนถัดจากงวด**
  * · ยื่นกระดาษ: ภพ.30 วันที่ 15 · ภงด.3/53 วันที่ 7
  * · ยื่นออนไลน์ (e-Filing): ขยายให้อีก 8 วัน → 23 และ 15 ตามลำดับ
+ *   🚨 D251 — เฉพาะแบบที่ครบกำหนดไม่เกิน `RD_ONLINE_UNTIL` (สิทธิมาจากประกาศที่มีวันหมด)
+ *      หลังจากนั้น **ออนไลน์ = วันเดียวกับกระดาษ** จนกว่าจะมีประกาศต่ออายุ
  *
  * 🚨 **ไม่เลื่อนวันหยุดให้** — ระบบไม่มีปฏิทินวันหยุดราชการไทย และการ "เดา" ว่าเลื่อนไป
  *    วันทำการถัดไปแล้วเตือนช้าลง อันตรายกว่าการเตือนเร็วไป 1-2 วัน
@@ -77,14 +79,30 @@ export const TAX_DUE_DAY: Record<TaxKind, { paper: number; efiling: number }> = 
 
 export type DueDates = { paper: string; efiling: string };
 
-/** กำหนดยื่นของงวด `period` (yyyy-MM) — คืนเป็น ISO ทั้งคู่ */
+/**
+ * กำหนดยื่นของงวด `period` (yyyy-MM) — คืนเป็น ISO ทั้งคู่
+ * ★ จุดเดียวที่ตัดสินว่างวดนี้ยังได้สิทธิยื่นออนไลน์ช้าไหม — การ์ด · ป้ายมือถือ · เตือน LINE ตามค่านี้ทั้งหมด
+ */
 export function dueDateOf(kind: TaxKind, period: string): DueDates {
   const nm = nextMonth(period);
   const day = TAX_DUE_DAY[kind];
+  const paper = `${nm}-${String(day.paper).padStart(2, "0")}`;
   return {
-    paper: `${nm}-${String(day.paper).padStart(2, "0")}`,
-    efiling: `${nm}-${String(day.efiling).padStart(2, "0")}`,
+    paper,
+    efiling: rdOnlineExtended(paper) ? `${nm}-${String(day.efiling).padStart(2, "0")}` : paper,
   };
+}
+
+/** กำหนดยื่นบนการ์ดภาษี — `date` = ตัวจัดรูปวันที่ตามค่าตั้งของลูกค้า (D161) */
+export function taxDueText(kind: TaxKind, period: string, m: FilingMethod | null, date: (iso: string) => string): string {
+  const due = dueDateOf(kind, period);
+  if (m === "paper") return `กำหนดยื่นกระดาษ ${date(due.paper)}`;
+  if (!rdOnlineExtended(due.paper)) {
+    return `กำหนดยื่น ${date(due.paper)} (${rdOnlineEndedText(TAX_DUE_DAY[kind].efiling, date(RD_ONLINE_UNTIL))})`;
+  }
+  return m === "efiling"
+    ? `กำหนดยื่นออนไลน์ ${date(due.efiling)}`
+    : `กำหนดยื่น ${date(due.paper)} · ยื่นออนไลน์ถึง ${date(due.efiling)}`;
 }
 
 // ── วิธียื่นแบบ ───────────────────────────────────────────────────────────────
@@ -108,7 +126,7 @@ export function effectiveMethod(m: FilingMethod | null): FilingMethod {
 /**
  * วันสุดท้ายจริงของกิจการนี้สำหรับแบบนี้
  * · paper   → กำหนดยื่นกระดาษ (ภพ.30 วันที่ 15 · ภงด. วันที่ 7)
- * · efiling → กำหนด e-Filing  (ภพ.30 วันที่ 23 · ภงด. วันที่ 15)
+ * · efiling → กำหนด e-Filing  (ภพ.30 วันที่ 23 · ภงด. วันที่ 15 · หมดสิทธิแล้ว = วันเดียวกับกระดาษ)
  */
 export function finalDueDate(kind: TaxKind, period: string, m: FilingMethod | null): string {
   const due = dueDateOf(kind, period);
@@ -175,6 +193,7 @@ export function stageFootText(stage: FilingStage): string {
  * ★ ตั้งวิธียื่นแล้ว = บอก **วันเดียว** ตามวิธีนั้น (เลิกบอก 2 กำหนดทุกเดือน ซึ่งมีอันหนึ่ง
  *   ที่ไม่เกี่ยวกับกิจการนี้เลยเสมอ) · ยังไม่ตั้ง = บอกว่าใช้กำหนดกระดาษให้ก่อน
  *   พร้อมวันของออนไลน์ และบอกว่าตั้งได้ที่ไหน
+ * ★ D251 — งวดที่หมดสิทธิยื่นออนไลน์ช้าแล้ว: บอกวันกระดาษ + เหตุผล (คนยื่นกระดาษไม่ต้องรู้ จึงไม่บอก)
  */
 export function filingLine(
   kind: TaxKind,
@@ -184,8 +203,15 @@ export function filingLine(
 ): string {
   const head = `• ${label ?? TAX_KIND_FULL[kind]} งวด ${formatMonthThai(period)}`;
   const due = dueDateOf(kind, period);
+  const ended = rdOnlineExtended(due.paper)
+    ? null
+    : rdOnlineEndedText(TAX_DUE_DAY[kind].efiling, `${Number(RD_ONLINE_UNTIL.slice(8))} ${formatMonthThai(RD_ONLINE_UNTIL)}`);
   if (m) {
-    return `${head} — ยื่นภายใน ${thaiDay(finalDueDate(kind, period, m))} (${FILING_METHOD_LABEL[m]})`;
+    const why = m === "efiling" && ended ? ` · ${ended}` : "";
+    return `${head} — ยื่นภายใน ${thaiDay(finalDueDate(kind, period, m))} (${FILING_METHOD_LABEL[m]}${why})`;
+  }
+  if (ended) {
+    return `${head} — ยื่นภายใน ${thaiDay(due.paper)} (ยังไม่ได้ตั้งวิธียื่น ตั้งได้ที่ ตั้งค่า → กิจการ · ${ended})`;
   }
   return (
     `${head} — ยื่นภายใน ${thaiDay(due.paper)} (ยังไม่ได้ตั้งวิธียื่น ระบบใช้กำหนดของกระดาษ · ` +

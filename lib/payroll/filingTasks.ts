@@ -5,7 +5,7 @@
  * "ยื่นแล้ว" = แถวใน `tax_filings` (0146) ที่ผู้ใช้กดเอง — คนละเรื่องกับ "ลงบัญชีแล้ว" และ "เปิดเอกสารแล้ว"
  * 🚨 ไม่มีแถว = "ยังไม่ได้บันทึกว่ายื่น" ห้ามขึ้น "ค้างยื่น/เลยกำหนด": เดือนเก่าก่อนมีปุ่มนี้ยื่นไปแล้วแต่ไม่เคยถูกจด
  */
-import { RD_ONLINE_UNTIL, rdOnlineExtended, type FilingMethod } from "@/lib/shared/filingMethod";
+import { RD_ONLINE_UNTIL, rdOnlineEndedText, rdOnlineExtended, type FilingMethod } from "@/lib/shared/filingMethod";
 import { nextMonth } from "@/lib/shared/period";
 import { countsForFiling, type PeriodFilingStatus } from "./filings";
 
@@ -26,7 +26,7 @@ export function filingDue(doc: FilingDoc, o: { method: FilingMethod | null; payM
       if (!online) return `กำหนดยื่นกระดาษ ภายในวันที่ 7 ${AFTER}`;
       return rdOnlineExtended(`${nextMonth(o.payMonth)}-07`)
         ? `กำหนดยื่นออนไลน์ ภายในวันที่ 15 ${AFTER}`
-        : `กำหนดยื่น ภายในวันที่ 7 ${AFTER} (ออนไลน์ถึงวันที่ 15 ประกาศไว้ถึง ${o.day(RD_ONLINE_UNTIL)} — เช็กประกาศต่ออายุก่อน)`;
+        : `กำหนดยื่น ภายในวันที่ 7 ${AFTER} (${rdOnlineEndedText(15, o.day(RD_ONLINE_UNTIL))})`;
     }
     case "sso110":
       return `กำหนดยื่น ภายในวันที่ 15 ${AFTER}${online ? " (ยื่นและจ่ายออนไลน์ได้อีก 7 วันทำการ)" : ""}`;

@@ -33,6 +33,7 @@ import {
   filingHintText,
   fileWithoutFormWarn,
   stagesDescText,
+  taxDueText,
   type FilingMethod,
 } from "@/lib/accounting/taxFiling";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
@@ -273,11 +274,7 @@ export function taxRowView(row: TaxDueRow, method: FilingMethod | null, d: Retur
   // 🪤 ป้องกัน row เก่าที่ยังไม่มี badge (ข้อมูลค้างใน state ตอน hot-reload / deploy คาบเกี่ยว)
   //    destructure ค่าที่เป็น undefined = ทั้งแถวพังเป็น error boundary ทั้งการ์ด
   const [tone, badgeText] = BADGE[row.badge] ?? BADGE.none;
-  const dueText = method === "efiling"
-    ? `กำหนดยื่นออนไลน์ ${d.date(row.due.efiling)}`
-    : method === "paper"
-      ? `กำหนดยื่นกระดาษ ${d.date(row.due.paper)}`
-      : `กำหนดยื่น ${d.date(row.due.paper)} · ยื่นออนไลน์ถึง ${d.date(row.due.efiling)}`;
+  const dueText = taxDueText(row.kind, row.period, method, d.date);
   return { p, done, fBadge, fHint, tone, badgeText, dueText };
 }
 
@@ -470,7 +467,7 @@ export function PayModal({
       }
     >
         <p className="mb-3 text-xs text-faint">
-          {taxTxDescription(row.kind, row.period)} · กำหนดยื่น {d.date(row.due.paper)} (ออนไลน์ถึง {d.date(row.due.efiling)})
+          {taxTxDescription(row.kind, row.period)} · {taxDueText(row.kind, row.period, null, d.date)}
         </p>
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

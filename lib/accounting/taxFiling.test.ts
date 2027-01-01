@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import { thaiDay } from "../shared/period";
+import { RD_ONLINE_UNTIL } from "../shared/filingMethod";
 import { formatDayShort } from "../shared/dateFormat";
 import path from "node:path";
 import {
@@ -16,6 +17,7 @@ import {
   stageDates,
   stageOn,
   stagesDescText,
+  taxDueText,
   toFilingMethod,
   type TaxFilingRow,
 } from "./taxFiling";
@@ -98,6 +100,39 @@ describe("3 จังหวะเตือน", () => {
     // D161 — รูปแบบตามค่าตั้งของลูกค้า
     expect(stagesDescText("vat", "2026-08", null, (x) => formatDayShort(x, "dd_mm_yy_be"))).toBe("12/09 · 15/09 · 16/09");
     expect(stagesDescText("vat", "2026-08", "efiling", thaiDay)).toBe("20 ก.ย. · 23 ก.ย. · 24 ก.ย.");
+  });
+});
+
+// D251 — สิทธิยื่นออนไลน์ +8 วันมาจากประกาศที่มีวันหมด: พ้นแล้วทุกจุด (วันเตือน · การ์ด · LINE) ต้องกลับไปวันกระดาษพร้อมกัน
+describe("🚨 หมดสิทธิยื่นออนไลน์ช้า (RD_ONLINE_UNTIL)", () => {
+  const D = (x: string) => `<${x}>`;
+  it("งวด ธ.ค. 2569 (ครบกำหนด ม.ค.) ยังได้ · งวด ม.ค. 2570 เป็นต้นไป = วันเดียวกับกระดาษ", () => {
+    expect(RD_ONLINE_UNTIL).toBe("2027-01-31");
+    expect([finalDueDate("vat", "2026-12", "efiling"), finalDueDate("pnd3", "2026-12", "efiling")]).toEqual(["2027-01-23", "2027-01-15"]);
+    expect([finalDueDate("vat", "2027-01", "efiling"), finalDueDate("pnd53", "2027-01", "efiling")]).toEqual(["2027-02-15", "2027-02-07"]);
+  });
+  it("วันเตือน LINE ของคนยื่นออนไลน์เลื่อนตาม (เตือนก่อนวันจริง ไม่ใช่หลังเลยกำหนด)", () => {
+    expect(stagesDescText("vat", "2026-12", "efiling", thaiDay)).toBe("20 ม.ค. · 23 ม.ค. · 24 ม.ค.");
+    expect(stagesDescText("vat", "2027-01", "efiling", thaiDay)).toBe("12 ก.พ. · 15 ก.พ. · 16 ก.พ.");
+    expect(stagesDescText("pnd3", "2027-01", "efiling", thaiDay)).toBe("4 ก.พ. · 7 ก.พ. · 8 ก.พ.");
+  });
+  it("ข้อความ LINE: วันกระดาษ + บอกเหตุผล ไม่มีวันของออนไลน์เป็นกำหนด · คนยื่นกระดาษไม่ต้องอ่านเรื่องออนไลน์", () => {
+    const e = filingLine("vat", "2027-01", "efiling");
+    expect(e).toMatch(/ยื่นภายใน 15 ก\.พ\. \(ยื่นออนไลน์.*ไม่เกิน 31 ม\.ค\. 2570 — เช็กประกาศต่ออายุก่อน\)/);
+    expect(filingLine("pnd3", "2027-01", null)).toMatch(/ยื่นภายใน 7 ก\.พ\. \(ยังไม่ได้ตั้งวิธียื่น.*ตั้งค่า → กิจการ.*เช็กประกาศต่ออายุก่อน\)/);
+    for (const m of [null, "efiling"] as const) expect(filingLine("vat", "2027-01", m)).not.toContain("23 ก.พ.");
+    expect(filingLine("vat", "2027-01", "paper")).not.toMatch(/ประกาศ|e-Filing/);
+    expect(filingLine("vat", "2026-12", "efiling")).not.toContain("ประกาศ");
+  });
+  it("การ์ดภาษี: ก่อนหมดสิทธิเหมือนเดิมทุกตัวอักษร · หลังหมดสิทธิขึ้นวันกระดาษ + เหตุผล", () => {
+    expect(taxDueText("vat", "2026-12", "efiling", D)).toBe("กำหนดยื่นออนไลน์ <2027-01-23>");
+    expect(taxDueText("vat", "2026-12", null, D)).toBe("กำหนดยื่น <2027-01-15> · ยื่นออนไลน์ถึง <2027-01-23>");
+    expect([taxDueText("vat", "2026-12", "paper", D), taxDueText("vat", "2027-01", "paper", D)]).toEqual(["กำหนดยื่นกระดาษ <2027-01-15>", "กำหนดยื่นกระดาษ <2027-02-15>"]);
+    for (const m of [null, "efiling"] as const) expect(taxDueText("pnd3", "2027-01", m, D)).toMatch(/^กำหนดยื่น <2027-02-07> \(.*วันที่ 15 .*<2027-01-31> — เช็กประกาศต่ออายุก่อน\)$/);
+  });
+  it("จอไม่แต่งวันเอง — ทุกที่ผ่าน taxDueText", () => {
+    const src = fs.readFileSync("app/(app)/accounting/_components/TaxPayCard.tsx", "utf8");
+    expect(src).toContain("taxDueText("); expect(src).not.toMatch(/due\.(efiling|paper)/);
   });
 });
 
