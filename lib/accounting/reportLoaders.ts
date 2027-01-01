@@ -4,6 +4,7 @@ import { taxReport, whtReport, previousVat, missingInvoicePurchases, type Tx, ty
 import { accountStatementRange, type LedgerTx, type StatementRange } from "./ledger";
 import { fetchAllRows } from "@/lib/shared/paginate";
 import { mustRead } from "@/lib/shared/dbError";
+import { issuedTxIdsOf } from "./whtCancel";
 
 /**
  * ตัวโหลดข้อมูลรายงานบัญชี — รับ supabase client จากผู้เรียก (D141 รอบ 6)
@@ -41,6 +42,19 @@ export async function fetchAllTransactions(
     },
     { label: "รายการบัญชี" },
   );
+}
+
+/**
+ * บิลที่ออก 50ทวิ แล้ว (ใบที่ยกเลิกไม่นับ — บิลกลับเข้าคิว · D180) — แดชบอร์ด · เลขแดง · วิดเจ็ต ใช้ตัวนี้ที่เดียว
+ * 🚨 ต้องอ่านครบทุกใบ (D251): ขาดใบไหน = บิลที่ออกไปแล้วโผล่ในคิว "รอออก 50ทวิ" ให้ออกซ้ำ · อ่านไม่ได้ = throw (D89)
+ */
+export async function loadIssuedTxIds(supabase: SupabaseClient) {
+  return issuedTxIdsOf(await fetchAllRows<{ tx_ids: string[] | null; status: string | null }>(
+    // เลขใบซ้ำข้ามกิจการได้ — ต้องเรียงด้วยกิจการด้วย ไม่งั้นแบ่งหน้าแล้วแถวตกหล่น
+    async (from, to) => await supabase.from("wht_certificates").select("tx_ids, status", { count: "exact" })
+      .order("entity_id").order("doc_no").range(from, to),
+    { label: "ประวัติใบ 50 ทวิ" },
+  ));
 }
 
 /** map ชื่อคู่ค้า → {tax_id, branch, address} */

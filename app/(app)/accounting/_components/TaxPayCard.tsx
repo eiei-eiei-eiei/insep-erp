@@ -9,6 +9,7 @@
  *
  * 🚨 ตรรกะ "กดได้/ไม่ได้ และเพราะอะไร" อยู่ใน `lib/accounting/taxPay` ทั้งหมด
  *    ที่นี่แค่วาด — server action ตรวจซ้ำด้วยฟังก์ชันตัวเดียวกันก่อนเรียก RPC
+ * ★ สมองเดียว สองหน้าตา (D251): `useTaxPay` + `taxRowView` ใช้ทั้งการ์ดจอคอมและ `TaxPhone`
  */
 
 import { Modal, ModalCancel, useConfirm, SuggestInput } from "@/lib/shared/ui";
@@ -62,25 +63,11 @@ import { SkeletonTable } from "@/lib/shared/page";
 
 type Board = Awaited<ReturnType<typeof getTaxPayBoardAction>>;
 type Prefs = Board["prefs"];
+export type TaxPay = ReturnType<typeof useTaxPay>;
 
-export function TaxPayCard({
-  period,
-  entityId,
-  accounts,
-  expenseCats,
-  contacts,
-  canConfig,
-  canWrite,
-  reloadKey,
-  onFilingChanged,
-}: {
+export function useTaxPay({ period, entityId, reloadKey, onFilingChanged }: {
   period: string;
   entityId: string;
-  accounts: AccountRow[];
-  expenseCats: string[];
-  contacts: Contact[];
-  canConfig: boolean;
-  canWrite: boolean;
   /** เปลี่ยนค่าเมื่อกดสร้างแบบในการ์ดข้างบน → โหลดกระดานใหม่ (สถานะ "สร้างแล้ว" เปลี่ยน) */
   reloadKey: number;
   /**
@@ -141,12 +128,38 @@ export function TaxPayCard({
     run(() => unfileTaxAction(r.kind, r.period, entityId), "ถอนการบันทึกยื่นแล้ว — ระบบจะเตือนงวดนี้อีกครั้ง", changed);
   }
 
+  return { board, err, load, changed, open, setOpen, pending, setMsg, doUnpay, doFile, doUnfile, confirmNode };
+}
+
+export function TaxPayCard({
+  period,
+  entityId,
+  accounts,
+  expenseCats,
+  contacts,
+  canConfig,
+  canWrite,
+  reloadKey,
+  onFilingChanged,
+}: {
+  period: string;
+  entityId: string;
+  accounts: AccountRow[];
+  expenseCats: string[];
+  contacts: Contact[];
+  canConfig: boolean;
+  canWrite: boolean;
+  reloadKey: number;
+  onFilingChanged?: () => void;
+}) {
+  const { board, err, load, changed, open, setOpen, pending, setMsg, doUnpay, doFile, doUnfile, confirmNode: dialog } = useTaxPay({ period, entityId, reloadKey, onFilingChanged });
+  const d = useDateFmt();
   const box = "rounded-lg border border-line bg-card p-4";
   if (!entityId) return null;
 
   return (
     <div className={box}>
-      {confirmNode}
+      {dialog}
       <h3 className="mb-1 font-semibold text-ink">ยื่นและชำระภาษี</h3>
       {/* 🚨 D89 — อ่านประวัติจ่ายไม่ได้ = กระดานอาจบอกว่า "ยังไม่เคยจ่าย" ทั้งที่จ่ายแล้ว */}
       <LoadError err={err} onRetry={load} what="สถานะการชำระภาษี" />
@@ -239,14 +252,8 @@ export function TaxPayCard({
   );
 }
 
-function TaxRow({
-  row, canWrite, canConfig, pending, method, onPay, onUnpay, onFile, onUnfile,
-}: {
-  row: TaxDueRow; canWrite: boolean; canConfig: boolean; pending: boolean;
-  method: FilingMethod | null;
-  onPay: () => void; onUnpay: () => void; onFile: () => void; onUnfile: () => void;
-}) {
-  const d = useDateFmt();
+/** ป้าย/ข้อความของแต่ละแบบ — การ์ดจอคอมกับมือถือพูดคำเดียวกัน */
+export function taxRowView(row: TaxDueRow, method: FilingMethod | null, d: ReturnType<typeof useDateFmt>) {
   const p = row.payment;
   const done = row.badge === "paid";
   // ★ ป้าย/ข้อความของการยื่นตัดสินใน lib ที่มีเทสคุม — ที่นี่แค่วาด (D84/D88)
@@ -266,6 +273,23 @@ function TaxRow({
   // 🪤 ป้องกัน row เก่าที่ยังไม่มี badge (ข้อมูลค้างใน state ตอน hot-reload / deploy คาบเกี่ยว)
   //    destructure ค่าที่เป็น undefined = ทั้งแถวพังเป็น error boundary ทั้งการ์ด
   const [tone, badgeText] = BADGE[row.badge] ?? BADGE.none;
+  const dueText = method === "efiling"
+    ? `กำหนดยื่นออนไลน์ ${d.date(row.due.efiling)}`
+    : method === "paper"
+      ? `กำหนดยื่นกระดาษ ${d.date(row.due.paper)}`
+      : `กำหนดยื่น ${d.date(row.due.paper)} · ยื่นออนไลน์ถึง ${d.date(row.due.efiling)}`;
+  return { p, done, fBadge, fHint, tone, badgeText, dueText };
+}
+
+function TaxRow({
+  row, canWrite, canConfig, pending, method, onPay, onUnpay, onFile, onUnfile,
+}: {
+  row: TaxDueRow; canWrite: boolean; canConfig: boolean; pending: boolean;
+  method: FilingMethod | null;
+  onPay: () => void; onUnpay: () => void; onFile: () => void; onUnfile: () => void;
+}) {
+  const d = useDateFmt();
+  const { p, done, fBadge, fHint, tone, badgeText, dueText } = taxRowView(row, method, d);
   return (
     <div className="rounded-lg border border-line p-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -274,11 +298,7 @@ function TaxRow({
         <Badge tone={fBadge.tone}>{fBadge.text}</Badge>
         <Badge tone={tone}>{badgeText}</Badge>
         <span className="text-xs text-faint">
-          {method === "efiling"
-            ? `กำหนดยื่นออนไลน์ ${d.date(row.due.efiling)}`
-            : method === "paper"
-              ? `กำหนดยื่นกระดาษ ${d.date(row.due.paper)}`
-              : `กำหนดยื่น ${d.date(row.due.paper)} · ยื่นออนไลน์ถึง ${d.date(row.due.efiling)}`}
+          {dueText}
         </span>
       </div>
 
@@ -372,7 +392,7 @@ function TaxRow({
   );
 }
 
-function PayModal({
+export function PayModal({
   row, entityId, accounts, expenseCats, contacts, prefs, onClose, onSaved,
 }: {
   row: TaxDueRow;

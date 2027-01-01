@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
-import { billCardText, billInfoRows, type BillInfoTx } from "./billInfo";
+import { billCardText, billInfoRows, billSheetRows, type BillInfoTx } from "./billInfo";
 
 /** D243 — ดูบิลจาก statement · statement ไม่ปิดเมื่อสลับแท็บ · ค้นบิลบอกบัญชี */
 const ctx = { money: (n: number) => n.toFixed(2), date: (s: string | null | undefined) => (s ? `d:${s}` : "") };
@@ -22,6 +22,14 @@ describe("D243 — รายละเอียดบิล", () => {
     expect(val(bill, "ยอดก่อนหัก")).toBe("1000.00");
     expect(val(bill, "สุทธิ")).toBe("1070.00");
     expect(val(bill, "วันที่ใบกำกับ")).toBe("d:2026-12-02");
+  });
+  it("แผ่นดูบิลบนมือถือ (D251): หัวข้อครบเท่าเดิม แค่แยกกลุ่ม — หายได้เฉพาะที่อยู่หัวแผ่นแล้ว หรือไม่มีค่า", () => {
+    const all = billInfoRows({ ...bill, wht_amount: "30", settled_on: "2026-12-20" }, { ...ctx, entityText: "EID01 · ก" });
+    const { money, info } = billSheetRows(all);
+    expect(money.map((r) => r.k)).toEqual(["ยอดก่อนหัก", "VAT", "หัก ณ ที่จ่าย", "สุทธิ"]);
+    const lost = all.filter((r) => !money.includes(r) && !info.includes(r));
+    expect(lost.filter((r) => r.v !== "-").map((r) => r.k).sort()).toEqual(["คู่ค้า", "ประเภท", "วันที่รายการ"].sort());
+    expect(billSheetRows(billInfoRows(transfer, ctx)).money.map((r) => r.k)).toContain("ยอดโอน");
   });
   it("หัก ณ ที่จ่าย / วันที่ชำระ / กิจการ / สำรองจ่ายให้ ขึ้นเฉพาะเมื่อมี", () => {
     for (const k of ["หัก ณ ที่จ่าย", "วันที่ชำระ", "กิจการ", "สำรองจ่ายให้"]) expect(val(bill, k), k).toBeUndefined();
@@ -58,6 +66,7 @@ describe("D243 — กันถอยหลัง (อ่านโค้ดจ�
   const code = (p: string) =>
     readFileSync(p, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
   const acc = code("app/(app)/accounting/_components/AccountsTab.tsx");
+  const accPhone = code("app/(app)/accounting/_components/AccountsPhone.tsx");
   const bills = code("app/(app)/accounting/_components/BillsTab.tsx");
 
   it("🚨 statement ปิดเฉพาะตอนเปลี่ยนกิจการ — effect ที่ setOpenAcc(null) ห้ามขึ้นกับ active", () => {
@@ -66,14 +75,16 @@ describe("D243 — กันถอยหลัง (อ่านโค้ดจ�
     expect(effects[0][2].trim()).toBe("entityId");
   });
   it("ทุกแถวของ statement กดดูบิลได้ทั้งจอคอมและมือถือ · โอนเงินแล้ว statement ที่เปิดอยู่โหลดใหม่", () => {
-    expect(acc.match(/setViewTx\(r\.txId\)/g)).toHaveLength(2);
+    expect(acc.match(/setViewTx\(r\.txId\)/g)).toHaveLength(1); // ตารางจอคอม
+    expect(accPhone).toContain("onOpen={() => p.onView(r.txId)}"); // แผ่น statement มือถือ (D251)
+    expect(acc).toContain("onView={setViewTx}");
     expect(acc).toContain("<BillDetailModal");
     expect(acc).toMatch(/reload\(\); stmtReload\(\);/);
   });
   it("ค้นบิล: ตารางมีคอลัมน์บัญชี · การ์ดใช้ billCardText · รายละเอียดใช้ชิ้นเดียวกับ statement", () => {
     expect(bills).toContain("<th>บัญชี</th>");
     expect(bills).toContain("<td>{r.account_name}</td>");
-    expect(bills).toContain("billCardText(r)");
+    expect(code("app/(app)/accounting/_components/BillsPhone.tsx")).toContain("billCardText(r)"); // การ์ดมือถือย้ายไป BillsPhone (D251)
     expect(bills).toContain("<BillDetailBody");
   });
   it("อ่านบิล/รายการไม่ได้ = throw ไม่ใช่ 'ไม่พบบิล' (D89)", () => {

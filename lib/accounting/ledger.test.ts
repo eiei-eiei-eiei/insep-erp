@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { txEffect, accountBalances, accountStatement, type LedgerTx, type AccountMeta } from "./ledger";
+import { txEffect, accountBalances, balancesInRange, accountStatement, type LedgerTx, type AccountMeta } from "./ledger";
 
 const accounts: AccountMeta[] = [
   { accountName: "กสิกร", openingBalance: 1000, entityIds: ["EID99"] },
@@ -44,6 +44,29 @@ describe("A8 — accountBalances", () => {
   });
   it("grandTotal", () => {
     expect(r.grandTotal).toBe(1850);
+  });
+});
+
+describe("D251 — balancesInRange (เข้า/ออกในช่วง บนการ์ดบัญชีมือถือ)", () => {
+  const tx = (tx_id: string, transaction_date: string, type: string, net_amount: number, p: Partial<LedgerTx> = {}): LedgerTx =>
+    ({ tx_id, transaction_date, type, account_name: "ก", category: "", contact_name: "", description: "", net_amount, transfer_id: null, status: "ปกติ", ap_ar_status: null, ...p });
+  const accs: AccountMeta[] = [{ accountName: "ก", openingBalance: 1000, entityIds: [] }];
+  const rows = [
+    tx("1", "2026-11-30", "รายรับ", 300), tx("2", "2026-12-01", "รายรับ", 100.1), tx("3", "2026-12-31", "รายจ่าย", 40),
+    tx("4", "2026-12-05", "โอนระหว่างบัญชี", -25), tx("5", "2027-01-01", "รายจ่าย", 999), tx("6", "2026-12-06", "รายจ่าย", 77, { ap_ar_status: "AP" }),
+    tx("7", "2026-11-02", "รายจ่าย", 10, { settled_on: "2026-12-10" }),
+  ];
+  it("นับเฉพาะเงินที่ขยับในช่วง (รวมหัว-ท้าย · บิลค้างไม่นับ · บิลค้างที่เคลียนับวันเคลีย) · คงเหลือยังเป็นยอดสะสม", () => {
+    const [a] = balancesInRange({ from: "2026-12-01", to: "2026-12-31" }, rows, accs, "EID01").balances;
+    expect([a.rangeIn, a.rangeOut]).toEqual([100.1, 75]);
+    expect(a.balance).toBeCloseTo(1000 + 300 + 100.1 - 40 - 25 - 10, 2);
+  });
+  it("🚨 คงเหลือ/ยกมา/สะสม ตรงกับ accountBalances เดิมทุกตัว · ทั้งหมด = ตั้งแต่ต้น", () => {
+    const old = accountBalances("2026-12-31", rows, accs, "EID01"), now = balancesInRange({ from: "2026-12-01", to: "2026-12-31" }, rows, accs, "EID01");
+    expect(now.grandTotal).toBe(old.grandTotal);
+    expect(now.balances).toMatchObject(old.balances);
+    const [all] = balancesInRange({ from: null, to: null }, rows, accs, "EID01").balances;
+    expect([all.rangeIn, all.rangeOut]).toEqual([all.totalIn, all.totalOut]);
   });
 });
 

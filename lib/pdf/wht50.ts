@@ -1,7 +1,9 @@
 /**
  * lib/pdf/wht50 — เติมฟอร์ม 50ทวิ ลง AcroForm PDF (กลไก B: fill fields ด้วยชื่อ)
  * port verbatim จาก accounting/_js_wht_pdf.html — ⚠️ ห้ามแก้ชื่อ field/พิกัดจำนวนเงิน/ขนาดฟอนต์
- *   ต่างจากเดิมแค่: ใช้ pdf-lib จาก npm (แทน global) + รับ template/font เป็น bytes
+ *   ต่างจากเดิม: ใช้ pdf-lib จาก npm (แทน global) + รับ template/font เป็น bytes
+ *   🚨 D251 (เจ้าของอนุมัติ 2027-01-01): แถวรวม (pay1.14/tax1.14) เติมทุกใบ · ข้อ 6 ลงแถวของตัวเอง + วันที่จ่าย
+ *     — แอปเดิมเอายอดข้อ 6 ไปลง "แถวรวม" (แถว 6 ว่างทั้งแถว ไม่มีวันที่) และข้อ 1-5 ปล่อยแถวรวมว่าง
  * template/font โหลดจาก Supabase Storage (getPdfAssetUrl signed URL) ฝั่ง caller
  */
 import { PDFDocument, TextAlignment, type PDFPage, type PDFForm } from "pdf-lib";
@@ -46,8 +48,10 @@ const CFG = {
     "3": { date: "date3", pay: "pay1.2", tax: "tax1.2", spec: null as string | null },
     "4": { date: "date4", pay: "pay1.3", tax: "tax1.3", spec: null as string | null },
     "5": { date: "date14.0", pay: "pay1.13.0", tax: "tax1.13.0", spec: null as string | null },
-    "6": { date: null as string | null, pay: "pay1.14", tax: "tax1.14", spec: "spec3" },
-  } as Record<string, { date: string | null; pay: string; tax: string; spec: string | null }>,
+    "6": { date: "date14.1", pay: "pay1.13.1", tax: "tax1.13.1", spec: "spec3" },
+  } as Record<string, { date: string; pay: string; tax: string; spec: string | null }>,
+  /** แถว "รวมเงินที่จ่ายและภาษีที่หักนำส่ง" — 1 ใบมีเงินได้ประเภทเดียว ⇒ ยอดรวม = ยอดของแถวนั้น */
+  totalRow: { pay: "pay1.14", tax: "tax1.14" },
   totalWords: "total",
   payerType: { hak: "chk8", issueAll: "chk9", issueOnce: "chk10", other: "chk11", otherSpec: "spec4" },
   issueDate: { d: "date_pay", m: "month_pay", y: "year_pay" },
@@ -121,8 +125,10 @@ async function fillOne(outDoc: PDFDocument, data: Wht50Doc, templateBytes: Uint8
 
   const row = CFG.rows[String(data.seq)] || CFG.rows["6"];
   setText(row.date, data.dateText, SIZE.amount);
-  drawAmount(row.pay, data.amount, CFG.amountCols.pay, SIZE.amount);
-  drawAmount(row.tax, data.whtAmount, CFG.amountCols.tax, SIZE.amount);
+  for (const r of [row, CFG.totalRow]) {
+    drawAmount(r.pay, data.amount, CFG.amountCols.pay, SIZE.amount);
+    drawAmount(r.tax, data.whtAmount, CFG.amountCols.tax, SIZE.amount);
+  }
   if (row.spec && data.otherDesc) setText(row.spec, data.otherDesc);
 
   setText(CFG.totalWords, data.bahtText);

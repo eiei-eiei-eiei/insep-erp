@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   anchorLabel, canStep, inDateRange, initialPeriod, isCurrent, isoRangeError, lastDayOfMonth, monthsOf, periodError, periodRange,
-  pickPeriod, rangeText, shiftMonthYM, singleMonthOf, stepPeriod, yearLabel,
+  pickPeriod, rangeText, shiftDay, shiftMonthYM, singleMonthOf, stepPeriod, yearLabel,
 } from "./periodRange";
 
 const TODAY = "2026-12-04";
@@ -116,4 +116,9 @@ describe("D201 periodRange — ตัวเลือกช่วงเวลา�
     expect(inDateRange("", { from: null, to: null })).toBe(false);
     expect(inDateRange("1999-01-01", { from: null, to: null })).toBe(true);
   });
+});
+
+it("D251 — ปุ่มลัดเมื่อวานบนมือถือ (DateChips) ข้ามเดือน/ปีถูก", () => {
+  expect(shiftDay("2027-01-01", -1)).toBe("2026-12-31");
+  expect(shiftDay("2028-03-01", -1)).toBe("2028-02-29");
 });

@@ -179,8 +179,9 @@ describe("S24 ทุกจุดส่ง VAT/หัก ณ ที่จ่า�
     const ed = readFileSync("app/(app)/sales/_components/InstallmentEditor.tsx", "utf8");
     expect(ed).toContain("planRowAmounts(net, rows, remain, ctx)");
     expect(ed).toContain("planError(rows, net, remain, sent, ctx)");
-    const qu = readFileSync("app/(app)/sales/_components/QuotationTab.tsx", "utf8");
-    expect(qu).toContain("ctx={planCtx}");
+    expect(readFileSync("app/(app)/sales/_components/QuotationTab.tsx", "utf8")).toContain("ctx={planCtx}");
+    expect(readFileSync("app/(app)/sales/_components/QuotationPhone.tsx", "utf8")).toContain("ctx={q.planCtx}");
+    const qu = readFileSync("app/(app)/sales/_components/useQuotation.tsx", "utf8"); // D251 — สมองร่วมจอคอม/มือถือ
     expect(qu).toContain("rowsFromPlan(plan, net,");
     expect(qu).toContain("planRowAmounts(totals.netPayable, plan, totals.netPayable, planCtx)");
     const pp = readFileSync("app/(app)/sales/_components/PlanPanel.tsx", "utf8");

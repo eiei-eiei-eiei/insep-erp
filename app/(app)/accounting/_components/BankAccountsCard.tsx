@@ -31,6 +31,8 @@ import {
   renameWarnText,
 } from "@/lib/accounting/bankAccounts";
 import { Button, SkeletonText } from "@/lib/shared/page";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
 
 const KIND_OPTIONS = ["ออมทรัพย์", "กระแสรายวัน", "ฝากประจำ", "เงินสด", "เงินสดย่อย", "บัตรเครดิต", "e-Wallet"];
 
@@ -46,6 +48,7 @@ type Form = {
 
 export function BankAccountsCard({ boot, onCount }: { boot: Bootstrap; onCount?: (n: number | null) => void }) {
   const router = useRouter();
+  const phone = usePhone();
   const { pending, run, setMsg } = useSaver();
   const { ask, confirmNode } = useConfirm();
   const { data, err, reload } = useRead(() => getBankAccountAdminAction(), []);
@@ -142,16 +145,35 @@ export function BankAccountsCard({ boot, onCount }: { boot: Bootstrap; onCount?:
         <>
           {shown.map((r) => {
             const block = deleteBlockReason(r.usage);
+            const sub = [
+              r.kind || null,
+              multiEntity ? (r.entityIds.length ? r.entityIds.map(entName).join(", ") : "ทุกกิจการ") : null,
+              usageText(r.usage),
+            ].filter(Boolean).join(" · ");
+            // D251 — มือถือ: ชื่อ/ยอดได้เต็มบรรทัด ปุ่มอยู่หลัง ⋮ และปัดซ้าย (เดิม 3 ปุ่มบีบชื่อเหลือครึ่งจอ)
+            if (phone) return (
+              <ListCard
+                key={r.accountId}
+                flat
+                faded={!r.active}
+                title={<>{r.accountName}{!r.active && <Badge tone="neutral" className="ml-1.5">ปิดใช้</Badge>}</>}
+                amount={r.balance == null ? "—" : fmt(r.balance)}
+                sub={<><div>{sub}</div><div className="tnum">ยอดยกมา {fmt(r.openingBalance)}</div></>}
+                menuTitle={r.accountName}
+                actions={[
+                  { key: "edit", label: "แก้ไข", onClick: () => openEdit(r) },
+                  { key: "active", label: r.active ? "ปิดใช้" : "เปิดใช้", disabled: pending, onClick: () => void toggleActive(r) },
+                  { key: "del", label: "ลบ", tone: "danger", disabled: pending, reason: block, onClick: () => void del(r) },
+                ]}
+                swipe={["edit", "active", "del"]}
+              />
+            );
             return (
               <ListRow
                 key={r.accountId}
                 dim={!r.active}
                 title={<>{r.accountName}{!r.active && <Badge tone="neutral" className="ml-1.5">ปิดใช้</Badge>}</>}
-                sub={[
-                  r.kind || null,
-                  multiEntity ? (r.entityIds.length ? r.entityIds.map(entName).join(", ") : "ทุกกิจการ") : null,
-                  usageText(r.usage),
-                ].filter(Boolean).join(" · ")}
+                sub={sub}
                 meta={
                   <span className="tnum">
                     <span className="font-semibold text-ink">{r.balance == null ? "—" : fmt(r.balance)}</span>

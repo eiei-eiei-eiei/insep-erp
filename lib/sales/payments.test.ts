@@ -136,7 +136,7 @@ describe("S15 แก้วิธีชำระ (D144)", () => {
     expect(chequeText("", "", "")).toBe("- เลขที่เช็ค : - ลงวันที่ -");
   });
   it("หน้าต่างรับเงินใช้ chequeText ตัวเดียวกัน (ไม่ประกอบเอง)", () => {
-    const src = readFileSync("app/(app)/sales/_components/OrdersTab.tsx", "utf8");
+    const src = readFileSync("app/(app)/sales/_components/PaymentDialog.tsx", "utf8"); // D251 — ย้ายออกจาก OrdersTab
     expect(src).toMatch(/chequeText\(chequeBank, chequeNo, chequeDate\)/);
     expect(src).not.toMatch(/เลขที่เช็ค : \$\{/);
   });

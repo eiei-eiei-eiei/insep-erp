@@ -17,7 +17,7 @@ import { ListCard } from "@/lib/shared/listCard";
 import { Button } from "@/lib/shared/page";
 import { Badge, Empty, Field, Modal, ModalCancel, TextBtn, TextInput, fmt } from "@/lib/shared/ui";
 import { STATUS_TONE, type LabData } from "./LabTab";
-import { BIG, EditSheet, FilterStrip, Group } from "./PhoneBits";
+import { BIG, EditSheet, FilterStrip, Group } from "@/lib/shared/phoneBits";
 
 const ICON: Record<LabRecipeActionKey, React.ReactNode> = {
   retry: <IconFlask size={18} />,

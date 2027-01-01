@@ -21,7 +21,9 @@ import { Modal } from "@/lib/shared/modal";
 import { Button } from "@/lib/shared/page";
 import { Empty } from "@/lib/shared/ui";
 import { NavEditor } from "./NavEditor";
+import { badgeText, moreBadge } from "@/lib/shared/navBadges";
 import { useBar } from "./shell";
+import { useNavBadges } from "./useNavBadges";
 
 /** หน้าที่เปิดอยู่ตอนนี้ของแอป */
 export function useCurrentPage(navKey: NavKey): NavPage | null {
@@ -35,6 +37,7 @@ export function BottomBar({ navKey, onApps }: { navKey: NavKey; onApps: () => vo
   const { layout } = useBar(navKey);
   const here = useCurrentPage(navKey);
   const lit = litId(layout.onBar, here);
+  const badges = useNavBadges(navKey, here?.id ?? null);
   const [more, setMore] = useState(false);
   const [editing, setEditing] = useState(false);
   const hold = useHold(450, () => {
@@ -55,15 +58,18 @@ export function BottomBar({ navKey, onApps }: { navKey: NavKey; onApps: () => vo
   const item = (p: NavPage) => {
     const on = p.id === lit;
     const cls = `${CELL} ${layout.cols > 4 ? "text-[12px]" : "text-[13px]"} ${on ? "font-semibold text-brand" : "text-muted"}`;
-    const face = <><PageIcon name={p.icon} size={layout.rows > 1 ? 20 : 22} /><span className="whitespace-nowrap">{p.short}</span></>;
+    const n = badgeText(badges[p.id]);
+    const face = <><Dot text={n}><PageIcon name={p.icon} size={layout.rows > 1 ? 20 : 22} /></Dot><span className="whitespace-nowrap">{p.short}</span></>;
+    const say = n ? `${p.label} มีงานรอทำ ${n}` : p.label;
     // ตั้งค่าเป็นคนละ route — ใช้ลิงก์จริง ให้ตัวเตือน "ยังไม่บันทึก" ดักได้
     return p.tab ? (
-      <button key={p.id} type="button" aria-label={p.label} aria-current={on ? "page" : undefined} onClick={() => go(p)} className={cls}>{face}</button>
+      <button key={p.id} type="button" aria-label={say} aria-current={on ? "page" : undefined} onClick={() => go(p)} className={cls}>{face}</button>
     ) : (
-      <Link key={p.id} href={p.href as Route} aria-label={p.label} aria-current={on ? "page" : undefined} draggable={false} className={cls}>{face}</Link>
+      <Link key={p.id} href={p.href as Route} aria-label={say} aria-current={on ? "page" : undefined} draggable={false} className={cls}>{face}</Link>
     );
   };
   const inMore = layout.inMore.some((p) => p.id === lit);
+  const moreN = badgeText(moreBadge(layout.inMore, badges));
 
   return (
     <>
@@ -79,10 +85,11 @@ export function BottomBar({ navKey, onApps }: { navKey: NavKey; onApps: () => vo
           type="button"
           onClick={() => setMore(true)}
           aria-haspopup="dialog"
+          aria-label={moreN ? `เพิ่มเติม มีงานรอทำ ${moreN}` : undefined}
           style={{ gridColumn: "-2 / -1" }}
           className={`${CELL} ${layout.cols > 4 ? "text-[12px]" : "text-[13px]"} ${inMore ? "font-semibold text-brand" : "text-muted"}`}
         >
-          <PageIcon name="more" size={layout.rows > 1 ? 20 : 22} />
+          <Dot text={moreN}><PageIcon name="more" size={layout.rows > 1 ? 20 : 22} /></Dot>
           <span className="whitespace-nowrap">เพิ่มเติม</span>
         </button>
       </nav>
@@ -104,9 +111,11 @@ export function BottomBar({ navKey, onApps }: { navKey: NavKey; onApps: () => vo
                 const on = p.id === here?.id;
                 const face = (
                   <>
-                    <span className={`grid h-14 w-14 place-items-center rounded-2xl ${on ? "bg-brand text-on-brand" : "bg-brand-soft text-brand"}`}>
-                      <PageIcon name={p.icon} size={26} />
-                    </span>
+                    <Dot text={badgeText(badges[p.id])} big>
+                      <span className={`grid h-14 w-14 place-items-center rounded-2xl ${on ? "bg-brand text-on-brand" : "bg-brand-soft text-brand"}`}>
+                        <PageIcon name={p.icon} size={26} />
+                      </span>
+                    </Dot>
                     <span className="text-[13px] leading-snug text-ink">{p.label}</span>
                   </>
                 );
@@ -123,6 +132,20 @@ export function BottomBar({ navKey, onApps }: { navKey: NavKey; onApps: () => vo
       )}
       {editing && <NavEditor navKey={navKey} onClose={() => setEditing(false)} />}
     </>
+  );
+}
+
+/** จุดแดงมุมไอคอน = จำนวนงานที่รอทำของหน้านั้น (D251) */
+function Dot({ text, big, children }: { text: string | null; big?: boolean; children: React.ReactNode }) {
+  return (
+    <span className="relative">
+      {children}
+      {text && (
+        <span className={`tnum absolute grid h-[18px] min-w-[18px] place-items-center rounded-full bg-crit px-1 text-[11px] font-bold leading-none text-card ring-2 ring-nav ${big ? "-right-1.5 -top-1.5" : "-top-2 left-full -ml-1"}`}>
+          {text}
+        </span>
+      )}
+    </span>
   );
 }
 

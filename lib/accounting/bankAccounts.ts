@@ -138,3 +138,9 @@ export function transferBlockedText(entityId: string | null | undefined): string
   }
   return null;
 }
+
+/** ฟอร์มโอนยังขาดอะไร — "" = ครบ (D251) */
+export function transferMissing(t: { from: string; to: string; amount: number }): string {
+  const miss = [!t.from && "บัญชีต้นทาง", !t.to && "บัญชีปลายทาง", !(t.amount > 0) && "จำนวนเงิน"].filter(Boolean);
+  return miss.length ? `ยังขาด ${miss.join(" · ")}` : "";
+}

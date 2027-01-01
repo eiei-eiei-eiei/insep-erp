@@ -21,7 +21,7 @@ import { Button, SkeletonText } from "@/lib/shared/page";
 import { Badge, Empty, LoadError, Modal, ModalCancel, SearchInput, TextBtn, fmt } from "@/lib/shared/ui";
 import { useTopbar } from "@/lib/shared/useTopbar";
 import type { CardData } from "./CustomerTab";
-import { BIG, Group, InfoLine, Stats } from "./PhoneBits";
+import { BIG, Group, InfoLine, Stats } from "@/lib/shared/phoneBits";
 
 export function CustomerPhone({ boot, shown, q, onQuery, onNew, onOpen, onEdit, onExport }: {
   boot: BarBoot;

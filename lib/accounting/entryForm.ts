@@ -73,3 +73,90 @@ export function sellerHasNoTaxId(
 export const NO_TAX_ID_VAT_REASON =
   "คู่ค้ารายนี้ไม่มีเลขประจำตัวผู้เสียภาษี จึงออกใบกำกับภาษีไม่ได้ — ถ้ามีเลขจริง ให้แก้ที่ ตั้งค่า → คู่ค้า";
 
+
+// ── หน้าบันทึกบนมือถือ (D251) ─────────────────────────────────────────
+
+/** วันที่ + n วัน (ISO) — ชิป "เมื่อวาน" และวันครบกำหนด 7/15/30 วัน */
+export function addDaysISO(iso: string, n: number): string {
+  const t = Date.parse(`${iso}T00:00:00Z`);
+  return Number.isNaN(t) ? "" : new Date(t + n * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** รายรับกับรายจ่ายเป็นคนละฝั่ง (หมวด/บัญชีคนละชุด) · สำรองจ่ายใช้หมวดฝั่งจ่าย · อย่างอื่นไม่ใช่บิลที่เอามาเทียบได้ */
+const sideOf = (type: string) => (type === "รายรับ" ? "in" : type === "รายจ่าย" || type === "สำรองจ่าย" ? "out" : null);
+
+/**
+ * สิ่งที่ยังขาดก่อนบันทึก (บอกบนแถบล่าง + ปุ่มบันทึกเทา · D83) — เงื่อนไขชุดเดียวกับ `validate()` ใน useEntry
+ * · รายรับไม่บังคับบัญชี · ใบเช็คราคาบังคับแค่รายการ
+ */
+export function entryLacks(p: {
+  entity: boolean; type: string; advanceFor: boolean; category: boolean; account: boolean; unpaid: boolean; hasItems: boolean;
+}): string[] {
+  if (!p.entity) return ["กิจการ"];
+  if (p.type === "เช็คราคา") return p.hasItems ? [] : ["ชื่อรายการ"];
+  return [
+    p.type === "สำรองจ่าย" && !p.advanceFor ? "กิจการที่จ่ายแทน" : "",
+    p.category ? "" : "หมวดหมู่",
+    p.type === "รายรับ" || p.unpaid || p.account ? "" : "บัญชี",
+    p.hasItems ? "" : "รายการ",
+  ].filter(Boolean);
+}
+
+/** บรรทัดใต้ยอดบนแถบล่าง: ยังขาดอะไร → ไม่ขาด = ที่มาของยอด */
+export function entryDockText(p: { lacks: string[]; type: string; count: number; vat: string; wht: string; hasVat: boolean; hasWht: boolean }): string {
+  if (p.lacks.length) return `ยังขาด ${p.lacks.join(" · ")}`;
+  if (p.type === "เช็คราคา") return `${p.count} รายการ`;
+  const parts = [p.hasVat ? `VAT ${p.vat}` : "", p.hasWht ? `หัก ${p.wht}` : ""].filter(Boolean);
+  return [...(parts.length ? parts : [`${p.count} รายการ`]), "แตะดูที่มา"].join(" · ");
+}
+
+type PastBill = { type: string; items: { itemName: string; itemCategory: string; itemJob: string; exVat: number; inVat: number }[] };
+/** ของที่เคยซื้อ/ขายกับคู่ค้ารายนี้ (บิลเรียงใหม่ → เก่า) — ชื่อละ 1 ตัว ราคาของครั้งล่าสุด · ตัดชื่อที่อยู่ในบิลแล้ว */
+export function pastItems<T extends PastBill>(bills: readonly T[], type: string, have: readonly string[]): T["items"][number][] {
+  const pc = type === "เช็คราคา";
+  const seen = new Set(have.map((n) => n.trim()));
+  const out: T["items"][number][] = [];
+  for (const b of bills) {
+    // ราคาที่ร้านแค่เสนอ (เช็คราคา) ไม่ใช่ราคาที่เคยซื้อ — นับเฉพาะตอนกำลังเช็คราคาอยู่
+    if (pc ? b.type === "รายรับ" : sideOf(b.type) !== sideOf(type)) continue;
+    for (const it of b.items) {
+      const name = it.itemName.trim();
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      out.push(it);
+    }
+  }
+  return out;
+}
+
+export type FillField = "category" | "account" | "vat" | "wht";
+export type LastBillFill = { date: string; category?: string; accountName?: string; hasVat?: boolean; whtRate?: number };
+/**
+ * เลือกคู่ค้าแล้วเติม หมวด/บัญชี/VAT/หัก ณ ที่จ่าย จากบิลล่าสุดของเขา (มือถือเท่านั้น · D251)
+ * · ไม่เติมรายการและยอด (เจ้าของสั่ง) · `skip` = ช่องที่ผู้ใช้เลือกเองในบิลนี้แล้ว ห้ามทับ
+ * · บัญชี: บิลล่าสุดประเภทเดียวกันที่มีบัญชี (บิลค้างไม่มี) และบัญชีนั้นยังเลือกได้อยู่
+ */
+export function fillFromLastBill(
+  bills: readonly { type: string; date: string; category: string; accountName: string; vatAmount: number; whtRate: number }[],
+  o: { type: string; accounts: readonly string[]; vatAllowed: boolean; skip: readonly FillField[] },
+): LastBillFill | null {
+  const side = sideOf(o.type);
+  const last = side && bills.find((b) => sideOf(b.type) === side);
+  if (!last) return null;
+  const free = (f: FillField) => !o.skip.includes(f);
+  const fill: LastBillFill = { date: last.date };
+  if (free("category") && last.category) fill.category = last.category;
+  const acc = bills.find((b) => b.type === o.type && b.accountName && o.accounts.includes(b.accountName));
+  if (free("account") && acc) fill.accountName = acc.accountName;
+  if (free("vat")) fill.hasVat = o.vatAllowed && last.vatAmount > 0;
+  if (free("wht")) fill.whtRate = last.whtRate > 0 ? last.whtRate : 0;
+  return Object.keys(fill).length > 1 ? fill : null;
+}
+
+/** "เติม หมวดหมู่ · บัญชี · VAT 7% จากบิลล่าสุด 12/12/2569" — บอกเฉพาะของที่เติมจริง · null = ไม่มีอะไรให้บอก */
+export function fillText(f: LastBillFill, date: string): string | null {
+  const parts = [f.category && "หมวดหมู่", f.accountName && "บัญชี", f.hasVat && "VAT 7%", f.whtRate && `หัก ณ ที่จ่าย ${f.whtRate}%`].filter(Boolean);
+  return parts.length ? `เติม ${parts.join(" · ")} จากบิลล่าสุด ${date} แล้ว` : null;
+}
+
+export const ENTRY_READONLY_TEXT = "หน้านี้ใช้บันทึกบิล — บทบาทของคุณดูข้อมูลได้อย่างเดียว ดูบิลได้ที่หน้า ค้นบิล";

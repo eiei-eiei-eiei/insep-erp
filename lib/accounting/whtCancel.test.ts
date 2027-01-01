@@ -205,9 +205,14 @@ describe("migration 0113 — ด่านใน SQL ตรงกับคำอ�
 describe("ผู้อ่าน wht_certificates ฝั่งบัญชีรู้จักสถานะ (อ่านซอร์ส)", () => {
   const data = noTsComments(read("app/(app)/accounting/data.ts"));
 
-  it("คิวรอออก (getDashboard) ใช้ issuedTxIdsOf + อ่าน status", () => {
-    expect(data).toMatch(/from\("wht_certificates"\)\.select\("tx_ids, status"\)/);
-    expect(data).toMatch(/issuedTxIdsOf\(/);
+  it("🚨 D251 — คิวรอออกทุกที่ (แดชบอร์ด · เลขแดง · วิดเจ็ต) ใช้ loadIssuedTxIds: อ่านครบทุกใบ + นับเฉพาะใบปกติ", () => {
+    const loader = noTsComments(read("lib/accounting/reportLoaders.ts"));
+    expect(loader).toMatch(/issuedTxIdsOf\(await fetchAllRows<[\s\S]*?from\("wht_certificates"\)\.select\("tx_ids, status", \{ count: "exact" \}\)\s*\.order\("entity_id"\)\.order\("doc_no"\)/);
+    for (const f of ["app/(app)/accounting/data.ts", "lib/accounting/todo.ts", "app/api/app-numbers/route.ts"]) {
+      const code = noTsComments(read(f));
+      expect(code, f).toContain("loadIssuedTxIds(");
+      expect(code, f).not.toMatch(/select\("tx_ids, status"/); // อ่านเองอีกทาง = กลับไปขาดที่ 1,000 ใบ
+    }
   });
 
   it("หน้าแก้บิล (ด่านย้ายกิจการ) นับเฉพาะใบปกติ", () => {

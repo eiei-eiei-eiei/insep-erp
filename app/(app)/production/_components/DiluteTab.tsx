@@ -1,7 +1,6 @@
 "use client";
 
-import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
-import { LIST_STEP } from "@/lib/shared/loadMore";
+import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
 import { useEffect, useState } from "react";
@@ -14,23 +13,28 @@ import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { usePhone } from "@/lib/shared/usePhone";
-import { ListCard } from "@/lib/shared/listCard";
 import { diluteRowActions } from "@/lib/production/rowActions";
-import { CardEdit, LogBtns } from "./RowKit";
+import { LogBtns } from "./RowKit";
+import { Faces } from "./ProdBits";
+import { DilutePhone } from "./DilutePhone";
+import { useRecent } from "./useRecent";
+import { useRemaining } from "./useRemaining";
 
-type RecentDilute = Awaited<ReturnType<typeof getRecentDilutesAction>>[number];
+export type RecentDilute = Awaited<ReturnType<typeof getRecentDilutesAction>>[number];
 type EditFields = { date: string; productName: string; bottleSize: string; startVol: string; startAbv: string; water: string; finalVol: string; finalAbv: string; note: string };
 
-export function DiluteTab({ products, canWrite }: { products: Product[]; canWrite: boolean }) {
+/** สมองของแท็บปรุง — จอคอมกับมือถือใช้ก้อนเดียวกัน (D251) · ห้ามคิด/บันทึกซ้ำในไฟล์หน้าตา */
+function useDilute(products: Product[], canWrite: boolean) {
   // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
   const { entityId } = useScreenEntity();
   const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
-  const phone = usePhone();
   const [date, setDate] = useState(todayISO());
   const [productName, setProductName] = useState("");
-  const [remaining, setRemaining] = useState<number | null>(null);
+  // D89/D245 — อ่านไม่ได้ = ไม่รู้ (null) ไม่ใช่ 0 ที่อ่านว่าของหมด · บันทึกแล้วอ่านใหม่เอง
+  const remain = useRemaining(productName, getRemainingDistillVolAction);
+  const remaining = remain.value;
   const [calcMode, setCalcMode] = useState(true);
   const [bottleSize, setBottleSize] = useState("");
   const [note, setNote] = useState("");
@@ -42,7 +46,7 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
   const [v2, setV2] = useState(""); // ปริมาตรปลายทาง
   const [water, setWater] = useState("");
   // D202 — รายการล่าสุดกดโหลดเพิ่มได้ (เดิมเห็นแค่ 30 รายการ แก้/ลบของเก่ากว่านั้นจากแอปไม่ได้)
-  const recentList = useRecentList((n) => getRecentDilutesAction(n) as Promise<RecentDilute[]>, LIST_STEP.prodRecent);
+  const recentList = useRecent<RecentDilute>((n) => getRecentDilutesAction(n) as Promise<RecentDilute[]>);
   const recent = recentList.rows;
   const [editId, setEditId] = useState<number | null>(null);
   const [edit, setEdit] = useState<EditFields>({ date: "", productName: "", bottleSize: "", startVol: "", startAbv: "", water: "", finalVol: "", finalAbv: "", note: "" });
@@ -55,14 +59,12 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
   useUnsaved(!!(v1 || c1 || c2 || v2 || water), "ปรุง/ปรับดีกรี");
 
   function loadRecent() { void recentList.load(); }
-  // D245 — อ่านไม่ได้ = ไม่รู้ (ซ่อน) ห้ามค้างยอดก่อนบันทึกไว้
-  function refreshRemaining() { if (productName) getRemainingDistillVolAction(productName).then(setRemaining).catch(() => setRemaining(null)); }
   // โหลดครั้งแรกครั้งเดียว (loadRecent อ่านจำนวนที่โหลดไว้ล่าสุดเอง · D202)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadRecent(); }, []);
   async function del(r: RecentDilute) {
     if (!(await ask({ title: `ลบรายการปรุง ${r.product_name} (${d.date(String(r.dilute_date))})?`, confirmText: "ลบ", danger: true }))) return;
-    run(() => deleteDiluteLogAction(entityId, r.id as number), "ลบรายการเรียบร้อย", () => { loadRecent(); refreshRemaining(); });
+    run(() => deleteDiluteLogAction(entityId, r.id as number), "ลบรายการเรียบร้อย", loadRecent);
   }
   function startEdit(r: RecentDilute) {
     setEditId(r.id as number);
@@ -86,28 +88,9 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
         finalVol: n(edit.finalVol), finalAbv: n(edit.finalAbv), note: edit.note,
       }),
       "แก้ไขรายการปรุงเรียบร้อย",
-      () => { setEditId(null); loadRecent(); refreshRemaining(); },
+      () => { setEditId(null); loadRecent(); },
     );
   }
-
-  useEffect(() => {
-    if (!productName) {
-      setRemaining(null);
-      return;
-    }
-    let active = true;
-    // 🚨 D89 — อ่านไม่ได้ = ต้องแสดงว่า "ไม่รู้" ไม่ใช่แสดง 0 ให้เข้าใจว่าไม่มีของเหลือ
-    getRemainingDistillVolAction(productName)
-      .then((r) => {
-        if (active) setRemaining(r);
-      })
-      .catch(() => {
-        if (active) setRemaining(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [productName]);
 
   function recalc(source: "v1" | "v2", next: { v1?: string; c1?: string; c2?: string; v2?: string }) {
     const nv1 = next.v1 ?? v1, nc1 = next.c1 ?? c1, nc2 = next.c2 ?? c2, nv2 = next.v2 ?? v2;
@@ -127,7 +110,7 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
     setWater(String(r.water));
   }
 
-  function submit() {
+  function submitThen(done?: () => void) {
     if (!productName) return;
     run(
       () =>
@@ -145,31 +128,13 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
       "บันทึกปรุง/ปรับดีกรีเรียบร้อย",
       () => {
         setV1(""); setC1(""); setC2(""); setV2(""); setWater(""); setNote("");
-        refreshRemaining();
         loadRecent();
+        done?.();
       },
     );
   }
 
-  // ช่องแก้ชุดเดียว ใช้ทั้งแถวตารางจอคอม (กว้างคงที่) และฟอร์มในการ์ดมือถือ (เต็มช่อง)
-  const cell = (w: string) => (phone ? "" : w);
-  const setE = (k: keyof EditFields) => (e: { target: { value: string } }) => setEdit({ ...edit, [k]: e.target.value });
-  const f = {
-    when: <TextInput type="date" value={edit.date} onChange={setE("date")} className={cell("w-36")} />,
-    product: (
-      <Select value={edit.productName} onChange={setE("productName")} className={cell("w-40")}>
-        {!productNames.includes(edit.productName) && edit.productName && <option value={edit.productName}>{edit.productName}</option>}
-        {productNames.map((n) => <option key={n} value={n}>{n}</option>)}
-      </Select>
-    ),
-    bottle: <TextInput value={edit.bottleSize} onChange={setE("bottleSize")} className={cell("mt-1 w-40")} placeholder="ขนาดขวด" />,
-    v1: <NumInput value={edit.startVol} onChange={setE("startVol")} className={cell("w-20 text-right")} />,
-    v2: <NumInput value={edit.finalVol} onChange={setE("finalVol")} className={cell("w-20 text-right")} />,
-    water: <NumInput value={edit.water} onChange={setE("water")} className={cell("mt-1 w-full text-right")} placeholder="น้ำที่เติม" />,
-    c1: <NumInput value={edit.startAbv} onChange={setE("startAbv")} className={cell("w-16 text-right")} />,
-    c2: <NumInput value={edit.finalAbv} onChange={setE("finalAbv")} className={cell("w-16 text-right")} />,
-    note: <TextInput value={edit.note} onChange={setE("note")} />,
-  };
+  const setE = (k: keyof EditFields) => (v: string) => setEdit({ ...edit, [k]: v });
   const cantSave = pending || !edit.productName;
   /*
     🚨 D94 — แถวที่ระบบสร้างจากล็อตกลั่นซ้ำ **แก้/ลบที่นี่ไม่ได้** (เหตุผล + กติกาอยู่ที่ diluteRowActions)
@@ -180,6 +145,42 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
     icon: a.key === "edit" ? <IconEdit size={16} /> : <IconTrash size={16} />,
     onClick: () => (a.key === "edit" ? startEdit(r) : void del(r)),
   }));
+  const checks = [{ label: "ชื่อสุรา", ok: !!productName }];
+  return {
+    date, setDate, productName, setProductName, remain, remaining, calcMode, setCalcMode, bottleSize, setBottleSize, note, setNote,
+    v1, c1, c2, v2, water, setWater, recalc, submit: () => submitThen(), submitThen, checks, pending, confirmNode,
+    recentList, recent, editId, setEditId, edit, setE, saveEdit, cantSave, actionsOf, productNames,
+  };
+}
+export type Dilute = ReturnType<typeof useDilute>;
+
+export function DiluteTab({ active, products, canWrite }: { active: boolean; products: Product[]; canWrite: boolean }) {
+  const f = useDilute(products, canWrite);
+  return <>{f.confirmNode}<Faces phone={<DilutePhone active={active} canWrite={canWrite} f={f} />} desk={<DiluteDesk canWrite={canWrite} f={f} />} /></>;
+}
+
+function DiluteDesk({ canWrite, f }: { canWrite: boolean; f: Dilute }) {
+  const d = useDateFmt();
+  const phone = usePhone();
+  const { date, setDate, productName, setProductName, remaining, calcMode, setCalcMode, bottleSize, setBottleSize, note, setNote, v1, c1, c2, v2, water, setWater, recalc, submit, pending, recentList, recent, editId, setEditId, edit, saveEdit, cantSave, actionsOf, productNames } = f;
+  // ช่องแก้ในแถวตาราง
+  const setE = (k: keyof EditFields) => (e: { target: { value: string } }) => f.setE(k)(e.target.value);
+  const cell = {
+    when: <TextInput type="date" value={edit.date} onChange={setE("date")} className="w-36" />,
+    product: (
+      <Select value={edit.productName} onChange={setE("productName")} className="w-40">
+        {!productNames.includes(edit.productName) && edit.productName && <option value={edit.productName}>{edit.productName}</option>}
+        {productNames.map((n) => <option key={n} value={n}>{n}</option>)}
+      </Select>
+    ),
+    bottle: <TextInput value={edit.bottleSize} onChange={setE("bottleSize")} className="mt-1 w-40" placeholder="ขนาดขวด" />,
+    v1: <NumInput value={edit.startVol} onChange={setE("startVol")} className="w-20 text-right" />,
+    v2: <NumInput value={edit.finalVol} onChange={setE("finalVol")} className="w-20 text-right" />,
+    water: <NumInput value={edit.water} onChange={setE("water")} className="mt-1 w-full text-right" placeholder="น้ำที่เติม" />,
+    c1: <NumInput value={edit.startAbv} onChange={setE("startAbv")} className="w-16 text-right" />,
+    c2: <NumInput value={edit.finalAbv} onChange={setE("finalAbv")} className="w-16 text-right" />,
+    note: <TextInput value={edit.note} onChange={setE("note")} />,
+  };
   const pickProduct = (
     <Field label="ชื่อสุรา">
       <Combobox
@@ -198,7 +199,6 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
 
   return (
     <div className="space-y-5">
-      {confirmNode}
     <AbvCalcCard onUse={canWrite ? (abv20) => recalc("v1", { c1: abv20 }) : undefined} />
 
     {!canWrite && (
@@ -248,40 +248,12 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
         <SaveButton pending={pending} onClick={submit} disabled={!productName}>
           บันทึกปรุง
         </SaveButton>
-        <MissingHint checks={[{ label: "ชื่อสุรา", ok: !!productName }]} />
+        <MissingHint checks={f.checks} />
       </div>
     </Card>}
 
     <Card title={canWrite ? "รายการล่าสุด (แก้ไข / ลบ ได้จากแอป)" : "รายการล่าสุด"} help="แสดง 30 รายการล่าสุด · แก้/ลบแล้วปริมาณคงเหลือรอปรุงปรับให้อัตโนมัติ">
       {recent.length === 0 ? <p className="text-sm text-faint">— ยังไม่มีรายการ —</p> : (<>
-        {phone && <div className="space-y-2">
-          {recent.map((r, i) => (
-            <ListCard key={r.id as number} hint={i === 0}
-              title={r.product_name as string}
-              amount={<>{(r.start_vol as number) ?? "—"} → {(r.final_vol as number) ?? "—"} ล.</>}
-              meta={<span className="text-xs text-muted">{(r.start_abv as number) ?? "—"}° → {(r.final_abv as number) ?? "—"}°</span>}
-              sub={<>
-                <div>{[d.date(String(r.dilute_date)), r.note].filter(Boolean).join(" · ")}</div>
-                {r.redistill_lot ? <div className="text-brand">ล็อต {r.redistill_lot as string} · {r.redistill_leg as string}</div> : null}
-              </>}
-              menuTitle={`${r.product_name} · ${d.date(String(r.dilute_date))}`}
-              actions={actionsOf(r)}
-              below={canWrite && editId === (r.id as number) && (
-                <CardEdit onSave={saveEdit} onCancel={() => setEditId(null)} disabled={cantSave}>
-                  <div className="col-span-2"><Field label="วันที่ปรุงแต่ง">{f.when}</Field></div>
-                  <div className="col-span-2"><Field label="ชื่อสุรา">{f.product}</Field></div>
-                  <Field label="ตั้งต้น V1 (ล.)">{f.v1}</Field>
-                  <Field label="ปลายทาง V2 (ล.)">{f.v2}</Field>
-                  <Field label="ดีกรีตั้งต้น C1">{f.c1}</Field>
-                  <Field label="ดีกรีปลายทาง C2">{f.c2}</Field>
-                  <Field label="น้ำที่เติม (ล.)">{f.water}</Field>
-                  <Field label="ขนาดขวด">{f.bottle}</Field>
-                  <div className="col-span-2"><Field label="หมายเหตุ">{f.note}</Field></div>
-                </CardEdit>
-              )}
-            />
-          ))}
-        </div>}
         {!phone && <div className="overflow-x-auto">
           <table className="tbl">
             <thead><tr><th>วันที่</th><th>ชื่อสุรา</th><th className="num">V1→V2 (ล.)</th><th className="num">ดีกรี</th><th>หมายเหตุ</th><th></th></tr></thead>
@@ -289,11 +261,11 @@ export function DiluteTab({ products, canWrite }: { products: Product[]; canWrit
               {recent.map((r) => (
                 canWrite && editId === (r.id as number) ? (
                   <tr key={r.id as number} className="editing">
-                    <td>{f.when}</td>
-                    <td>{f.product}{f.bottle}</td>
-                    <td><div className="flex items-center gap-1">{f.v1}→{f.v2}</div>{f.water}</td>
-                    <td><div className="flex items-center gap-1">{f.c1}→{f.c2}</div></td>
-                    <td>{f.note}</td>
+                    <td>{cell.when}</td>
+                    <td>{cell.product}{cell.bottle}</td>
+                    <td><div className="flex items-center gap-1">{cell.v1}→{cell.v2}</div>{cell.water}</td>
+                    <td><div className="flex items-center gap-1">{cell.c1}→{cell.c2}</div></td>
+                    <td>{cell.note}</td>
                     <td className="whitespace-nowrap">
                       <RowBtn tone="green" onClick={saveEdit} disabled={cantSave}>บันทึก</RowBtn>
                       <RowBtn onClick={() => setEditId(null)} className="ml-1">ยกเลิก</RowBtn>

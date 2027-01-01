@@ -113,8 +113,9 @@ describe("D245 — อ่านจาก Supabase แล้วทิ้ง error
 
 describe("D245 — จอที่โหลดเองต้องรับกรณีอ่านไม่ได้", () => {
   it("แก้ใบเสนอราคา: ล้างตะกร้าก่อนโหลดรายการ (เดิมของใบก่อนหน้าค้าง → บันทึกทับออเดอร์ผิดใบ)", () => {
-    const q = src("app/(app)/sales/_components/QuotationTab.tsx");
-    expect(q).toMatch(/setItems\(\[\]\);\s*getOrderItemsAction\(editOrder\.quNo\)[\s\S]{0,160}\.catch\(/);
+    const q = src("app/(app)/sales/_components/useQuotation.tsx"); // D251 — สมองย้ายจาก QuotationTab
+    // รายการ + แผนงวดอ่านคู่กัน: อันใดอันหนึ่งอ่านไม่ได้ = ตะกร้าว่าง บันทึกไม่ได้ (เดิมแผนมาช้า/อ่านไม่ได้แล้วบันทึก = แผนงวดหาย)
+    expect(q).toMatch(/setItems\(\[\]\);[\s\S]{0,700}Promise\.all\(\[getOrderItemsAction\(editOrder\.quNo\), getOrderPlanAction\(editOrder\.quNo\)\]\)[\s\S]{0,700}setItems\(its\.map[\s\S]{0,60}\.catch\(/);
     expect(q).toMatch(/if \(!customer \|\| items\.length === 0/);
   });
 
@@ -122,7 +123,7 @@ describe("D245 — จอที่โหลดเองต้องรับก�
     const bad = files.filter((f) => f.rel.endsWith(".tsx")).flatMap((f) =>
       [...f.code.matchAll(/\b((?:get|list|next|search)\w+Action)\([^;\n]*\)\.then\([^\n]*\)(?:;[^\n]*|\s*\.catch\([^\n]*)?$/gm)].filter((m) => !m[0].includes(".catch(")).map((m) => `${f.rel.split("/").pop()}: ${m[1]}`));
     // รายการแนะนำในดรอปดาวน์ (หมวด/งานของสินค้า) — พิมพ์เองได้ ไม่มีค่าผิดถูกบันทึก
-    expect(bad.sort()).toEqual(["BillsTab.tsx: getItemHistoryAction", "EntryTab.tsx: getItemHistoryAction"]);
+    expect(bad.sort()).toEqual(["BillsTab.tsx: getItemHistoryAction", "useEntry.tsx: getItemHistoryAction"]);
   });
 });
 

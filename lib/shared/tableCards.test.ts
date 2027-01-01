@@ -33,7 +33,6 @@ export function wideTables(src: string): number[] {
 }
 /** วัดบนจอ 320 แล้วพอดี */
 const FITS: Record<string, number> = {
-  "app/(app)/sales/_components/WarehouseTab.tsx": 1, // รายการในใบรอจัดส่ง (ชื่อ · จำนวน)
   "app/(app)/sales/_components/CreditNoteDialog.tsx": 2, // คืนสินค้า (ชื่อ · คืนได้อีก · ช่องกรอก) + สรุปยอด
   "app/(app)/sales/_components/CancelOrderDialog.tsx": 1, // สรุปยอดใบลดหนี้
   "app/(app)/bar/_components/CreditNoteDialog.tsx": 1, // สรุปยอดใบลดหนี้

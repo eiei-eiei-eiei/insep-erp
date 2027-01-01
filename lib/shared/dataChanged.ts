@@ -11,10 +11,12 @@
  */
 
 import { useEffect, useState } from "react";
+import type { ModuleKey } from "./workspaces";
 
 const EVENT = "insep:data-changed";
 
-export type DataScope = "accounting";
+/** ชื่อแอป — เลขแดงบนแถบล่างของแอปนั้นอ่านใหม่ด้วย (D251) */
+export type DataScope = ModuleKey;
 
 export function emitDataChanged(scope: DataScope): void {
   if (typeof window === "undefined") return;
@@ -22,7 +24,7 @@ export function emitDataChanged(scope: DataScope): void {
 }
 
 /** เลขรุ่นที่เพิ่มทุกครั้งที่มีการบันทึกใน scope นี้ — ใส่ใน deps ของ useRead */
-export function useDataVersion(scope: DataScope): number {
+export function useDataVersion(scope: string): number {
   const [v, setV] = useState(0);
   useEffect(() => {
     const on = (e: Event) => {

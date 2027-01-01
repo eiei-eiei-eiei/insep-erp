@@ -114,6 +114,9 @@ describe("S27 เลิกโฟลว์มัดจำแบบเดิม", 
     // จอไม่ออกใบแจ้งหนี้มัดจำใหม่จากปุ่มไหนเลย · บอกทางแทนทั้งจอคอมและการ์ด
     expect(ui).not.toMatch(/pay\("ISSUE_INVOICE_DEPOSIT"\)/);
     expect(ui).toMatch(/a\.key === "invoiceFull"\) && <span[^\n]*\{DEPOSIT_HINT\}/);
-    expect(ui.match(/\{depositHint\(acts\)\}/g)).toHaveLength(2);
+    expect(ui.match(/\{depositHint\(acts\)\}/g)).toHaveLength(1);
+    // D251 — มือถือบอกในแผ่นออเดอร์
+    expect(ui).toMatch(/hint=\{actionsOf\(viewing\)\.some\(\(a\) => a\.key === "invoiceFull"\) \? DEPOSIT_HINT : undefined\}/);
+    expect(readFileSync("app/(app)/sales/_components/OrderSheet.tsx", "utf8")).toMatch(/\{hint && <p[^\n]*>\{hint\}<\/p>\}/);
   });
 });

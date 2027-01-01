@@ -10,11 +10,12 @@ import { showDocWindow } from "@/lib/shared/docViewer";
 
 /** ภพ.30 / ภงด.3/53 — 1 `.page` = 1 หน้ากระดาษ = 1 ภาพ (D219) */
 const REPORT_VIEWER = { pageSelector: ".page" };
-import { isCorporate, missingInvoiceListText } from "@/lib/accounting/calc";
+import { missingInvoiceListText } from "@/lib/accounting/calc";
+import { WHT_SEQ, whtDocOf, whtFormOf, whtIssueInput, whtUpdateInput, type WhtForm } from "@/lib/accounting/whtIssue";
 import { buildWht50PrintData } from "@/lib/accounting/wht";
 import type { Wht50Doc } from "@/lib/pdf/wht50";
 import { showPdfWaiting, showPdfWindow } from "@/lib/shared/pdfViewer";
-import { wht50File } from "@/lib/shared/pdfDoc";
+import { wht50File, type PdfFile } from "@/lib/shared/pdfDoc";
 import { downloadBlob, MIME } from "@/lib/shared/download";
 import { WHT_TEMPLATE_KEY, FONT_KEY } from "@/lib/pdf/keys"; // ค่าคงที่เท่านั้น — ไม่ดึง pdf-lib เข้า bundle
 import {
@@ -45,6 +46,9 @@ import { whtQueueHead, WHT_QUEUE_NO_CONTACT, WHT_QUEUE_NO_CONTACT_HINT } from "@
 import { CancelWhtDialog } from "./CancelWhtDialog";
 import { Button, SkeletonTable } from "@/lib/shared/page";
 import { MonthStepper } from "@/lib/shared/periodPicker";
+import { usePhone } from "@/lib/shared/usePhone";
+import { TaxPhone } from "./TaxPhone";
+import { useWhtIssue } from "./useWhtIssue";
 
 /** ★ กำหนดยื่นเติมตอน render (ขึ้นกับเดือนที่เลือก) — ดู `dueDateOf` ใน lib/accounting/taxPay */
 const TAX_CHECKLIST = [
@@ -52,19 +56,11 @@ const TAX_CHECKLIST = [
   { key: "pnd_3_53", label: "ภงด.3 / ภงด.53 — หัก ณ ที่จ่าย" },
 ];
 
-const SEQ = [
-  { v: 1, label: "1. เงินเดือน/ค่าจ้าง ม.40(1)" },
-  { v: 2, label: "2. ค่าธรรมเนียม/นายหน้า ม.40(2)" },
-  { v: 3, label: "3. ค่าแห่งลิขสิทธิ์ ม.40(3)" },
-  { v: 4, label: "4. ดอกเบี้ย/เงินปันผล ม.40(4)" },
-  { v: 5, label: "5. ค่าจ้างทำของ/บริการ/ค่าเช่า (ม.3 เตรส)" },
-  { v: 6, label: "6. อื่นๆ" },
-];
-
-type WhtBundle = Awaited<ReturnType<typeof getWhtBundleAction>>;
+export type WhtBundle = Awaited<ReturnType<typeof getWhtBundleAction>>;
 type Pending = WhtBundle["pending"][number];
+export type WhtCert = WhtBundle["history"][number];
 type History = WhtBundle["history"][number];
-type Summaries = Awaited<ReturnType<typeof listTaxSummariesAction>>;
+export type Summaries = Awaited<ReturnType<typeof listTaxSummariesAction>>;
 
 /** เปิดแท็บเปล่าทันทีใน onClick (ก่อน await) — กัน popup blocker บนมือถือ/iPad */
 function openBlankTab(): Window | null {
@@ -111,6 +107,10 @@ export function TaxDocsTab({
   const [payReload, setPayReload] = useState(0);
   const assetCache = useRef<Record<string, Uint8Array>>({});
   const realEntity = entityId === "ALL" ? "" : entityId;
+  const phone = usePhone();
+  /** เดือน+กิจการของข้อมูลที่อยู่ใน state — มือถือไม่โชว์งานของเดือนก่อนระหว่างโหลดเดือนใหม่ */
+  const [at, setAt] = useState("");
+  const key = `${realEntity}|${period}`;
 
   async function fetchAsset(path: string): Promise<Uint8Array> {
     if (assetCache.current[path]) return assetCache.current[path];
@@ -150,17 +150,19 @@ export function TaxDocsTab({
     ])
       .then(([w, f, s, r, m]) => {
         if (!alive) return;
-        setWht(w); setFwd(f); setSummaries(s); setRuns(r); setMissing(m);
+        setWht(w); setFwd(f); setSummaries(s); setRuns(r); setMissing(m); setAt(`${realEntity}|${period}`);
       })
       .catch(() => { if (alive) setLoadErr(true); });
     return () => { alive = false; };
   }, [period, realEntity, active]);
 
-  async function genPhorPor30() {
+  /** `viewOnly` = ผู้ดูอย่างเดียว (มือถือ) — เปิดแบบดูได้ ไม่บันทึกยอด/ไม่ติ๊กเช็กลิสต์ */
+  async function genPhorPor30(viewOnly = false) {
     const w = openBlankTab(); // เปิดก่อน await กัน popup blocker
     setBusy(true); setMsg(null);
     try {
       const b = await getTaxReportBundleAction(period, realEntity);
+      if (viewOnly) { if (w) showDocWindow(w, taxReportHtml(period, b.entity, b.taxReport), REPORT_VIEWER); setBusy(false); return; }
       await recordTaxSummaryAction(period, realEntity, b.taxReport);
       const mark = await markReportRunAction("phor_por_30", period, realEntity);
       // D219 — หน้าต่างเอกสารกลาง: พิมพ์ · คัดลอกเป็นภาพ · แชร์ (เดิมปุ่มพิมพ์ฝังในหน้า มือถือแชร์ไม่ได้)
@@ -176,11 +178,12 @@ export function TaxDocsTab({
     } catch (e) { if (w) w.close(); setMsg({ ok: false, text: thrownText(e) }); }
     setBusy(false);
   }
-  async function genPnd() {
+  async function genPnd(viewOnly = false) {
     const w = openBlankTab();
     setBusy(true); setMsg(null);
     try {
       const b = await getTaxReportBundleAction(period, realEntity);
+      if (viewOnly) { if (w) showDocWindow(w, whtReportHtml(period, b.entity, b.whtReport), REPORT_VIEWER); setBusy(false); return; }
       const mark = await markReportRunAction("pnd_3_53", period, realEntity);
       if (w) showDocWindow(w, whtReportHtml(period, b.entity, b.whtReport), REPORT_VIEWER);
       setMsg(mark.ok
@@ -197,21 +200,34 @@ export function TaxDocsTab({
     setBusy(false);
   }
 
-  // D219 เฟส 3 — เปิดในหน้าต่างไฟล์ PDF (ดูตัวอย่าง · ดาวน์โหลด · พิมพ์ · แชร์) แทนการพาแท็บไปที่ blob เปล่า ๆ
-  //   (มือถือ: แท็บ blob ไม่มีปุ่มอะไรเลย · ไฟล์ไม่มีชื่อ) · ไบต์ที่ดาวน์โหลด/พิมพ์ = ตัวเดียวกับที่ pdf-lib สร้าง
-  async function buildAndOpenWht(doc: Wht50Doc, target?: Window | null) {
-    const win = target ?? window.open("", "_blank");
-    if (win) showPdfWaiting(win, "กำลังสร้าง 50ทวิ…");
+  /** 1 ใบ = 1 ไฟล์ */
+  async function buildWhtFiles(docs: Wht50Doc[]): Promise<PdfFile[]> {
     const [{ buildWht50Pdf }, tpl, font] = await Promise.all([
       import("@/lib/pdf/wht50"), // โหลด pdf-lib เฉพาะตอนกดพิมพ์ (code-split ออกจาก bundle หน้าบัญชี)
       fetchAsset(WHT_TEMPLATE_KEY),
       fetchAsset(FONT_KEY),
     ]);
-    const bytes = await buildWht50Pdf([doc], tpl, font);
-    const file = wht50File(doc.docNo, bytes);
+    const files: PdfFile[] = [];
+    for (const doc of docs) files.push(wht50File(doc.docNo, await buildWht50Pdf([doc], tpl, font)));
+    return files;
+  }
+
+  // D219 เฟส 3 — เปิดในหน้าต่างไฟล์ PDF (ดูตัวอย่าง · ดาวน์โหลด · พิมพ์ · แชร์) แทนการพาแท็บไปที่ blob เปล่า ๆ
+  //   (มือถือ: แท็บ blob ไม่มีปุ่มอะไรเลย · ไฟล์ไม่มีชื่อ) · ไบต์ที่ดาวน์โหลด/พิมพ์ = ตัวเดียวกับที่ pdf-lib สร้าง
+  async function buildAndOpenWht(doc: Wht50Doc, target?: Window | null) {
+    const win = target ?? window.open("", "_blank");
+    if (win) showPdfWaiting(win, "กำลังสร้าง 50ทวิ…");
+    const [file] = await buildWhtFiles([doc]);
     // หน้าต่างถูกบล็อก = ดาวน์โหลดไฟล์ให้ตรง ๆ (ไม่ทิ้งผู้ใช้ไว้มือเปล่า)
     if (win) showPdfWindow(win, `50ทวิ ${doc.docNo}`, [file]);
-    else downloadBlob(bytes as BlobPart, file.fileName, MIME.pdf);
+    else downloadBlob(file.bytes as BlobPart, file.fileName, MIME.pdf);
+  }
+  async function delSummary(id: number) {
+    if (!(await ask({ title: "ลบแถวนี้?", confirmText: "ลบ", danger: true }))) return;
+    // D134 — เดิมลบแล้วโหลดใหม่เงียบ ๆ ไม่บอกผล (ลบไม่สำเร็จก็ไม่รู้)
+    const r = await deleteTaxSummaryAction(id);
+    setMsg(r.ok ? { ok: true, text: "ลบแถวแล้ว" } : { ok: false, text: r.error ?? "ลบไม่สำเร็จ" });
+    reload();
   }
 
   async function reprint(h: History) {
@@ -231,12 +247,28 @@ export function TaxDocsTab({
     setBusy(false);
   }
 
+  const many = useWhtIssue({ entityId: realEntity, onIssued: reload, buildFiles: buildWhtFiles });
+  const certSave = useSaver();
+  const dialog = <>{confirmNode}</>;
   const box = "rounded-lg border border-line bg-card p-4";
   if (!realEntity) return <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">กด &quot;เฉพาะกิจการนี้&quot; ที่หัวหน้าบัญชีก่อนออกเอกสารสรรพากร — เอกสารออกให้กิจการบนแถบบน</div>;
 
+  const filedOf = (h: History) => (wht ? whtCertFiledPeriods(h.txIds, wht.txDates, wht.pndFilings.filter((f) => f.entity_id === (h.entityId || realEntity)), d.month) : []);
+  if (phone) return (
+    <>
+      {dialog}
+      <TaxPhone
+        active={active} period={period} onPeriodChange={onPeriodChange} entityId={realEntity} isVat={isVat} canWrite={canWrite} canConfig={canConfig}
+        accounts={accounts} expenseCats={expenseCats} contacts={contacts} payReload={payReload} onFilingChanged={reload}
+        wht={at === key ? wht : null} fwd={at === key ? fwd : null} runs={at === key ? runs : null} missing={at === key ? missing : []} summaries={summaries} err={loadErr} reload={reload} busy={busy}
+        genVat={() => genPhorPor30(!canWrite)} genPnd={() => genPnd(!canWrite)} delSummary={(id) => void delSummary(id)}
+        issue={many} cert={{ pending: certSave.pending, reprint, filedOf, save: (h, f, done) => certSave.run(() => updateWhtAction(whtUpdateInput(h.entityId || realEntity, h.docNo, f)), "แก้ไขแล้ว", () => { reload(); done(); }) }}
+      />
+    </>
+  );
   return (
     <div className="space-y-4">
-      {confirmNode}
+      {dialog}
       <MonthStepper value={period} onChange={onPeriodChange} today={todayISO()} />
       {/* 🚨 D89 — เอกสารชุดนี้ยื่นสรรพากร · โหลดไม่ครบแล้วพิมพ์ออกไป = ยอดที่ยื่นผิด */}
       <LoadError err={loadErr} what="ข้อมูลเอกสารสรรพากร" />
@@ -256,7 +288,7 @@ export function TaxDocsTab({
           <div className={box}>
             <h3 className="mb-1 font-semibold text-ink">ภพ.30 — รายงานภาษีซื้อ-ขาย</h3>
             <p className="mb-2 text-sm text-muted">ภาษีซื้อยกมา (เดือนก่อน): <b>{fwd === null ? "…" : fmt(fwd)}</b> <span className="text-xs text-faint">← เช็คว่าตรงกับ ภพ.30 เดือนก่อน</span></p>
-            <Button onClick={genPhorPor30} disabled={busy} tone="primary">สร้าง ภพ.30</Button>
+            <Button onClick={() => genPhorPor30()} disabled={busy} tone="primary">สร้าง ภพ.30</Button>
             <MissingInvoiceList rows={missing} />
           </div>
         ) : (
@@ -268,7 +300,7 @@ export function TaxDocsTab({
         )}
         <div className={box}>
           <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-ink">ภงด.3 / ภงด.53<Help>แยกบุคคล/นิติบุคคลอัตโนมัติ</Help></h3>
-          <Button onClick={genPnd} disabled={busy} tone="primary">สร้าง ภงด.3/53</Button>
+          <Button onClick={() => genPnd()} disabled={busy} tone="primary">สร้าง ภงด.3/53</Button>
         </div>
       </div>
 
@@ -302,13 +334,7 @@ export function TaxDocsTab({
                     <td className="c-k num" data-l="ยกมา">{fmt(s.forwarded_vat_in as number)}</td>
                     <td className="c-a num"><span className="block text-[11px] font-normal text-faint md:hidden">ต้องชำระ</span>{fmt(s.net_payable as number)}</td>
                     <td className="c-k num" data-l="ยกไป">{fmt(s.forwarded_vat_out as number)}</td>
-                    <td className="c-x">{canWrite && <IconBtn tone="red" aria-label={`ลบสรุปภาษีแถวที่ ${s.id}`} title="ลบแถวนี้" onClick={async () => {
-                      if (!(await ask({ title: "ลบแถวนี้?", confirmText: "ลบ", danger: true }))) return;
-                      // D134 — เดิมลบแล้วโหลดใหม่เงียบ ๆ ไม่บอกผล (ลบไม่สำเร็จก็ไม่รู้)
-                      const r = await deleteTaxSummaryAction(s.id as number);
-                      setMsg(r.ok ? { ok: true, text: "ลบแถวแล้ว" } : { ok: false, text: r.error ?? "ลบไม่สำเร็จ" });
-                      reload();
-                    }}><IconTrash size={16} /></IconBtn>}</td>
+                    <td className="c-x">{canWrite && <IconBtn tone="red" aria-label={`ลบสรุปภาษีแถวที่ ${s.id}`} title="ลบแถวนี้" onClick={() => void delSummary(s.id as number)}><IconTrash size={16} /></IconBtn>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -337,7 +363,7 @@ export function TaxDocsTab({
                       <EditRow
                         key={h.docNo} h={h} entityId={realEntity} onSaved={reload} onReprint={() => reprint(h)} busy={busy} canWrite={canWrite}
                         // D180 — ภงด. ที่ยื่นแล้วซึ่งอาจมีบิลของใบนี้ (เตือนในป๊อปอัพยกเลิก · fn_cancel_wht เช็คซ้ำ)
-                        filed={whtCertFiledPeriods(h.txIds, wht.txDates, wht.pndFilings.filter((f) => f.entity_id === (h.entityId || realEntity)), d.month)}
+                        filed={filedOf(h)}
                       />
                     ))}
                   </tbody>
@@ -362,12 +388,13 @@ function IssueRow({ p, entityId, onIssued, onBuild, setMsg, canWrite }: {
   const { pending, run } = useSaver();
   const [open, setOpen] = useState(false);
   const [docNo, setDocNo] = useState("");
-  const [pndType, setPndType] = useState(isCorporate(p.contactName) ? "ภ.ง.ด.53" : "ภ.ง.ด.3");
-  const [seq, setSeq] = useState(6);
-  const [otherDesc, setOtherDesc] = useState(p.category);
+  const [init] = useState(() => whtFormOf(p, todayISO()));
+  const [pndType, setPndType] = useState(init.pndType);
+  const [seq, setSeq] = useState(init.seq);
+  const [otherDesc, setOtherDesc] = useState(init.otherDesc);
   const d = useDateFmt();
-  const [issueDate, setIssueDate] = useState(todayISO());
-  const [paymentDate, setPaymentDate] = useState(p.transactionDateISO || todayISO());
+  const [issueDate, setIssueDate] = useState(init.issueDate);
+  const [paymentDate, setPaymentDate] = useState(init.paymentDate);
 
   // 🪤 D162 — ปุ่มเดียวทำ 2 หน้าที่ (ออกหนังสือ / ซ่อน) แต่เดิมสั่งเปิดอย่างเดียว ⇒ ป้าย "ซ่อน" กดแล้วไม่มีอะไรเกิดขึ้น
   async function toggleForm() {
@@ -378,10 +405,11 @@ function IssueRow({ p, entityId, onIssued, onBuild, setMsg, canWrite }: {
   function issue() {
     if (!docNo.trim()) { setMsg({ ok: false, text: "กรอกเลขที่หนังสือ" }); return; }
     const no = docNo.trim();
+    const form: WhtForm = { docNo: no, pndType, seq, otherDesc, issueDate, paymentDate };
     const w = window.open("", "_blank"); // เปิดก่อน await กัน popup blocker
     run(
       async () => {
-        const r = await issueWhtAction({ docNo: no, txIds: [p.transactionId], contactName: p.contactName, contactId: p.contactId, whtAmount: p.whtAmount, pndType, incomeType: otherDesc, incomeSeq: seq, baseAmount: p.amount, issueDate, paymentDate, entityId });
+        const r = await issueWhtAction(whtIssueInput(p, form, no, entityId));
         if (!r.ok) w?.close(); // บันทึกไม่ผ่าน = ไม่มีอะไรให้พิมพ์ ห้ามทิ้งแท็บเปล่าค้าง
         return r;
       },
@@ -394,8 +422,7 @@ function IssueRow({ p, entityId, onIssued, onBuild, setMsg, canWrite }: {
         void (async () => {
           try {
             const ctx = await getWht50ContextAction(entityId, p.contactName, p.contactId || undefined);
-            const print = buildWht50PrintData({ docNo: no, whtAmount: p.whtAmount, transactionDate: issueDate, paymentDate });
-            await onBuild({ docNo: no, entInfo: ctx.entInfo, payeeName: ctx.payee.name, payeeAddress: ctx.payee.address, payeeTaxId: ctx.payee.taxId, pndType, seq, otherDesc, amount: p.amount, whtAmount: p.whtAmount, dateText: print.dateText, bahtText: print.bahtText, issueDateISO: issueDate }, w);
+            await onBuild(whtDocOf(p, form, no, ctx), w);
           } catch (e) {
             // 🚨 D162 — เดิม error ตรงนี้ถูกทิ้งเงียบ ๆ (onOk แบบ async ไม่มีใครรอ) = แท็บเปล่าค้าง ไม่มีอะไรบอก
             //    บันทึกได้ แต่พิมพ์ไม่ได้ = สำเร็จบางส่วน → เหลือง ไม่ใช่เขียว (D79)
@@ -425,7 +452,7 @@ function IssueRow({ p, entityId, onIssued, onBuild, setMsg, canWrite }: {
         <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3">
           <Field label="เลขที่หนังสือ"><TextInput value={docNo} onChange={(e) => setDocNo(e.target.value)} /></Field>
           <Field label="ประเภท (ภงด.)"><Select value={pndType} onChange={(e) => setPndType(e.target.value)}><option>ภ.ง.ด.3</option><option>ภ.ง.ด.53</option></Select></Field>
-          <Field label="ประเภทเงินได้"><Select value={seq} onChange={(e) => setSeq(Number(e.target.value))}>{SEQ.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}</Select></Field>
+          <Field label="ประเภทเงินได้"><Select value={seq} onChange={(e) => setSeq(Number(e.target.value))}>{WHT_SEQ.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}</Select></Field>
           <Field label="ระบุประเภทเงินได้ (ถ้าอื่นๆ)"><TextInput value={otherDesc} onChange={(e) => setOtherDesc(e.target.value)} /></Field>
           <Field label="วันที่จ่าย"><TextInput type="date" value={paymentDate} onChange={(e) => setPaymentDate(e.target.value)} /></Field>
           <Field label="วันที่ออกหนังสือ"><TextInput type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></Field>
@@ -454,7 +481,7 @@ function EditRow({ h, entityId, onSaved, onReprint, busy, canWrite, filed }: {
   const [incomeType, setIncomeType] = useState(h.incomeType);
 
   function save() {
-    run(() => updateWhtAction({ entityId, oldDocNo: h.docNo, newDocNo: docNo, issueDate, pndType, incomeSeq: seq, incomeType }), "แก้ไขแล้ว", () => { setEdit(false); onSaved(); });
+    run(() => updateWhtAction(whtUpdateInput(entityId, h.docNo, { docNo, issueDate, pndType, seq, otherDesc: incomeType })), "แก้ไขแล้ว", () => { setEdit(false); onSaved(); });
   }
 
   // D180 — ใบที่ยกเลิกแล้ว: โชว์ไว้พร้อมเหตุผล (เลขยังอยู่ในทะเบียน ไม่ถูกนำกลับมาใช้)
@@ -495,7 +522,7 @@ function EditRow({ h, entityId, onSaved, onReprint, busy, canWrite, filed }: {
             <Field label="เลขที่"><TextInput value={docNo} onChange={(e) => setDocNo(e.target.value)} /></Field>
             <Field label="วันออก"><TextInput type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} /></Field>
             <Field label="ประเภท"><Select value={pndType} onChange={(e) => setPndType(e.target.value)}><option>ภ.ง.ด.3</option><option>ภ.ง.ด.53</option></Select></Field>
-            <Field label="ประเภทเงินได้"><Select value={seq} onChange={(e) => setSeq(Number(e.target.value))}>{SEQ.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}</Select></Field>
+            <Field label="ประเภทเงินได้"><Select value={seq} onChange={(e) => setSeq(Number(e.target.value))}>{WHT_SEQ.map((s) => <option key={s.v} value={s.v}>{s.label}</option>)}</Select></Field>
             <Field label="ระบุ (อื่นๆ)"><TextInput value={incomeType} onChange={(e) => setIncomeType(e.target.value)} /></Field>
           </div>
           <div className="mt-2 flex gap-2"><Button onClick={save} disabled={pending} tone="primary">บันทึก</Button></div>

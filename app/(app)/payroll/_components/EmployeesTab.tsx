@@ -9,11 +9,16 @@ import { allowanceYearsMissing } from "@/lib/payroll/allowance";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { saveEmployeeAction } from "../actions";
 import { TaxAllowanceEditor } from "./TaxAllowanceEditor";
-import type { EmployeeRow } from "../data";
+import type { EmployeeRow, PeriodRow } from "../data";
 import type { PayrollConfig } from "./PayrollApp";
-import { Button } from "@/lib/shared/page";
+import { Button, SkeletonCard } from "@/lib/shared/page";
 import { usePhone } from "@/lib/shared/usePhone";
-import { ListCard } from "@/lib/shared/listCard";
+import { useConfirm } from "@/lib/shared/ui";
+import { emitDataChanged } from "@/lib/shared/dataChanged";
+import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import { frozenNets, type PrevNets } from "@/lib/payroll/periodSteps";
+import { getPeriodDetailAction } from "../read-actions";
+import { EmployeeSheet, EmployeesPhone, type LastNet } from "./EmployeesPhone";
 
 const WHT_LABEL: Record<string, string> = {
   none: "ไม่หัก",
@@ -25,11 +30,18 @@ function blank(): Partial<EmployeeRow> {
   return { name: "", wageType: "monthly", baseWage: 0, whtMode: "none", active: true, ssoExempt: false };
 }
 
-export function EmployeesTab({ config, initial }: { config: PayrollConfig; initial: EmployeeRow[] }) {
+export function EmployeesTab({ config, initial, periods, active }: { config: PayrollConfig; initial: EmployeeRow[]; periods: PeriodRow[]; active: boolean }) {
   const router = useRouter();
+  const df = useDateFmt();
+  const { ask, confirmNode } = useConfirm();
   const { pending, run } = useSaver();
   const { entityId } = useScreenEntity();
   const [edit, setEdit] = useState<Partial<EmployeeRow> | null>(null);
+  /** ค่าตอนเปิดฟอร์ม — มือถือลากแผ่นลงปิดได้ง่าย จึงถามก่อนทิ้งของที่แก้ค้าง (D251) */
+  const [opened, setOpened] = useState("");
+  /** คนที่เปิดแผ่นดูอยู่ (มือถือ) */
+  const [viewId, setViewId] = useState<string | null>(null);
+  const [lastNets, setLastNets] = useState<PrevNets & { of: string }>({ of: "", state: "loading", nets: {} });
   const [q, setQ] = useState("");
   const phone = usePhone();
   const today = bangkokDateISO();
@@ -55,6 +67,7 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
           : [...prev, saved],
       );
       setEdit(null);
+      emitDataChanged("payroll");
       router.refresh();   // ให้ฝั่ง server ตามมาให้ตรงกัน (แท็บงวดจ่ายใช้ลิสต์เดียวกัน)
     });
   }
@@ -62,45 +75,54 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
   const set = <K extends keyof EmployeeRow>(k: K, v: EmployeeRow[K]) =>
     setEdit((p) => (p ? { ...p, [k]: v } : p));
 
+  function openEdit(e: Partial<EmployeeRow>) {
+    setViewId(null);
+    setOpened(JSON.stringify(e));
+    setEdit(e);
+  }
+  async function closeEdit() {
+    if (phone && JSON.stringify(edit) !== opened && !(await ask({ title: "ยังไม่ได้บันทึก", detail: "ปิดตอนนี้แล้วสิ่งที่แก้ไว้จะหาย", confirmText: "ทิ้งที่แก้ไว้", cancelText: "กลับไปบันทึก", danger: true }))) return;
+    setEdit(null);
+  }
+
+  // แผ่นดูข้อมูลบอกสุทธิงวดล่าสุดที่ลงบัญชีแล้ว (ค่าที่แช่ไว้) — อ่านครั้งเดียวตอนเปิดแผ่นแรก
+  const lastPosted = periods.find((p) => p.status !== "draft");
+  const lastId = phone && viewId ? lastPosted?.periodId ?? "" : "";
+  useEffect(() => {
+    if (!lastId) return;
+    let live = true;
+    getPeriodDetailAction(entityId, lastId)
+      .then((d) => { if (live) setLastNets({ of: lastId, state: "ok", nets: frozenNets(d.items) }); })
+      .catch(() => { if (live) setLastNets({ of: lastId, state: "fail", nets: {} }); });
+    return () => { live = false; };
+  }, [entityId, lastId]);
+  const view = active && phone ? rowsAll.find((e) => e.empId === viewId) : undefined;
+  const lastOf = (id: string): LastNet => {
+    if (!lastPosted) return { state: "none" };
+    if (lastNets.of !== lastPosted.periodId || lastNets.state !== "ok") return { state: lastNets.of === lastPosted.periodId && lastNets.state === "fail" ? "fail" : "loading" };
+    return { state: "ok", label: df.month(`${lastPosted.year}-${String(lastPosted.month).padStart(2, "0")}`), net: lastNets.nets[id] };
+  };
+
   // 🚨 ตัวเลขช่องเดียวกันมีความหมายต่างกันตามวิธีคิดค่าจ้าง — สลับแล้วลืมแก้ = จ่ายผิดหลายเท่า
   const saved = edit?.empId ? rowsAll.find((e) => e.empId === edit.empId) : undefined;
   const switchWarn = wageSwitchWarning(saved?.wageType, edit?.wageType, saved?.baseWage, edit?.baseWage);
 
   return (
     <div className="space-y-4">
-      <Card title={`พนักงาน (${rowsAll.length})`}>
+      {phone && <EmployeesPhone rows={rows} total={rowsAll.length} q={q} onQuery={setQ} today={today} onNew={() => openEdit(blank())} onOpen={(e) => setViewId(e.empId)} onEdit={openEdit} />}
+      {view && <EmployeeSheet e={view} whtLabel={WHT_LABEL[view.whtMode]} today={today} last={lastOf(view.empId)} onEdit={() => openEdit(view)} onClose={() => setViewId(null)} />}
+      {!phone && <><div className="md:hidden"><SkeletonCard /></div><div className="max-md:hidden"><Card title={`พนักงาน (${rowsAll.length})`}>
         <div className="mb-3 flex items-center gap-2">
           <SearchInput value={q} onChange={setQ} placeholder="ค้นชื่อพนักงาน…" />
           <Button
-            onClick={() => setEdit(blank())}
+            onClick={() => openEdit(blank())}
             tone="primary"
           >
             + เพิ่มพนักงาน
           </Button>
         </div>
 
-        {phone && <div className="space-y-2">
-          {rows.map((e) => {
-            const missing = e.active ? allowanceYearsMissing(e, today) : [];
-            return (
-              <ListCard key={e.empId}
-                title={e.name}
-                amount={e.baseWage.toLocaleString()}
-                meta={<span className="text-xs text-faint">{wageUnit(e.wageType)}</span>}
-                sub={<>
-                  <div>{[e.empId, e.groupCode, WAGE_LABEL[e.wageType]].filter(Boolean).join(" · ")}</div>
-                  <div>ภาษี {WHT_LABEL[e.whtMode]}{e.active ? "" : " · พ้นสภาพ"}</div>
-                  {missing.length > 0 && <div className="text-warn">ยังไม่กรอกลดหย่อน {missing.join(", ")}</div>}
-                </>}
-                faded={!e.active}
-                onOpen={() => setEdit(e)}
-                openLabel={`แก้ไข ${e.name}`}
-              />
-            );
-          })}
-          {rows.length === 0 && <Empty />}
-        </div>}
-        {!phone && <div className="overflow-x-auto">
+        <div className="overflow-x-auto">
           <table className="tbl">
             <thead>
               <tr className="text-left text-faint">
@@ -124,34 +146,35 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
                   </td>
                   <td>{e.active ? "ทำงานอยู่" : "พ้นสภาพ"}</td>
                   <td>
-                    <TextBtn tone="inherit" onClick={() => setEdit(e)} className="text-muted hover:underline">แก้</TextBtn>
+                    <TextBtn tone="inherit" onClick={() => openEdit(e)} className="text-muted hover:underline">แก้</TextBtn>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
           {rows.length === 0 && <Empty />}
-        </div>}
+        </div>
         <p className="mt-2 text-xs text-faint">
           ★ ลบพนักงานไม่ได้โดยตั้งใจ — มีประวัติเงินเดือนผูกอยู่ · คนที่ออกแล้วให้ตั้งเป็น &ldquo;พ้นสภาพ&rdquo;
           (งวดใหม่จะไม่ดึงมา แต่งวดเก่ายังอยู่ครบ)
         </p>
-      </Card>
+      </Card></div></>}
 
       {edit && (
         <Modal
           title={edit.empId ? `แก้ไข ${edit.empId}` : "เพิ่มพนักงาน"}
-          onClose={() => setEdit(null)}
+          onClose={() => void closeEdit()}
           onSubmit={save}
           busy={pending}
           size="lg"
           footer={
             <>
-              <ModalCancel onClick={() => setEdit(null)} />
+              <ModalCancel onClick={() => void closeEdit()} />
               <SaveButton pending={pending} onClick={save}>บันทึก</SaveButton>
             </>
           }
         >
+            {phone && edit.empId && <p className="mb-3 text-sm text-muted">แก้ค่าจ้างหรือภาษีแล้วมีผลกับงวดที่ยังไม่ลงบัญชี</p>}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field label="ชื่อ-สกุล">
                 <TextInput value={edit.name ?? ""} onChange={(e) => set("name", e.target.value)} />
@@ -172,16 +195,16 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
               </Field>
               {switchWarn && <p className="text-xs text-warn sm:col-span-2">⚠ {switchWarn}</p>}
               <Field label="เลขประจำตัวประชาชน">
-                <TextInput value={edit.nationalId ?? ""} onChange={(e) => set("nationalId", e.target.value)} placeholder="13 หลัก" />
+                <TextInput inputMode={phone ? "numeric" : undefined} value={edit.nationalId ?? ""} onChange={(e) => set("nationalId", e.target.value)} placeholder="13 หลัก" />
               </Field>
               <Field label="เลขประกันสังคม">
-                <TextInput value={edit.ssoNo ?? ""} onChange={(e) => set("ssoNo", e.target.value)} />
+                <TextInput inputMode={phone ? "numeric" : undefined} value={edit.ssoNo ?? ""} onChange={(e) => set("ssoNo", e.target.value)} />
               </Field>
               <Field label="ธนาคาร">
                 <TextInput value={edit.bankName ?? ""} onChange={(e) => set("bankName", e.target.value)} />
               </Field>
               <Field label="เลขที่บัญชี">
-                <TextInput value={edit.bankAcct ?? ""} onChange={(e) => set("bankAcct", e.target.value)} />
+                <TextInput inputMode={phone ? "tel" : undefined} value={edit.bankAcct ?? ""} onChange={(e) => set("bankAcct", e.target.value)} />
               </Field>
               <Field label="วันเริ่มงาน">
                 <TextInput type="date" value={edit.startDate ?? ""} onChange={(e) => set("startDate", e.target.value)} />
@@ -220,6 +243,8 @@ export function EmployeesTab({ config, initial }: { config: PayrollConfig; initi
 
         </Modal>
       )}
+      {/* ท้ายสุดเสมอ — ถามซ้อนบนฟอร์ม วางก่อนหน้า = ไปอยู่ใต้ฟอร์ม */}
+      {confirmNode}
     </div>
   );
 }

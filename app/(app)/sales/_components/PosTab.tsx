@@ -1,23 +1,16 @@
 "use client";
 
 import { salesProductionText } from "@/lib/sales/productionText";
-import { useMemo, useState } from "react";
-import type { SalesBoot, CustomerRow, MenuRow, OrderItem } from "./types";
-import { Card, Combobox, MissingHint, NumInput, Select, TextInput, fmt, useSaver } from "./ui";
+import { useState } from "react";
+import type { SalesBoot } from "./types";
+import { Card, Combobox, MissingHint, NumInput, Select, TextInput, fmt } from "./ui";
 import { AddCustomerModal } from "./CustomerFields";
-import { posTotals, stockShortages, mergeCart, POS_METHODS } from "@/lib/sales/pos";
-import { posSaleAction, savePosWalkinContactAction, getSalesBootstrapAction } from "../actions";
-import { printSalesDocs, openPrintWindow } from "./print";
 import { IconCart, IconPlus } from "@/lib/shared/icons";
-import { can, toRole } from "@/lib/shared/roles";
 import { todayISO, TextBtn, TOUCH_44, SearchInput } from "@/lib/shared/ui";
-import { useUnsaved } from "@/lib/shared/pageGuardHost";
-import { useDateFmt } from "@/lib/shared/dateFormatContext";
-import { useScreenEntity } from "@/lib/shared/screenEntityContext";
-import { manualNoError, saleDateError, saleDateNote } from "@/lib/sales/backdate";
-
-import { Button } from "@/lib/shared/page";
-const METHODS: string[] = [...POS_METHODS];
+import { usePhone } from "@/lib/shared/usePhone";
+import { Button, SkeletonCard } from "@/lib/shared/page";
+import { METHODS, usePosSale } from "./usePosSale";
+import { PosPhone } from "./PosPhone";
 
 /**
  * ขายหน้าร้าน (POS · D86) — กดครั้งเดียวได้ครบ: ออกใบกำกับ/ใบเสร็จ · ลงบัญชี · ตัดสต็อก
@@ -25,169 +18,32 @@ const METHODS: string[] = [...POS_METHODS];
  * ★ ภายในยังเป็นโฟลว์ B2B ตัวเดิมเป๊ะ (ใบเสนอราคา → รับเต็ม & ส่งคลัง → ยืนยันจัดส่ง)
  *   แค่รวบให้เป็นปุ่มเดียว — ออเดอร์ที่ได้จึงแก้/ยกเลิก/พิมพ์ซ้ำได้จากแท็บจัดการออเดอร์เหมือนกันหมด
  */
-export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean }) {
-  // ★ ชื่อ df ไม่ใช่ d — ในไฟล์นี้มี `const d = r.data` ในฟังก์ชันขายอยู่แล้ว (กันชื่อบังกัน)
-  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
-  const { entityId } = useScreenEntity();
-  const df = useDateFmt();
-  const canConfig = can(toRole(boot.role), "sales.config");
-  const [menu, setMenu] = useState<MenuRow[]>(boot.menu);
-  const [customers, setCustomers] = useState<CustomerRow[]>(boot.customers);
-  const [walkinId, setWalkinId] = useState(boot.posWalkinId);
-
-  const [custId, setCustId] = useState(boot.posWalkinId);
-  const [items, setItems] = useState<OrderItem[]>([]);
-  const [discount, setDiscount] = useState(0);
-  const [method, setMethod] = useState(METHODS[0]);
-  // D100 เฟส 3 — ลงย้อนหลังตอนระบบล่ม (ซ่อนไว้ปริยาย · ขายปกติยังกดครั้งเดียวจบ)
-  const [backOpen, setBackOpen] = useState(false);
-  const [saleDate, setSaleDate] = useState(todayISO());
-  const [paperNo, setPaperNo] = useState("");
-  const dateErr = backOpen ? saleDateError(saleDate, todayISO()) : null;
-  const paperErr = backOpen && paperNo.trim() ? manualNoError(paperNo) : null;
-  const dateNote = backOpen ? saleDateNote(saleDate, todayISO(), df.date) : null;
-  const [search, setSearch] = useState("");
+export function PosTab({ boot, canWrite, active }: { boot: SalesBoot; canWrite: boolean; active: boolean }) {
+  const phone = usePhone();
+  // ★ บิล/ยอด/การขายอยู่ `usePosSale` — จอคอมกับมือถือใช้ตัวเดียวกัน (D251)
+  const p = usePosSale({ boot });
+  const {
+    isVat, canConfig, customers, customer, custId, setCustId, walkinId, setupMode, addCustomer, saveWalkin,
+    items, setItems, addToCart, setQty, discount, setDiscount, method, setMethod,
+    backOpen, setBackOpen, saleDate, setSaleDate, paperNo, setPaperNo, dateErr, paperErr, dateNote,
+    search, setSearch, sellable, hiddenCount, shown, totals, shortages, checks, ready, busy, sell,
+  } = p;
   const [showAdd, setShowAdd] = useState(false);
   const [pickCustomer, setPickCustomer] = useState(false);
-  const { setMsg } = useSaver();
-  const [busy, setBusy] = useState(false);
-
-  // ตะกร้ามีของ — clearBill() ล้าง items หลังขายสำเร็จ → กลับเป็น false เอง
-  useUnsaved(items.length > 0, "บิลหน้าร้านที่กำลังขาย");
-
-  const isVat = boot.isVat;
-  const customer = customers.find((c) => c.id === custId) ?? null;
-  /** ยังไม่เคยตั้งลูกค้าทั่วไป = กำลังตั้งค่าครั้งแรก (คนละเจตนากับ "เปลี่ยนลูกค้าเฉพาะบิลนี้") */
-  const setupMode = !walkinId;
-
-  // 🚨 ตัดสต็อกได้เฉพาะเมนูที่ผูก product_id — เมนูที่ไม่ผูกจะถูก fn_confirm_fulfillment
-  //    ข้ามไปเงียบ ๆ (ขายแล้วสต็อกไม่ขยับโดยไม่มีอะไรฟ้อง) → ไม่เอามาโชว์ในหน้านี้
-  //    แต่ต้องบอกว่าซ่อนไปกี่ตัวและซ่อนทำไม (D83 — ของที่หายไปต้องมีคำอธิบาย)
-  const sellable = useMemo(() => menu.filter((m) => m.itemCode !== ""), [menu]);
-  const hiddenCount = menu.length - sellable.length;
-  const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return q ? sellable.filter((m) => m.name.toLowerCase().includes(q)) : sellable;
-  }, [sellable, search]);
-
-  const totals = posTotals(items, discount, isVat);
-  const shortages = stockShortages(items, menu);
-
-  function addToCart(m: MenuRow) {
-    setMsg(null);
-    setItems((prev) => mergeCart([...prev, { name: m.name, price: m.price, qty: 1 }]));
-  }
-  function setQty(i: number, qty: number) {
-    setItems((prev) => prev.map((x, j) => (j === i ? { ...x, qty } : x)));
-  }
-  function clearBill() {
-    setItems([]);
-    setDiscount(0);
-    setCustId(walkinId);
-  }
-
-  const checks = [
-    { label: "ลูกค้า", ok: !!customer },
-    { label: "รายการสินค้า", ok: items.length > 0 },
-  ];
-  const ready = checks.every((c) => c.ok) && !busy && !dateErr && !paperErr;
-
-  async function sell() {
-    if (!customer || items.length === 0 || busy) return;
-    setMsg(null);
-    setBusy(true);
-    const snap = [...items];
-    const t = totals;
-    const w = openPrintWindow(); // เปิดก่อน await กัน popup blocker (มือถือ/iPad)
-    try {
-      const r = await posSaleAction(entityId, {
-        customer: { id: customer.id, name: customer.name },
-        items: snap,
-        discount,
-        method,
-        docDate: backOpen ? saleDate : undefined,
-        manualNo: backOpen && paperNo.trim() ? paperNo.trim() : undefined,
-      });
-      if (!r.ok) {
-        w?.close();
-        setMsg({ ok: false, text: r.error ?? "ขายไม่สำเร็จ" });
-        return;
-      }
-      const d = r.data as {
-        quNo: string;
-        orderNo: string;
-        invNo: string;
-        taxNo1: string;
-        rcptNo1: string;
-        docDate: string;
-        warning: string;
-      };
-      printSalesDocs(
-        boot.company,
-        {
-          quNo: d.quNo,
-          invNo: d.invNo,
-          taxNo1: d.taxNo1,
-          taxNo2: "",
-          // D89 — กิจการไม่จด VAT ได้เลขใบเสร็จช่องนี้แทนเลขใบกำกับ
-          rcptNo1: d.rcptNo1,
-          rcptNo2: "",
-          subTotal: t.subTotal,
-          discount: t.discountEx, // เอกสารคิด subDiscount = subTotal − discount (รูปก่อน VAT)
-          vatAmount: t.vatAmount,
-          grandTotal: t.grandTotal,
-          netPayable: t.netPayable,
-          whtPercent: 0,
-          whtAmount: 0,
-          deposit: 0,
-          outstandingBalance: 0,
-          docDate1: d.docDate,
-          docDate2: "",
-          checkDetail1: "",
-          checkDetail2: "",
-          paymentMethod: method,
-          customerName: customer.name,
-          customerAddress: customer.address,
-          customerTaxId: customer.taxId,
-          customerBranch: customer.branch,
-        },
-        snap,
-        ["tax-invoice-receipt-do"],
-        w,
-      );
-      setPaperNo(""); // เลขบนกระดาษใช้ได้ใบเดียว · วันที่คงไว้ (ลงย้อนหลังหลายบิลของวันเดียวกัน)
-      // 🚨 ตัดสต็อกไม่สำเร็จ = สำเร็จบางส่วน ห้ามขึ้นเขียว (บทเรียน D79)
-      setMsg(
-        d.warning
-          ? { ok: true, warn: true, text: d.warning }
-          : { ok: true, text: `ขายสำเร็จ — ${d.orderNo} · ฿${fmt(t.grandTotal)}` },
-      );
-      clearBill();
-      // ดึงสต็อกใหม่ ไม่งั้นบิลถัดไปเตือนจากตัวเลขเก่า
-      const fresh = await getSalesBootstrapAction(entityId);
-      setMenu(fresh.menu);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function saveWalkin(id: string) {
-    savePosWalkinContactAction(entityId, id).then((r) => {
-      if (!r.ok) {
-        setMsg({ ok: false, text: r.error ?? "บันทึกไม่สำเร็จ" });
-        return;
-      }
-      setWalkinId(id);
-      setCustId(id);
-      setMsg({ ok: true, text: "ตั้งลูกค้าทั่วไปแล้ว" });
-    });
-  }
 
   if (!canWrite) {
     return <div className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">ไม่มีสิทธิ์ขายหน้าร้าน</div>;
   }
 
+  // ★ กล่องถามต้องอยู่หลังแผ่นรับเงิน — ลำดับใน DOM ตัดสินว่าใครอยู่บน
+  if (phone) return <><PosPhone p={p} boot={boot} active={active} />{active && p.confirmNode}</>;
+
   return (
+    <>
+    {p.confirmNode}
+    {/* D251 — ก่อนรู้ว่าเป็นมือถือ (รอบแรกจาก server) โชว์โครงร่าง ไม่ให้จอคอมกะพริบบนมือถือ */}
+    <div className="md:hidden"><SkeletonCard rows={5} cols={2} what="หน้าขาย" /></div>
+    <div className="max-md:hidden">
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
       {/* ── ซ้าย: เลือกสินค้า ─────────────────────────────────────────────── */}
       <Card>
@@ -446,16 +302,14 @@ export function PosTab({ boot, canWrite }: { boot: SalesBoot; canWrite: boolean 
           hasProduction={boot.hasProduction}
           onClose={() => setShowAdd(false)}
           onAdded={(c) => {
-            setCustomers((prev) => [...prev, c]);
-            setCustId(c.id);
+            addCustomer(c);
             setShowAdd(false);
-            // ยังไม่เคยตั้งลูกค้าทั่วไป + เพิ่งสร้างคู่ค้าจากการ์ดตั้งค่า = เจตนาชัดว่าจะใช้รายนี้
-            // → ตั้งให้เลย ไม่ต้องให้ไปกดปุ่มอีกทีที่เพิ่งโผล่ขึ้นมา
-            if (setupMode && canConfig) saveWalkin(c.id);
           }}
         />
       )}
     </div>
+    </div>
+    </>
   );
 }
 

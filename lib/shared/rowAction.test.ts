@@ -48,6 +48,10 @@ describe("ปุ่มของการ์ด (D244)", () => {
       "{canWrite ? MENU_LEAD : undefined}", // ฟอร์มแก้เมนู (D249)
       "{boot.canWrite ? CUSTOMER_LEAD : undefined}", // ฟอร์มแก้ลูกค้า (D249)
       "{boot.canWrite ? LAB_LEAD : undefined}", // ฟอร์มลองรอบใหม่ — ตัดสต็อกตอนกดบันทึกในฟอร์ม (D249)
+      "{PERIOD_LEAD}", // สลิปของคนนั้น (D251)
+      "{EMPLOYEE_LEAD}", // ฟอร์มแก้พนักงาน (D251)
+      "{ORDER_LEAD}", // แผ่นเอกสารของออเดอร์ (D251)
+      "{BILL_LEAD}", // หน้าบันทึกที่เติมจากบิลเดิม ยังไม่บันทึก (บัญชี · D251)
     ];
     const files = (readdirSync("app", { recursive: true }) as string[]).filter((f) => f.endsWith(".tsx"));
     const used = files.flatMap((f) => readFileSync(`app/${f}`, "utf8").match(/(?<=\slead=)(\{[^}]*\}|"[^"]*")/g) ?? []);

@@ -192,7 +192,7 @@ export function LoadError({ err, onRetry, what }: { err: boolean; onRetry?: () =
         โหลด{what ?? "ข้อมูล"}ไม่สำเร็จ — <b>ตัวเลขที่เห็นอาจไม่ครบ</b> อย่าเพิ่งใช้ตัดสินใจหรือยื่นเอกสาร
       </span>
       {onRetry && (
-        <button onClick={onRetry} className="ml-auto rounded border border-crit-line px-3 py-1 font-medium hover:bg-crit-bg">
+        <button onClick={onRetry} className="ml-auto rounded border border-crit-line px-3 py-1 font-medium hover:bg-crit-bg pointer-coarse:min-h-[44px]">
           ลองใหม่
         </button>
       )}
@@ -293,6 +293,7 @@ export function NumBox({
   placeholder,
   className,
   onKeyDown,
+  "aria-label": ariaLabel,
 }: {
   value: number | "";
   onChange?: (v: number | "") => void;
@@ -301,6 +302,7 @@ export function NumBox({
   placeholder?: string;
   className?: string;
   onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
+  "aria-label"?: string;
 }) {
   const display = (v: number | "") => (v === "" || (v === 0 && blankZero) ? "" : String(v));
   const [raw, setRaw] = useState<string>(() => display(value));
@@ -322,6 +324,7 @@ export function NumBox({
     <input
       type="text"
       inputMode="decimal"
+      aria-label={ariaLabel}
       readOnly={readOnly}
       placeholder={placeholder}
       value={raw}

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Field, NumBox, Select, TextBtn, Help } from "@/lib/shared/ui";
 import { Button } from "@/lib/shared/page";
+import { usePhone } from "@/lib/shared/usePhone";
 import { ratesOn } from "@/lib/payroll/sso";
 import { allowanceRows, capsOf, copyAllowance, normalizeAllowance, overCapRows, previousAllowanceYear } from "@/lib/payroll/allowance";
 import type { PayRates, TaxAllowance } from "@/lib/payroll/types";
@@ -51,6 +52,7 @@ export function TaxAllowanceEditor({
   rates: PayRates[];
   today: string;
 }) {
+  const phone = usePhone();
   const thisYear = Number(today.slice(0, 4)) + 543;
   const [year, setYear] = useState(String(thisYear));
   const years = [...new Set([...Object.keys(value), String(thisYear), String(thisYear + 1)])].sort();
@@ -72,7 +74,13 @@ export function TaxAllowanceEditor({
   // ไม่รู้เงินได้ทั้งปีที่หน้านี้ จึงตรวจแค่เพดานที่เป็นบาท — เพดานที่เป็น % บอกในหน้างวด
   const over = rate && a ? overCapRows(allowanceRows(a, rate, Infinity, 0, 0)) : [];
 
-  const num = (d: FieldDef) => (
+  // มือถือ: ชื่อซ้าย ช่องขวา (17 ช่องเรียงแบบชื่ออยู่บนยาวเกือบเท่าตัว · D251)
+  const num = (d: FieldDef) => phone ? (
+    <label key={d.key} className="flex items-center gap-3 text-sm text-ink">
+      <span className="min-w-0 flex-1">{d.label}</span>
+      <NumBox value={a?.[d.key] ?? ""} blankZero onChange={(v) => setNum(d.key, v)} className="max-w-[8.5rem] shrink-0" />
+    </label>
+  ) : (
     <Field key={d.key} label={d.label}>
       <NumBox value={a?.[d.key] ?? ""} blankZero onChange={(v) => setNum(d.key, v)} />
     </Field>

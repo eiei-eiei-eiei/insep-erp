@@ -10,7 +10,7 @@ import type { RowAction } from "@/lib/shared/rowAction";
 import { ADVANCE_REFUND_TYPE, ADVANCE_TYPE } from "./advance";
 import { transferBlockedText } from "./bankAccounts";
 import { num } from "./calc";
-import { isPriceCheck } from "./priceCheck";
+import { PRICE_CHECK_TYPE, isPriceCheck } from "./priceCheck";
 import { LOCKED_META_BUTTON, apArVoidLock, systemTxLock } from "./txLock";
 
 export type BillActionRow = {
@@ -62,6 +62,36 @@ export function apArRowActions(r: { source?: string | null; type?: string | null
   ];
 }
 
+export const UNCLEAR_CONFIG_ONLY = "ถอนได้เฉพาะหัวหน้าบัญชีขึ้นไป";
+/** บิลสำรองจ่ายที่รอเบิกคืน (การเคลียทำทีละหลายใบที่ปุ่มของกลุ่ม) */
+export function advanceRowActions(canWrite: boolean): RowAction<"personal">[] {
+  return canWrite ? [{ key: "personal", label: "ตัดเป็นส่วนตัว" }] : [];
+}
+/** ชุดที่เคลียแล้ว */
+export function clearedRowActions(p: { canWrite: boolean; canUnclear: boolean }): RowAction<"unclear">[] {
+  return p.canWrite ? [{ key: "unclear", label: "ถอนการเคลีย", tone: "danger", reason: p.canUnclear ? null : UNCLEAR_CONFIG_ONLY }] : [];
+}
+
+export type TaxActionKey = "file" | "pay" | "unfile" | "unpay";
+export const TAX_UNDO_CONFIG_ONLY = "ถอนได้เฉพาะผู้ที่ตั้งค่าหน้าบัญชีได้ (หัวหน้าบัญชี/เจ้าของกิจการ)";
+/** ภพ.30 / ภงด. ของงวด: ยื่นแล้ว · บันทึกจ่าย · ถอนทั้งสองอย่าง (D95 — ยื่นกับจ่ายเป็นคนละเรื่อง) */
+export function taxRowActions(r: { submitted: boolean; paid: boolean; blocked: string | null }, p: { canWrite: boolean; canConfig: boolean }): RowAction<TaxActionKey>[] {
+  if (!p.canWrite) return [];
+  const undo = p.canConfig ? null : TAX_UNDO_CONFIG_ONLY;
+  return [
+    ...(r.submitted ? [] : [{ key: "file" as const, label: "ยื่นแล้ว" }]),
+    ...(r.paid ? [] : [{ key: "pay" as const, label: "บันทึกจ่าย", reason: r.blocked }]),
+    ...(r.submitted ? [{ key: "unfile" as const, label: "ถอนการบันทึกยื่น", reason: undo }] : []),
+    ...(r.paid ? [{ key: "unpay" as const, label: "ถอนการบันทึกจ่าย", tone: "danger" as const, reason: undo }] : []),
+  ];
+}
+export type WhtCertActionKey = "print" | "edit" | "cancel";
+/** ใบ 50ทวิ ที่ออกแล้ว — ใบที่ยกเลิกปิดแล้ว ไม่มีปุ่ม (D180) */
+export function whtCertActions(h: { cancelled: boolean }, canWrite: boolean): RowAction<WhtCertActionKey>[] {
+  if (h.cancelled) return [];
+  return [{ key: "print", label: "พิมพ์ซ้ำ" }, ...(canWrite ? [{ key: "edit" as const, label: "แก้ไข" }, { key: "cancel" as const, label: "ยกเลิกใบ", tone: "danger" as const }] : [])];
+}
+
 /**
  * คำถามก่อนยกเลิก — ต้องบอกว่าโดนกี่รายการ
  * 🚨 `fn_void_transaction` ยกเลิก **ทั้งกลุ่ม** เมื่อเป็นบิลแบ่งงวด (ทุกงวด รวมที่จ่ายแล้ว) หรือเงินโอน (ขาออก + ขาเข้า)
@@ -102,3 +132,17 @@ export function billCardStatus(r: { status?: string | null; ap_ar_status?: strin
 }
 /** สีของทิศเงิน (token เท่านั้น) */
 export const AMOUNT_DIR_CLASS: Record<"in" | "out" | "none", string> = { in: "text-ok", out: "text-crit", none: "" };
+
+/** ปัดขวาบนมือถือ = เปิดหน้าบันทึกที่เติมจากบิลนี้ (ไม่บันทึกอะไร · D251) */
+export const BILL_LEAD = "again";
+const AGAIN_TYPES: readonly string[] = ["รายรับ", "รายจ่าย", ADVANCE_TYPE, PRICE_CHECK_TYPE];
+/** บิลที่ระบบอื่นลงให้: ทำซ้ำเองที่บัญชี = ยอดซ้ำกับที่แอปต้นทางจะลงให้ */
+export const AGAIN_LOCKED = "บิลนี้ระบบลงให้จากแอปอื่น ทำซ้ำที่นี่ยอดจะซ้ำ";
+/**
+ * "ทำบิลแบบนี้อีก" (มือถือ · D251) — เปิดหน้าบันทึกที่เติมไว้ ยังไม่บันทึกอะไร · บิลที่ยกเลิกแล้วก็ทำซ้ำได้ (ลงผิดแล้วลงใหม่)
+ * ไม่มีปุ่ม = ชนิดที่ไม่ได้ลงจากหน้าบันทึก (โอนเงิน · รับคืนสำรองจ่าย · ลดหนี้ขาย)
+ */
+export function billAgainAction(r: BillActionRow, canWrite: boolean): RowAction<"again"> | null {
+  if (!canWrite || !AGAIN_TYPES.includes(r.type)) return null;
+  return { key: "again", label: "ทำบิลแบบนี้อีก", reason: systemTxLock(r) ? AGAIN_LOCKED : null };
+}

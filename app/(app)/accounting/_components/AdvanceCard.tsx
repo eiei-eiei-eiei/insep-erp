@@ -16,33 +16,33 @@ import {
   type AdvanceGroup,
   type AdvanceRow,
 } from "@/lib/accounting/advance";
+import { UNCLEAR_CONFIG_ONLY } from "@/lib/accounting/rowActions";
 import { Button, SkeletonCard } from "@/lib/shared/page";
 
 type Data = Awaited<ReturnType<typeof getAdvancesAction>>;
+export type ClearedRow = Data["cleared"][number];
+export type Advances = ReturnType<typeof useAdvances>;
 
 /**
  * D119 — สำรองจ่ายรอเบิกคืน + เคลีย + ถอนการเคลีย (อยู่บนสุดของแท็บลูกหนี้-เจ้าหนี้)
+ * ★ สมองเดียว สองหน้าตา (D251): `AdvanceCard` จอคอม · `AdvancePhone` มือถือ
  * ★ ด่าน/ข้อความตัดสินใน lib/accounting/advance (มีเทส A22) · ตัวตัดสินจริงคือ RPC ใน 0086
  */
-export function AdvanceCard({ boot, entityId, active }: { boot: Bootstrap; entityId: string; active: boolean }) {
+export function useAdvances({ boot, entityId, active }: { boot: Bootstrap; entityId: string; active: boolean }) {
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
   const d = useDateFmt();
   const role = toRole(boot.role);
   const canWrite = can(role, "acct.write");
   const canUnclear = can(role, "acct.config");
-  const [showAllCleared, setShowAllCleared] = useState(false);
 
   const { data, loading, err, reload } = useRead<Data>(() => getAdvancesAction(entityId), [entityId], { skip: !active });
   const groups = useMemo(() => groupPendingAdvances(data?.pending ?? []), [data]);
   const entName = (id: string) => boot.entities.find((e) => e.entity_id === id)?.name ?? "";
   const entLabel = (id: string) => (entName(id) ? `${id} — ${entName(id)}` : id);
 
-  // กิจการเดียวในระบบ = สำรองจ่ายไม่มีความหมาย และไม่มีข้อมูลเก่า → ไม่ต้องโชว์การ์ดนี้เลย
-  if (boot.entities.length < 2 && !(data && (data.pending.length || data.cleared.length))) return null;
-  if (err && !data) return <LoadError err onRetry={reload} what="สำรองจ่าย" />;
-  if (loading || !data) return <SkeletonCard rows={2} cols={5} what="สำรองจ่าย" />;
-
+  // กิจการเดียวในระบบ = สำรองจ่ายไม่มีความหมาย และไม่มีข้อมูลเก่า → ไม่ต้องโชว์ส่วนนี้เลย
+  const hidden = boot.entities.length < 2 && !(data && (data.pending.length || data.cleared.length));
   const total = groups.reduce((s, g) => s + g.total, 0);
 
   async function toPersonal(r: AdvanceRow) {
@@ -60,7 +60,7 @@ export function AdvanceCard({ boot, entityId, active }: { boot: Bootstrap; entit
     run(() => advanceToPersonalAction(r.txId), `ตัดบิล ${r.txId} เป็นค่าใช้จ่ายส่วนตัวแล้ว`, reload);
   }
 
-  async function unclear(b: Data["cleared"][number]) {
+  async function unclear(b: ClearedRow) {
     const ok = await ask({
       title: `ถอนการเคลีย ${b.clearId}?`,
       detail:
@@ -73,43 +73,72 @@ export function AdvanceCard({ boot, entityId, active }: { boot: Bootstrap; entit
     run(() => unclearAdvancesAction(b.clearId), `ถอนการเคลีย ${b.clearId} แล้ว`, reload);
   }
 
+  async function clear(g: AdvanceGroup, rows: AdvanceRow[], payAccount: string, refundAccount: string, date: string, done?: () => void) {
+    const sum = rows.reduce((s, r) => s + r.netAmount, 0);
+    const ok = await ask({
+      title: `เคลียสำรองจ่าย ${rows.length} ใบ?`,
+      detail:
+        `${entLabel(g.target)} จ่ายคืน ${fmt(sum)} บาท จาก ${payAccount} เข้า ${refundAccount || "บัญชีที่จ่ายออกไป"}` +
+        `\nระบบจะสร้างบิลรายจ่ายของ ${entName(g.target) || g.target} ${rows.length} ใบ ลงวันที่ ${d.date(date)} (ภาษีซื้อเข้า ภพ.30 เดือนนั้น)`,
+      confirmText: "เคลีย",
+    });
+    if (!ok) return false;
+    run(
+      () => clearAdvancesAction({ txIds: rows.map((r) => r.txId), payAccount, refundAccount, date }),
+      `เคลีย ${rows.length} ใบแล้ว — บิลรายจ่ายของ ${entName(g.target) || g.target} อยู่ในแท็บค้นบิล`,
+      () => { reload(); done?.(); },
+    );
+    return true;
+  }
+
+  return { boot, data, loading, err, reload, groups, total, hidden, entLabel, canWrite, canUnclear, pending, toPersonal, unclear, clear, confirmNode };
+}
+
+/** เลือกบิลที่จะเคลีย + บัญชีจ่ายคืน/รับคืน + วันที่ ของกลุ่มเดียว · `all` = เปิดมาติ๊กครบทุกใบ (แผ่นบนมือถือ) */
+export function useAdvanceClear(a: Advances, g: AdvanceGroup, all = false) {
+  const [sel, setSel] = useState<string[]>(all ? g.rows.map((r) => r.txId) : []);
+  const [payAccount, setPayAccount] = useState("");
+  const [refundAccount, setRefundAccount] = useState("");
+  const [date, setDate] = useState(todayISO());
+
+  const chosen = g.rows.filter((r) => sel.includes(r.txId));
+  const payOptions = accountsOf(a.boot.accounts, g.target);
+  const refundOptions = accountsOf(a.boot.accounts, g.payer);
+  // บัญชีรับคืนปริยาย = บัญชีที่จ่ายออกไป (ถ้าทุกใบที่เลือกจ่ายจากบัญชีเดียว) — ผู้ใช้เปลี่ยนได้
+  const effRefund = refundAccount || defaultRefundAccount(chosen);
+  const problem = clearSelectionProblem(chosen, date) ?? (!payAccount ? "เลือกบัญชีที่จ่ายคืน" : !effRefund ? "เลือกบัญชีที่รับเงินคืน" : null);
+  const warn = staleInvoiceWarn(chosen, date);
+  const chosenSum = chosen.reduce((s, r) => s + r.netAmount, 0);
+  const allOn = sel.length === g.rows.length;
+  const toggle = (txId: string, on: boolean) => setSel((p) => (on ? [...p, txId] : p.filter((x) => x !== txId)));
+  const toggleAll = (on: boolean) => setSel(on ? g.rows.map((r) => r.txId) : []);
+  /** `done` = บันทึกสำเร็จแล้ว (แผ่นบนมือถือปิดตัวเอง) */
+  async function save(done?: () => void) {
+    if (!(await a.clear(g, chosen, payAccount, effRefund, date, done)) || done) return;
+    setSel([]); setRefundAccount("");
+  }
+  return { sel, toggle, toggleAll, allOn, payAccount, setPayAccount, effRefund, setRefundAccount, date, setDate, chosen, payOptions, refundOptions, problem, warn, chosenSum, save };
+}
+
+/** จอคอม */
+export function AdvanceCard({ a }: { a: Advances }) {
+  const { data, loading, err, reload, groups, total, hidden, entLabel, canWrite, canUnclear, pending, toPersonal, unclear } = a;
+  const d = useDateFmt();
+  const [showAllCleared, setShowAllCleared] = useState(false);
+  if (hidden) return null;
+  if (err && !data) return <LoadError err onRetry={reload} what="สำรองจ่าย" />;
+  if (loading || !data) return <SkeletonCard rows={2} cols={5} what="สำรองจ่าย" />;
   const cleared = showAllCleared ? data.cleared : data.cleared.slice(0, 10);
 
   return (
     <>
-      {confirmNode}
       <Card title={`สำรองจ่ายรอเบิกคืน — รวม ${fmt(total)} บาท`}>
         {groups.length === 0 ? (
           <p className="text-sm text-faint">ไม่มีบิลสำรองจ่ายรอเบิกคืน · บันทึกได้ที่แท็บบันทึก เลือกประเภท <b>สำรองจ่าย</b></p>
         ) : (
           <div className="space-y-5">
             {groups.map((g) => (
-              <AdvanceGroupBlock
-                key={g.key}
-                g={g}
-                boot={boot}
-                entLabel={entLabel}
-                canWrite={canWrite}
-                pending={pending}
-                onToPersonal={toPersonal}
-                onClear={async (rows, payAccount, refundAccount, date) => {
-                  const sum = rows.reduce((s, r) => s + r.netAmount, 0);
-                  const ok = await ask({
-                    title: `เคลียสำรองจ่าย ${rows.length} ใบ?`,
-                    detail:
-                      `${entLabel(g.target)} จ่ายคืน ${fmt(sum)} บาท จาก ${payAccount} เข้า ${refundAccount || "บัญชีที่จ่ายออกไป"}` +
-                      `\nระบบจะสร้างบิลรายจ่ายของ ${entName(g.target) || g.target} ${rows.length} ใบ ลงวันที่ ${d.date(date)} (ภาษีซื้อเข้า ภพ.30 เดือนนั้น)`,
-                    confirmText: "เคลีย",
-                  });
-                  if (!ok) return false;
-                  run(
-                    () => clearAdvancesAction({ txIds: rows.map((r) => r.txId), payAccount, refundAccount, date }),
-                    `เคลีย ${rows.length} ใบแล้ว — บิลรายจ่ายของ ${entName(g.target) || g.target} อยู่ในแท็บค้นบิล`,
-                    reload,
-                  );
-                  return true;
-                }}
-              />
+              <AdvanceGroupBlock key={g.key} a={a} g={g} onToPersonal={toPersonal} />
             ))}
           </div>
         )}
@@ -146,7 +175,7 @@ export function AdvanceCard({ boot, entityId, active }: { boot: Bootstrap; entit
                           >
                             ถอนการเคลีย
                           </RowBtn>
-                          {!canUnclear && <p className="mt-1 text-xs text-faint">ถอนได้เฉพาะหัวหน้าบัญชีขึ้นไป</p>}
+                          {!canUnclear && <p className="mt-1 text-xs text-faint">{UNCLEAR_CONFIG_ONLY}</p>}
                         </>
                       )}
                     </td>
@@ -166,32 +195,10 @@ export function AdvanceCard({ boot, entityId, active }: { boot: Bootstrap; entit
   );
 }
 
-function AdvanceGroupBlock({
-  g, boot, entLabel, canWrite, pending, onToPersonal, onClear,
-}: {
-  g: AdvanceGroup;
-  boot: Bootstrap;
-  entLabel: (id: string) => string;
-  canWrite: boolean;
-  pending: boolean;
-  onToPersonal: (r: AdvanceRow) => void;
-  onClear: (rows: AdvanceRow[], payAccount: string, refundAccount: string, date: string) => Promise<boolean>;
-}) {
-  const [sel, setSel] = useState<string[]>([]);
-  const [payAccount, setPayAccount] = useState("");
-  const [refundAccount, setRefundAccount] = useState("");
+function AdvanceGroupBlock({ a, g, onToPersonal }: { a: Advances; g: AdvanceGroup; onToPersonal: (r: AdvanceRow) => void }) {
+  const { entLabel, canWrite, pending } = a;
+  const { sel, toggle, toggleAll, allOn, payAccount, setPayAccount, effRefund, setRefundAccount, date, setDate, chosen, payOptions, refundOptions, problem, warn, chosenSum, save } = useAdvanceClear(a, g);
   const d = useDateFmt();
-  const [date, setDate] = useState(todayISO());
-
-  const chosen = g.rows.filter((r) => sel.includes(r.txId));
-  const payOptions = accountsOf(boot.accounts, g.target);
-  const refundOptions = accountsOf(boot.accounts, g.payer);
-  // บัญชีรับคืนปริยาย = บัญชีที่จ่ายออกไป (ถ้าทุกใบที่เลือกจ่ายจากบัญชีเดียว) — ผู้ใช้เปลี่ยนได้
-  const effRefund = refundAccount || defaultRefundAccount(chosen);
-  const problem = clearSelectionProblem(chosen, date) ?? (!payAccount ? "เลือกบัญชีที่จ่ายคืน" : !effRefund ? "เลือกบัญชีที่รับเงินคืน" : null);
-  const warn = staleInvoiceWarn(chosen, date);
-  const chosenSum = chosen.reduce((s, r) => s + r.netAmount, 0);
-  const allOn = sel.length === g.rows.length;
 
   return (
     <div className="rounded-lg border border-line p-3">
@@ -205,13 +212,13 @@ function AdvanceGroupBlock({
         {/* มือถือไม่มีหัวตาราง ⇒ ช่อง "เลือกทั้งหมด" ย้ายมาอยู่เหนือรายการ */}
         {canWrite && (
           <label className="flex items-center gap-2 text-sm text-muted md:hidden">
-            <input type="checkbox" checked={allOn} onChange={(e) => setSel(e.target.checked ? g.rows.map((r) => r.txId) : [])} /> เลือกทั้งหมด
+            <input type="checkbox" checked={allOn} onChange={(e) => toggleAll(e.target.checked)} /> เลือกทั้งหมด
           </label>
         )}
         <table className={`tbl tbl-cards ${canWrite ? "has-check" : ""}`}>
           <thead>
             <tr className="text-left text-faint">
-              {canWrite && <th className="w-8"><CellCheck checked={allOn} onChange={(e) => setSel(e.target.checked ? g.rows.map((r) => r.txId) : [])} title="เลือกทั้งหมด" /></th>}
+              {canWrite && <th className="w-8"><CellCheck checked={allOn} onChange={(e) => toggleAll(e.target.checked)} title="เลือกทั้งหมด" /></th>}
               <th>วันที่</th><th>คู่ค้า</th><th>รายละเอียด</th><th>ใบกำกับ</th><th>จ่ายจาก</th><th className="num">ยอด</th>{canWrite && <th></th>}
             </tr>
           </thead>
@@ -219,7 +226,7 @@ function AdvanceGroupBlock({
             {g.rows.map((r) => (
               <tr key={r.txId}>
                 {canWrite && (
-                  <td className="c-c"><CellCheck aria-label={`เลือก ${r.contactName || r.txId}`} checked={sel.includes(r.txId)} onChange={(e) => setSel((p) => (e.target.checked ? [...p, r.txId] : p.filter((x) => x !== r.txId)))} /></td>
+                  <td className="c-c"><CellCheck aria-label={`เลือก ${r.contactName || r.txId}`} checked={sel.includes(r.txId)} onChange={(e) => toggle(r.txId, e.target.checked)} /></td>
                 )}
                 <td className="c-k whitespace-nowrap" data-l="วันที่">{d.date(r.date)}</td>
                 <td className="c-t">{r.contactName}</td>
@@ -259,7 +266,7 @@ function AdvanceGroupBlock({
             <Button
               type="button"
               disabled={pending || problem !== null}
-              onClick={async () => { if (await onClear(chosen, payAccount, effRefund, date)) { setSel([]); setRefundAccount(""); } }}
+              onClick={() => void save()}
               tone="primary"
             >
               เคลีย {chosen.length} ใบ · {fmt(chosenSum)} บาท

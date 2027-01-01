@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildPayrollReport, type ReportSource } from "./report";
+import { buildPayrollReport, netByPeriod, type ReportSource } from "./report";
 
 /**
  * รายงานคือที่เดียวที่เห็นว่า "เงินเดือนก้อนที่ลงบัญชีไป ข้างในเป็นอะไรบ้าง"
@@ -76,5 +76,16 @@ describe("buildPayrollReport", () => {
     expect(empty.rows).toEqual([]);
     expect(empty.components).toEqual([]);
     expect(empty.total.gross).toBe(0);
+  });
+});
+
+describe("แท่งรายเดือนบนมือถือ (D251)", () => {
+  it("🚨 ผลรวมทุกแท่ง = จ่ายจริงทั้งปีของตารางเดิม · เรียงเก่าไปใหม่", () => {
+    const m = netByPeriod([...src].reverse());
+    expect(Math.round(m.reduce((s, x) => s + x.net, 0) * 100) / 100).toBe(buildPayrollReport(src).total.net);
+    expect(m.map((x) => x.periodId)).toEqual([...new Set(src.map((x) => x.periodId))].sort());
+  });
+  it("งวดที่ยังไม่เคยบันทึก (ทุกคนเป็นศูนย์) ไม่ขึ้นแท่ง", () => {
+    expect(netByPeriod([{ periodId: "PR-2026-03", net: 0 }, { periodId: "PR-2026-02", net: 10.1 }])).toEqual([{ periodId: "PR-2026-02", month: 2, net: 10.1 }]);
   });
 });

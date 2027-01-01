@@ -3,7 +3,7 @@
 import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP, splitMore } from "@/lib/shared/loadMore";
 import { Combobox, LoadError, useConfirm } from "@/lib/shared/ui";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { correctAbvTo20C } from "@/lib/abv";
 import { closeBatchSummary } from "@/lib/production/calc";
 import {
@@ -19,32 +19,18 @@ import { Card, Field, NumInput, SaveButton, Select, TextInput, todayISO, useSave
 import { LineChart } from "./LineChart";
 import { chartColor } from "@/lib/shared/chart";
 import { DISTILL_PHASES, type PendingBatch } from "./types";
+import { DistillPhone } from "./DistillPhone";
+import type { PotForm, RunRow } from "./PotParts";
+import { Faces } from "./ProdBits";
 import { IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { usePhone } from "@/lib/shared/usePhone";
-import { ListCard } from "@/lib/shared/listCard";
 import { deleteOnlyActions, reopenBatchState } from "@/lib/production/rowActions";
-import { LogBtns, ReadingCards } from "./RowKit";
+import { LogBtns } from "./RowKit";
 
 import { Button } from "@/lib/shared/page";
-type RunRow = {
-  id: number;
-  run_id: string;
-  pot_no: number;
-  phase: string | null;
-  minute: number | null;
-  abv_obs: number | null;
-  temp_spirit: number | null;
-  abv20: number | null;
-  cum_vol: number | null;
-  vapor_temp: number | null;
-  /** D80 — น้ำหมักที่เข้าหม้อ (มีเฉพาะแถว "เริ่มกลั่น") · ฐานของ Yield */
-  ferm_charge: number | null;
-  note: string | null;
-};
-
-type ClosedBatch = {
+export type ClosedBatch = {
   batch: string;
   productName: string;
   distillDate: string;
@@ -52,20 +38,24 @@ type ClosedBatch = {
   abv: number;
 };
 
-export function DistillTab({
-  pending: allBatches,
-  batch,
-  onBatchChange,
-  canWrite,
-  canConfig,
-}: {
+type Props = {
+  active: boolean;
   pending: PendingBatch[];
   batch: string;              // batch ร่วมของ workspace (เลือกครั้งเดียวใช้ทุกแท็บ)
   onBatchChange: (b: string) => void;
   canWrite: boolean;
   /** ถอนการปิด batch (เลขที่ใช้ยื่นสรรพสามิต) */
   canConfig: boolean;
-}) {
+};
+
+export function DistillTab(p: Props) {
+  const f = useDistill(p);
+  const r = useReopen(p.onBatchChange);
+  return <>{f.confirmNode}<Faces phone={<DistillPhone {...p} f={f} r={r} />} desk={<DistillDesk {...p} f={f} r={r} />} />{r.confirmNode}</>;
+}
+
+/** batch · หม้อ · ค่าที่จด · สรุปปิด batch (จอคอมกับมือถือใช้ตัวเดียวกัน · D251) */
+function useDistill({ pending: allBatches, batch, onBatchChange, canWrite, canConfig }: Props) {
   // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
   const { entityId } = useScreenEntity();
   /**
@@ -79,7 +69,6 @@ export function DistillTab({
   const batches = allBatches.filter((b) => !b.fermented);
   const { pending, run, setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
-  const phone = usePhone();
   const reopen = reopenBatchState(canWrite, canConfig);
   const setBatch = onBatchChange;
   const [readings, setReadings] = useState<RunRow[]>([]);
@@ -109,7 +98,11 @@ export function DistillTab({
   })();
 
   const [runsErr, setRunsErr] = useState(false);
+  /** batch ที่อ่านค่าหม้อเสร็จแล้ว — มือถือยังไม่เปิดปุ่มเริ่มหม้อจนกว่าจะตรงกับ batch ที่เลือก (D251) */
+  const [readFor, setReadFor] = useState("");
+  const latest = useRef("");
   const loadReadings = useCallback(async (b: string) => {
+    latest.current = b;
     if (!b) {
       setRunsErr(false);
       setReadings([]);
@@ -121,8 +114,12 @@ export function DistillTab({
     let rows: RunRow[];
     try {
       rows = (await getDistillRunsAction(b)) as RunRow[];
+      // สลับ batch เร็ว ๆ: คำตอบของ batch ก่อนหน้ามาถึงทีหลัง ห้ามทับ
+      if (latest.current !== b) return;
       setRunsErr(false);
+      setReadFor(b);
     } catch {
+      if (latest.current !== b) return;
       setRunsErr(true);
       setReadings([]);
       setActiveRun(null);
@@ -158,7 +155,7 @@ export function DistillTab({
     .map((r) => ({ cumVol: r.cum_vol ?? 0, abv20: r.abv20 ?? 0 }));
   const summary = closeBatchSummary(finishRows);
 
-  function startPot() {
+  function startPotThen(done?: () => void) {
     if (!batch) return;
     run(
       async () => {
@@ -176,10 +173,13 @@ export function DistillTab({
         return res;
       },
       "เริ่มหม้อใหม่แล้ว",
+      done,
     );
   }
+  const startPot = () => startPotThen();
+  const clearReading = () => { setMinute(""); setAbvObs(""); setTempSpirit(""); setCumVol(""); setVaporTemp(""); setNote(""); };
 
-  function saveReading() {
+  function saveReadingThen(done?: () => void) {
     if (!activeRun) return;
     run(
       async () => {
@@ -198,21 +198,23 @@ export function DistillTab({
           note,
         });
         if (res.ok) {
-          setMinute(""); setAbvObs(""); setTempSpirit(""); setCumVol(""); setVaporTemp(""); setNote("");
+          clearReading();
           await loadReadings(batch);
         }
         return res;
       },
       `บันทึก reading (${phase}) แล้ว`,
+      done,
     );
   }
+  const saveReading = () => saveReadingThen();
 
   function prefillClose() {
     setCloseVol(summary.totalVol.toFixed(3));
     setCloseAbv(summary.totalAbv.toFixed(2));
   }
 
-  function doClose() {
+  function doClose(done?: () => void) {
     if (!batch || !closeVol || !closeAbv) return;
     run(
       async () => {
@@ -230,12 +232,28 @@ export function DistillTab({
         return res;
       },
       `ปิด batch ${batch} แล้ว`,
+      done,
     );
   }
 
+  const form: PotForm = { phase, setPhase, minute, setMinute, abvObs, setAbvObs, tempSpirit, setTempSpirit, cumVol, setCumVol, vaporTemp, setVaporTemp, note, setNote, abv20, clear: clearReading };
+  return {
+    batches, setBatch, productName, pending, setMsg, confirmNode, reopen, readings, activeRun, form, fermCharge, setFermCharge,
+    closeDate, setCloseDate, closeVol, setCloseVol, closeAbv, setCloseAbv, runsErr, ready: readFor === batch && !runsErr, loadReadings, actionsOf, summary,
+    startPot, startPotThen, saveReading, saveReadingThen, prefillClose, doClose,
+  };
+}
+export type Distill = ReturnType<typeof useDistill>;
+
+function DistillDesk({ batch, canWrite, f, r }: Props & { f: Distill; r: Reopen }) {
+  const phone = usePhone();
+  const {
+    batches, setBatch, pending, setMsg, reopen, readings, activeRun, fermCharge, setFermCharge, closeDate, setCloseDate, closeVol, setCloseVol,
+    closeAbv, setCloseAbv, runsErr, loadReadings, actionsOf, summary, startPot, saveReading, prefillClose, doClose,
+  } = f;
+  const { phase, setPhase, minute, setMinute, abvObs, setAbvObs, tempSpirit, setTempSpirit, cumVol, setCumVol, vaporTemp, setVaporTemp, note, setNote, abv20 } = f.form;
   return (
     <div className="space-y-5">
-      {confirmNode}
       <Card title={canWrite ? "กลั่น — เลือก batch" : "ดูค่าระหว่างกลั่น — เลือก batch"}>
         {batches.length === 0 && (
           <p className="text-sm text-warn">ไม่มี batch รอกลั่น (ลงหมักก่อน)</p>
@@ -343,9 +361,7 @@ export function DistillTab({
         <Card title="ค่าที่บันทึกไว้ของ batch นี้">
           {readings.length === 0 ? (
             <p className="text-sm text-faint">ยังไม่มีค่า</p>
-          ) : phone ? (
-            <ReadingCards rows={readings} actionsOf={actionsOf} />
-          ) : (
+          ) : !phone && (
             <div className="overflow-x-auto">
               <table className="tbl">
                 <thead>
@@ -435,7 +451,7 @@ export function DistillTab({
         </Card>
       )}
 
-      {reopen && <ReopenCard onDone={onBatchChange} blocked={reopen.reason} />}
+      {reopen && <ReopenCard r={r} blocked={reopen.reason} />}
     </div>
   );
 }
@@ -448,18 +464,13 @@ export function DistillTab({
  * 🪤 และพอปิด batch แล้ว batch หายจากดร็อปดาวน์ด้านบน → ตารางค่าที่บันทึก
  *    (ซึ่งมีปุ่มลบรายแถวอยู่แล้ว) ก็หายตามไปด้วย = แก้อะไรไม่ได้เลยสักทาง
  */
-function ReopenCard({ onDone, blocked }: {
-  onDone: (batch: string) => void;
-  /** เหตุผลที่คนนี้ถอนไม่ได้ (`reopenBatchState`) — ปุ่มเทาตั้งแต่ประตูแรก ไม่ต้องเปิดลิสต์แล้วค่อยเจอ error */
-  blocked: string | null;
-}) {
+function useReopen(onDone: (batch: string) => void) {
   // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
   const { entityId } = useScreenEntity();
-  const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
-  const phone = usePhone();
   const [rows, setRows] = useState<ClosedBatch[]>([]);
+  const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
   // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 20 batch (ขอ +1 เพื่อรู้ว่ายังมีต่อ) · ถอนแล้วโหลดซ้ำ = คงจำนวนเดิม
   const [limit, setLimit] = useState<number>(LIST_STEP.closedBatches);
@@ -476,7 +487,8 @@ function ReopenCard({ onDone, blocked }: {
         setLoadErr(false);
       })
       // 🚨 D89 — เดิมกลืน error เป็นลิสต์ว่าง ("ยังไม่มี batch ที่ปิดแล้ว") · ตอนนี้บอกว่าโหลดไม่สำเร็จ
-      .catch(() => { setRows([]); setLoadErr(true); });
+      .catch(() => { setRows([]); setLoadErr(true); })
+      .finally(() => setReady(true));
   }, []);
   useEffect(() => {
     if (open) load();
@@ -504,10 +516,19 @@ function ReopenCard({ onDone, blocked }: {
       onDone(r.batch);
     });
   }
+  return { rows, open, setOpen, hasMore, loadErr, ready, load, more: () => load(limit + LIST_STEP.closedBatches), doReopen, pending, confirmNode };
+}
+export type Reopen = ReturnType<typeof useReopen>;
 
+function ReopenCard({ r: { rows, open, setOpen, hasMore, loadErr, more, doReopen, pending }, blocked }: {
+  r: Reopen;
+  /** เหตุผลที่คนนี้ถอนไม่ได้ (`reopenBatchState`) — ปุ่มเทาตั้งแต่ประตูแรก ไม่ต้องเปิดลิสต์แล้วค่อยเจอ error */
+  blocked: string | null;
+}) {
+  const d = useDateFmt();
+  const phone = usePhone();
   return (
     <Card title="แก้ batch ที่ปิดไปแล้ว">
-      {confirmNode}
       {!open ? (
         <>
           <Button tone="secondary"
@@ -529,18 +550,6 @@ function ReopenCard({ onDone, blocked }: {
           ) : rows.length === 0 ? (
             <p className="text-sm text-faint">— ยังไม่มี batch ที่ปิดแล้ว —</p>
           ) : (<>
-            {phone && <div className="space-y-2">
-              {rows.map((r) => (
-                <ListCard key={r.batch}
-                  title={r.batch}
-                  amount={`${r.vol.toLocaleString()} ล.`}
-                  meta={<span className="text-xs text-muted">{r.abv}°</span>}
-                  sub={[r.productName, d.date(r.distillDate)].filter(Boolean).join(" · ")}
-                >
-                  <Button tone="secondary" className="w-full" disabled={pending} onClick={() => void doReopen(r)}>ถอนการปิด</Button>
-                </ListCard>
-              ))}
-            </div>}
             {!phone && <div className="overflow-x-auto">
               <table className="tbl">
                 <thead>
@@ -574,7 +583,7 @@ function ReopenCard({ onDone, blocked }: {
                 </tbody>
               </table>
             </div>}
-            <LoadMore shown={rows.length} hasMore={hasMore} step={LIST_STEP.closedBatches} onMore={() => load(limit + LIST_STEP.closedBatches)} unit="batch" />
+            <LoadMore shown={rows.length} hasMore={hasMore} step={LIST_STEP.closedBatches} onMore={more} unit="batch" />
           </>)}
         </>
       )}

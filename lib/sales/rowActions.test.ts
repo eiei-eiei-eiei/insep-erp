@@ -136,7 +136,12 @@ describe("จอขาย (อ่านซอร์ส)", () => {
     expect(t).toMatch(/orderRowActions\(o, \{ canWrite, canConfig: canCancel, isVat: boot\.isVat, creditNotes: cnNos\[o\.quNo\] \}\)/);
     expect(t).toMatch(/disabled=\{Boolean\(a\.reason\)\}/);
     expect(t).toMatch(/const note = orderManagerNote\(acts\)/);
-    expect(t).toMatch(/actions=\{acts\}\s+swipe=\{orderSwipeKeys\(acts\)\}/);
+    // D251 — การ์ดมือถืออยู่ OrdersPhone: ⋮ = เปิดเอกสาร + งานงวด/คลัง + ลิสต์เดิมครบทุกปุ่ม
+    const phone = src("OrdersPhone.tsx");
+    expect(t).toMatch(/actionsOf=\{actionsOf\}/);
+    expect(phone).toMatch(/const acts = actionsOf\(o\);/);
+    expect(phone).toMatch(/const more: CardAction\[\] = \[[\s\S]*?\.\.\.acts,\s+\];/);
+    expect(phone).toMatch(/actions=\{more\}\s+swipe=\{orderSwipeKeys\(acts\)\}\s+lead=\{ORDER_LEAD\}/);
     expect(src("MenuTab.tsx")).toMatch(/saleMenuRowActions\(canConfig\)/);
   });
 });

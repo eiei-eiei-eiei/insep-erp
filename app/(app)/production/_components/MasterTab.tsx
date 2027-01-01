@@ -2,7 +2,8 @@
 
 import { useConfirm } from "@/lib/shared/ui";
 import { useState } from "react";
-import { upsertMaster, deleteMaster, type MasterTable } from "../master-actions";
+import { saveMaster, deleteMaster } from "../master-actions";
+import type { MasterTable } from "@/lib/production/masterSave";
 import { SettingsCard, SettingsShell } from "@/lib/shared/settings";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { IconBtn, NumInput, Select, TextInput, useSaver } from "./ui";
@@ -11,12 +12,11 @@ import { LIQUOR_PROCESS } from "@/lib/production/calc";
 import { Button } from "@/lib/shared/page";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { usePhone } from "@/lib/shared/usePhone";
-import { ListCard } from "@/lib/shared/listCard";
 import { logRowActions } from "@/lib/production/rowActions";
-import { CardEdit } from "./RowKit";
-import { Field as FormField } from "./ui";
+import { MasterPhone } from "./MasterPhone";
+import { Faces } from "./ProdBits";
 
-type Field = {
+export type Field = {
   key: string;
   label: string;
   pk?: boolean;
@@ -56,21 +56,22 @@ export function bottleSizeWarn(v: string): string | null {
 }
 
 /** ป้ายเตือนใต้ช่อง — เหลือง ไม่บล็อกการบันทึก */
-function FieldWarn({ text }: { text: string | null }) {
+export function FieldWarn({ text, small }: { text: string | null; small?: boolean }) {
   if (!text) return null;
-  return <span className="mt-0.5 block text-[11px] leading-tight text-warn">⚠ {text}</span>;
+  return <span className={`mt-0.5 block leading-tight text-warn ${small ? "text-[11px]" : "text-sm"}`}>⚠ {text}</span>;
 }
 
-const PK_LOCKED = "รหัสเป็นกุญแจของแถว แก้ไม่ได้ — ถ้าพิมพ์ผิด ให้ลบแถวนี้แล้วสร้างใหม่";
+export const PK_LOCKED = "รหัสเป็นกุญแจของแถว แก้ไม่ได้ — ถ้าพิมพ์ผิด ให้ลบแถวนี้แล้วสร้างใหม่";
 
-/** ช่องกรอก 1 ช่อง — แถวตารางจอคอม (กะทัดรัด) กับฟอร์มในการ์ดมือถือ ใช้ตัวเดียวกัน · `locked` = รหัสตอนแก้ */
-function CellInput({ f, value, onChange, locked, compact }: {
+/** ช่องกรอก 1 ช่อง — แถวตารางจอคอม (กะทัดรัด) กับแผ่นฟอร์มมือถือ ใช้ตัวเดียวกัน · `locked` = รหัสตอนแก้ */
+export function CellInput({ f, value, onChange, locked, compact }: {
   f: Field; value: string; onChange: (v: string) => void; locked?: boolean; compact: boolean;
 }) {
   const p = {
     className: compact ? cellCls : "",
     disabled: locked,
     title: locked ? PK_LOCKED : undefined,
+    "aria-label": compact ? undefined : f.label,
     value,
     onChange: (e: { target: { value: string } }) => onChange(e.target.value),
   };
@@ -87,7 +88,7 @@ function CellInput({ f, value, onChange, locked, compact }: {
   return (
     <>
       {f.num ? <NumInput {...p} placeholder={compact && !locked ? f.label : undefined} /> : <TextInput {...p} placeholder={compact && !locked ? f.label : undefined} />}
-      <FieldWarn text={f.warn?.(value) ?? null} />
+      <FieldWarn small={compact} text={f.warn?.(value) ?? null} />
     </>
   );
 }
@@ -101,17 +102,8 @@ function buildPayload(fields: Field[], row: Record<string, string>) {
   return out;
 }
 
-function CrudSection({
-  title,
-  table,
-  fields,
-  rows,
-}: {
-  title: string;
-  table: MasterTable;
-  fields: Field[];
-  rows: Record<string, unknown>[];
-}) {
+/** สมองของทะเบียน 1 ตาราง — จอคอม (ตารางแก้ในแถว) กับมือถือ (แผ่นฟอร์ม) ใช้ชุดเดียวกัน (D251) */
+function useCrud(title: string, table: MasterTable, fields: Field[], rows: Record<string, unknown>[]) {
   // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
   const { entityId } = useScreenEntity();
   const pk = fields.find((f) => f.pk)!.key;
@@ -120,8 +112,6 @@ function CrudSection({
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [editPk, setEditPk] = useState<string | null>(null);
   const [editRow, setEditRow] = useState<Record<string, string>>({});
-  const phone = usePhone();
-  const [adding, setAdding] = useState(false);
 
   function validate(row: Record<string, string>): string | null {
     for (const f of fields) {
@@ -130,15 +120,15 @@ function CrudSection({
     return null;
   }
 
-  function add() {
+  function addThen(done?: () => void) {
     const err = validate(draft);
     if (err) return run(async () => ({ ok: false, error: err }), "");
-    run(() => upsertMaster(entityId, table, buildPayload(fields, draft)), "เพิ่มแล้ว", () => { setDraft({}); setAdding(false); });
+    run(() => saveMaster(entityId, table, buildPayload(fields, draft), true), "เพิ่มแล้ว", () => { setDraft({}); done?.(); });
   }
-  function save() {
+  function saveThen(done?: () => void) {
     const err = validate(editRow);
     if (err) return run(async () => ({ ok: false, error: err }), "");
-    run(() => upsertMaster(entityId, table, buildPayload(fields, editRow)), "บันทึกแล้ว", () => setEditPk(null));
+    run(() => saveMaster(entityId, table, buildPayload(fields, editRow), false), "บันทึกแล้ว", () => { setEditPk(null); done?.(); });
   }
   function startEdit(row: Record<string, unknown>) {
     const r: Record<string, string> = {};
@@ -160,54 +150,19 @@ function CrudSection({
     }));
   };
 
-  /** จอมือถือ: การ์ด (แตะ ⋮ / ปัดซ้าย = แก้ไข · ลบ) + ฟอร์มกางใต้การ์ด */
-  function cards() {
-    const text = (row: Record<string, unknown>, f: Field) => (row[f.key] == null ? "" : String(row[f.key]));
-    // ชื่อเป็นหัวการ์ด: ช่องแรกที่ไม่ใช่รหัส (ชื่อวัตถุดิบ · ประเภทภาชนะ · ชื่อสุรา) ว่าง = ใช้รหัส
-    const main = fields.find((f) => !f.pk)!;
-    const form = (row: Record<string, string>, set: (r: Record<string, string>) => void, isEdit: boolean) =>
-      fields.map((f) => (
-        <div key={f.key} className={f.num || f.options ? "" : "col-span-2"}>
-          <FormField label={f.label}><CellInput f={f} compact={false} locked={isEdit && !!f.pk} value={row[f.key] ?? ""} onChange={(v) => set({ ...row, [f.key]: v })} /></FormField>
-          {isEdit && f.pk && <p className="mt-1 text-xs text-faint">{PK_LOCKED}</p>}
-        </div>
-      ));
-    return (
-      <>
-        {adding ? (
-          <div className="mb-3 overflow-hidden rounded-lg border border-line">
-            <CardEdit onSave={add} onCancel={() => { setAdding(false); setDraft({}); }} disabled={pending}>{form(draft, setDraft, false)}</CardEdit>
-          </div>
-        ) : (
-          <Button tone="primary" className="mb-3 w-full" onClick={() => setAdding(true)}>+ เพิ่ม{title}</Button>
-        )}
-        <div className="space-y-2">
-          {rows.map((row, i) => {
-            const id = String(row[pk]);
-            const warns = fields.map((f) => f.warn?.(text(row, f)) ?? null).filter(Boolean);
-            return (
-              <ListCard key={id} hint={i === 0}
-                title={text(row, main) || id}
-                sub={<>
-                  <div>{[`รหัส ${id}`, ...fields.filter((f) => !f.pk && f !== main && text(row, f)).map((f) => `${f.label} ${text(row, f)}`)].join(" · ")}</div>
-                  {warns.map((w) => <FieldWarn key={w} text={w} />)}
-                </>}
-                menuTitle={text(row, main) || id}
-                actions={actionsOf(row)}
-                below={editPk === id && <CardEdit onSave={save} onCancel={() => setEditPk(null)} disabled={pending}>{form(editRow, setEditRow, true)}</CardEdit>}
-              />
-            );
-          })}
-          {rows.length === 0 && <p className="py-3 text-center text-sm text-faint">ยังไม่มีข้อมูล</p>}
-        </div>
-      </>
-    );
-  }
+  return {
+    title, fields, rows, pk, pending, confirmNode, draft, setDraft, editPk, setEditPk, editRow, setEditRow, startEdit, actionsOf,
+    add: () => addThen(), addThen, save: () => saveThen(), saveThen,
+  };
+}
+export type Crud = ReturnType<typeof useCrud>;
 
+function CrudSection({ c }: { c: Crud }) {
+  const { title, fields, rows, pk, pending, draft, setDraft, editPk, setEditPk, editRow, setEditRow, actionsOf, add, save } = c;
+  const phone = usePhone();
   return (
     <SettingsCard title={title} count={rows.length}>
-      {confirmNode}
-      {phone ? cards() : <div className="overflow-x-auto">
+      {!phone && <div className="overflow-x-auto">
         <table className="tbl">
           <thead>
             <tr>
@@ -244,7 +199,7 @@ function CrudSection({
                         <span className={f.pk ? "font-medium text-muted" : "text-muted"}>
                           {row[f.key] == null || row[f.key] === "" ? "—" : String(row[f.key])}
                           {/* แถวที่ยังไม่ได้กดแก้ก็ต้องเห็นว่าค่าน่าสงสัย ไม่งั้นไม่มีวันรู้ว่าต้องแก้ */}
-                          <FieldWarn text={f.warn?.(row[f.key] == null ? "" : String(row[f.key])) ?? null} />
+                          <FieldWarn small text={f.warn?.(row[f.key] == null ? "" : String(row[f.key])) ?? null} />
                         </span>
                       )}
                     </td>
@@ -275,75 +230,48 @@ function CrudSection({
   );
 }
 
-export function MasterTab({
-  materials,
-  containers,
-  products,
-}: {
+const MATERIAL_FIELDS: Field[] = [
+  { key: "material_id", label: "รหัส", pk: true },
+  { key: "name", label: "ชื่อวัตถุดิบ", required: true },
+  { key: "unit", label: "หน่วยนับ" },
+];
+const CONTAINER_FIELDS: Field[] = [
+  { key: "container_id", label: "รหัส", pk: true },
+  { key: "container_type", label: "ประเภทภาชนะ" },
+  { key: "capacity_l", label: "ความจุ (ล.)", num: true },
+];
+const PRODUCT_FIELDS: Field[] = [
+  { key: "product_id", label: "รหัส", pk: true },
+  { key: "name", label: "ชื่อสุรา", required: true },
+  { key: "degree", label: "ดีกรี", num: true },
+  { key: "bottle_size_l", label: "ขนาดขวด (ล.)", num: true, warn: bottleSizeWarn },
+  // D78: ประเภทสุราเป็นตัวเลือกฟอร์ม ภส. ให้ระบบ (กลั่น = ๐๗-๐๒/๑(๑) ฉบับกลั่น · แช่ = ฉบับแช่)
+  //   → ต้องเป็นชุดปิด ไม่ใช่ข้อความอิสระ ไม่งั้นพิมพ์คลาดตัวเดียว = ออกฟอร์มผิดใบเงียบ ๆ
+  { key: "liquor_type", label: "ประเภทสุรา", options: LIQUOR_PROCESS },
+  { key: "liquor_kind", label: "ชนิดสุรา" },
+];
+
+export function MasterTab({ active, canWrite, materials, containers, products }: {
+  active: boolean;
+  canWrite: boolean;
   materials: Material[];
   containers: Container[];
   products: Product[];
 }) {
-  return (
-    <SettingsShell
-      sections={[
-        {
-          key: "materials",
-          label: "วัตถุดิบ",
-          count: materials.length,
-          body: (
-        <CrudSection
-          title="วัตถุดิบ"
-          table="materials"
-          fields={[
-            { key: "material_id", label: "รหัส", pk: true },
-            { key: "name", label: "ชื่อวัตถุดิบ", required: true },
-            { key: "unit", label: "หน่วยนับ" },
-          ]}
-          rows={materials as unknown as Record<string, unknown>[]}
-        />
-          ),
-        },
-        {
-          key: "containers",
-          label: "ภาชนะ",
-          count: containers.length,
-          body: (
-        <CrudSection
-          title="ภาชนะ"
-          table="containers"
-          fields={[
-            { key: "container_id", label: "รหัส", pk: true },
-            { key: "container_type", label: "ประเภทภาชนะ" },
-            { key: "capacity_l", label: "ความจุ (ล.)", num: true },
-          ]}
-          rows={containers as unknown as Record<string, unknown>[]}
-        />
-          ),
-        },
-        {
-          key: "products",
-          label: "สินค้า (สุรา)",
-          count: products.length,
-          body: (
-        <CrudSection
-          title="สินค้า / สุรา"
-          table="products"
-          fields={[
-            { key: "product_id", label: "รหัส", pk: true },
-            { key: "name", label: "ชื่อสุรา", required: true },
-            { key: "degree", label: "ดีกรี", num: true },
-            { key: "bottle_size_l", label: "ขนาดขวด (ล.)", num: true, warn: bottleSizeWarn },
-            // D78: ประเภทสุราเป็นตัวเลือกฟอร์ม ภส. ให้ระบบ (กลั่น = ๐๗-๐๒/๑(๑) ฉบับกลั่น · แช่ = ฉบับแช่)
-            //   → ต้องเป็นชุดปิด ไม่ใช่ข้อความอิสระ ไม่งั้นพิมพ์คลาดตัวเดียว = ออกฟอร์มผิดใบเงียบ ๆ
-            { key: "liquor_type", label: "ประเภทสุรา", options: LIQUOR_PROCESS },
-            { key: "liquor_kind", label: "ชนิดสุรา" },
-          ]}
-          rows={products as unknown as Record<string, unknown>[]}
-        />
-          ),
-        },
-      ]}
+  const mat = useCrud("วัตถุดิบ", "materials", MATERIAL_FIELDS, materials as unknown as Record<string, unknown>[]);
+  const con = useCrud("ภาชนะ", "containers", CONTAINER_FIELDS, containers as unknown as Record<string, unknown>[]);
+  const pro = useCrud("สินค้า / สุรา", "products", PRODUCT_FIELDS, products as unknown as Record<string, unknown>[]);
+  return (<>
+    {mat.confirmNode}{con.confirmNode}{pro.confirmNode}
+    <Faces
+      phone={<MasterPhone active={active} canWrite={canWrite} lists={{ materials: mat, containers: con, products: pro }} />}
+      desk={<SettingsShell
+        sections={[
+          { key: "materials", label: "วัตถุดิบ", count: materials.length, body: <CrudSection c={mat} /> },
+          { key: "containers", label: "ภาชนะ", count: containers.length, body: <CrudSection c={con} /> },
+          { key: "products", label: "สินค้า (สุรา)", count: products.length, body: <CrudSection c={pro} /> },
+        ]}
+      />}
     />
-  );
+  </>);
 }

@@ -77,10 +77,10 @@ describe("ยุบแท็บเช็คราคาเข้าหน้า�
   });
 
   it("หน้าบันทึกประกอบหัวบิลเช็คราคาด้วย priceCheckHeader และตัดส่วนลดด้วย priceCheckItems", () => {
-    const s = src("app/(app)/accounting/_components/EntryTab.tsx");
+    const s = src("app/(app)/accounting/_components/useEntry.tsx");
     expect(s).toMatch(/saveTransactionAction\(\s*priceCheckHeader\(/);
     expect(s).toMatch(/priceCheckItems\(items\)/);
-    expect(s).toMatch(/<option value=\{PRICE_CHECK_TYPE\}>/);
+    expect(src("app/(app)/accounting/_components/EntryTab.tsx")).toMatch(/<option value=\{PRICE_CHECK_TYPE\}>/);
   });
 
   it("หน้าแก้บิลแก้ใบเช็คราคาได้ และบันทึกด้วย priceCheckHeader", () => {

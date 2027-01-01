@@ -100,7 +100,7 @@ describe("แอปขายของลูกค้าที่ไม่มี�
     expect(menuCategoryOptions(true).map((o) => o.value)).toEqual(["สุรา", "ทั่วไป"]);
   });
   it("🚨 หน้าขายไม่เหลือประโยคสุรา/ภส. ที่เขียนตายตัว (ต้องผ่าน salesProductionText)", () => {
-    for (const f of ["WarehouseTab.tsx", "PosTab.tsx", "CustomerFields.tsx", "MenuTab.tsx"]) {
+    for (const f of ["WarehouseTab.tsx", "WarehousePhone.tsx", "PosTab.tsx", "PosPhone.tsx", "usePosSale.tsx", "CustomerFields.tsx", "MenuTab.tsx"]) {
       const code = fs.readFileSync(`app/(app)/sales/_components/${f}`, "utf8")
         .replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
       expect(code, f).not.toMatch(/ฟอร์ม ภส\.|โรงกลั่น|ส่งข้อมูลให้แอปผลิต|สุรา \(ตัดสต็อกผลิต\)/);

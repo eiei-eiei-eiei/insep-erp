@@ -26,15 +26,11 @@ import { isFermented } from "@/lib/production/calc";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { usePhone } from "@/lib/shared/usePhone";
-import { ListCard } from "@/lib/shared/listCard";
 import { deleteOnlyActions, redistillRoundActions } from "@/lib/production/rowActions";
-import { ReadingCards } from "./RowKit";
+import type { PotForm, RunRow } from "./PotParts";
+import { Faces } from "./ProdBits";
+import { RedistillPhone } from "./RedistillPhone";
 
-type RunRow = {
-  id: number; run_id: string; pot_no: number; phase: string | null; minute: number | null;
-  abv_obs: number | null; temp_spirit: number | null; abv20: number | null;
-  cum_vol: number | null; vapor_temp: number | null; ferm_charge: number | null; note: string | null;
-};
 type MatRow = { material_id: string; amount: string };
 
 const n = (v: string) => (v === "" ? null : parseFloat(v));
@@ -51,19 +47,19 @@ const f2 = (v: number) => v.toFixed(2);
  * 🚨 ตัวเลข/ข้อความทุกอย่างที่ไปโผล่บนฟอร์มถูกตัดสินใน `lib/production/redistill.ts`
  *    ไฟล์นี้แค่รับค่าและแสดงผล — ห้ามคำนวณหรือแต่งประโยคเองที่นี่ (D84/D88)
  */
-export function RedistillTab({ products, materials, canWrite }: { products: Product[]; materials: Material[]; canWrite: boolean }) {
+type Props = { active: boolean; products: Product[]; materials: Material[]; canWrite: boolean };
+
+export function RedistillTab(p: Props) {
+  const f = useRedistill(p);
+  return <>{f.confirmNode}<Faces phone={<RedistillPhone {...p} f={f} />} desk={<RedistillDesk {...p} f={f} />} /></>;
+}
+
+/** ล็อต · รอบ · หม้อ · ปิดล็อต (จอคอมกับมือถือใช้ตัวเดียวกัน · D251) */
+function useRedistill({ products, canWrite }: Props) {
   // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
   const { entityId } = useScreenEntity();
-  const d = useDateFmt();
   const { pending, run, setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
-  const phone = usePhone();
-  /** จอมือถือ: รายละเอียดล็อต/ฟอร์มรอบอยู่ใต้ลิสต์ยาว — แตะแล้วพาไปหา ไม่งั้นเหมือนกดไม่ติด */
-  const lotRef = useRef<HTMLDivElement>(null);
-  const roundRef = useRef<HTMLDivElement>(null);
-  const goTo = (el: { current: HTMLElement | null }) => {
-    if (phone) setTimeout(() => el.current?.scrollIntoView({ block: "start", behavior: "smooth" }), 0);
-  };
 
   const [lots, setLots] = useState<RedistillLot[]>([]);
   const [rounds, setRounds] = useState<RedistillRound[]>([]);
@@ -129,6 +125,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
   const [lotsMore, setLotsMore] = useState(false);
   // D245 — อ่านไม่ได้ ≠ "ยังไม่มีล็อต"
   const [lotsErr, setLotsErr] = useState(false);
+  const [lotsReady, setLotsReady] = useState(false);
   const readLots = useCallback(async (lim?: number) => {
     const want = lim ?? lotLimitRef.current;
     const r = await getRedistillLotsAction(want + 1);
@@ -151,6 +148,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
   const load = useCallback(async (lim?: number) => {
     setLotsErr(false);
     try { await readLots(lim); } catch { setLotsErr(true); }
+    setLotsReady(true);
   }, [readLots]);
 
   useEffect(() => { void load(); }, [load]);
@@ -165,14 +163,22 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
   }, [productName, lots]);
 
   const [runsErr, setRunsErr] = useState(false);
+  /** ล็อตที่อ่านค่าหม้อเสร็จแล้ว — มือถือยังไม่เปิดปุ่มเริ่มหม้อจนกว่าจะตรงกับล็อตที่เปิด (D251) */
+  const [readFor, setReadFor] = useState("");
+  const latest = useRef("");
   const loadReadings = useCallback(async (l: string) => {
+    latest.current = l;
     if (!l) { setRunsErr(false); setReadings([]); setActiveRun(null); return; }
     // 🚨 D212 — อ่านไม่ได้เดิม = [] ⇒ จอนึกว่ายังไม่เริ่มหม้อ → เปิดหม้อซ้ำ · ฟ้อง + ปิดปุ่มเริ่มหม้อ
     let rows: RunRow[];
     try {
       rows = (await getDistillRunsAction(l, true)) as RunRow[];
+      // สลับล็อตเร็ว ๆ: คำตอบของล็อตก่อนหน้ามาถึงทีหลัง ห้ามทับ
+      if (latest.current !== l) return;
       setRunsErr(false);
+      setReadFor(l);
     } catch {
+      if (latest.current !== l) return;
       setRunsErr(true);
       setReadings([]);
       setActiveRun(null);
@@ -193,7 +199,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
   );
 
   // ── actions ────────────────────────────────────────────────────────────────
-  function openLot() {
+  function openLotThen(done?: () => void) {
     run(
       async () => {
         const res = await openRedistillLotAction({ entityId,
@@ -204,8 +210,10 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
         return res;
       },
       `เปิดล็อต ${newLot} แล้ว — ยอด ${drawVol} ล. ลงฟอร์มช่อง "นำไปปรุง" วันที่ยกออกเรียบร้อย`,
+      done,
     );
   }
+  const openLot = () => openLotThen();
 
   function startRoundEdit(r: RedistillRound) {
     setEditRound(r.round_no);
@@ -229,7 +237,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
 
   const roundNo = editRound ?? nextRoundNo(lotRounds);
 
-  function saveRound() {
+  function saveRoundThen(done?: () => void) {
     if (!lot) return;
     // ★ ชุดรอบ **หลังบันทึกแล้ว** — ส่งไปให้ action คิดหมายเหตุที่จะพิมพ์ลงฟอร์ม
     //   (แช่รอบไหนก็ตาม หมายเหตุต้องเปลี่ยนเป็น "ยกไปแช่สมุนไพรและกลั่นซ้ำ" ทันที · 0062)
@@ -254,8 +262,10 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
         return res;
       },
       `บันทึกรอบที่ ${roundNo} แล้ว`,
+      done,
     );
   }
+  const saveRound = () => saveRoundThen();
 
   async function delRound(r: RedistillRound) {
     if (!lot) return;
@@ -268,7 +278,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
     );
   }
 
-  function startPot() {
+  function startPotThen(done?: () => void) {
     if (!lot) return;
     run(
       async () => {
@@ -285,10 +295,13 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
         return res;
       },
       "เริ่มหม้อใหม่แล้ว",
+      done,
     );
   }
+  const startPot = () => startPotThen();
+  const clearReading = () => { setMinute(""); setAbvObs(""); setTempSpirit(""); setCumVol(""); setVaporTemp(""); setRunNote(""); };
 
-  function saveReading() {
+  function saveReadingThen(done?: () => void) {
     if (!activeRun || !lot) return;
     run(
       async () => {
@@ -299,16 +312,18 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
           abv20, cumVol: n(cumVol), vaporTemp: n(vaporTemp), note: runNote,
         });
         if (res.ok) {
-          setMinute(""); setAbvObs(""); setTempSpirit(""); setCumVol(""); setVaporTemp(""); setRunNote("");
+          clearReading();
           await loadReadings(lot.lot_no);
         }
         return res;
       },
       `บันทึกค่า (${phase}) แล้ว`,
+      done,
     );
   }
+  const saveReading = () => saveReadingThen();
 
-  function closeLot() {
+  function closeLotThen(done?: () => void) {
     if (!lot) return;
     run(
       async () => {
@@ -320,8 +335,10 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
         return res;
       },
       `ปิดล็อต ${lot.lot_no} แล้ว — ยอด ${cVol} ล. เข้าช่อง "คงเหลือสุราปรุง" ของฟอร์ม`,
+      done,
     );
   }
+  const closeLot = () => closeLotThen();
 
   async function reopenLot() {
     if (!lot) return;
@@ -335,12 +352,25 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
     run(() => deleteRedistillLotAction(entityId, lot.lot_no), "ลบล็อตเรียบร้อย", () => { setLotNo(""); load(); });
   }
 
-  function pickLot(l: string) { setLotNo(l); resetRoundForm(); setMsg(null); goTo(lotRef); }
-  const roundActs = (r: RedistillRound) => redistillRoundActions(closed, canWrite).map((a) => ({
+  function pickLot(l: string) { setLotNo(l); resetRoundForm(); setMsg(null); }
+  /** `onEdit` = มือถือเปิดแผ่นฟอร์มรอบ */
+  const roundActs = (r: RedistillRound, onEdit?: () => void) => redistillRoundActions(closed, canWrite).map((a) => ({
     ...a, disabled: pending,
     icon: a.key === "edit" ? <IconEdit size={16} /> : <IconTrash size={16} />,
-    onClick: () => { if (a.key === "edit") { startRoundEdit(r); goTo(roundRef); } else void delRound(r); },
+    onClick: () => { if (a.key === "edit") { startRoundEdit(r); onEdit?.(); } else void delRound(r); },
   }));
+  const openChecks = [
+    { label: "ชื่อสุรา", ok: !!productName },
+    { label: "ปริมาณที่ยกออก", ok: !!drawVol },
+    { label: "ดีกรีตอนยกออก", ok: !!drawAbv },
+  ];
+  const roundChecks = [{ label: "วัตถุดิบของแถวที่ใส่จำนวนไว้ (หรือลบแถวนั้น)", ok: !noMaterial }];
+  const closeChecks = [
+    { label: "ปริมาณที่ได้", ok: !!cVol },
+    { label: "ดีกรีสุดท้าย", ok: !!cAbv },
+    { label: "รอบกลั่นที่บันทึกผลแล้ว", ok: (summary?.roundsDone ?? 0) > 0 },
+  ];
+  const fillFromPots = () => { setREndVol(potSummary.totalVol.toFixed(3)); setREndAbv(potSummary.totalAbv.toFixed(2)); };
   async function delReading(r: RunRow) {
     if (!lot) return;
     if (!(await ask({ title: `ลบค่าที่บันทึก (หม้อ ${r.pot_no} · ${r.phase ?? ""})?`, confirmText: "ลบ", danger: true }))) return;
@@ -348,10 +378,32 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
   }
   const readingActs = (r: RunRow) => deleteOnlyActions(canWrite).map((a) => ({ ...a, disabled: pending, icon: <IconTrash size={16} />, onClick: () => void delReading(r) }));
 
+  const form: PotForm = { phase, setPhase, minute, setMinute, abvObs, setAbvObs, tempSpirit, setTempSpirit, cumVol, setCumVol, vaporTemp, setVaporTemp, note: runNote, setNote: setRunNote, abv20, clear: clearReading };
+  return {
+    lots, rounds, lotNo, setLotNo, mats, newLot, drawDate, setDrawDate, productName, setProductName, drawVol, setDrawVol, drawAbv, setDrawAbv, remaining,
+    rSoak, setRSoak, rDistill, setRDistill, rStartVol, setRStartVol, rStartAbv, setRStartAbv, rEndVol, setREndVol, rEndAbv, setREndAbv, rNote, setRNote, rMats, setRMats,
+    noMaterial, editRound, readings, activeRun, form, potCharge, setPotCharge, cDate, setCDate, cWater, setCWater, cVol, setCVol, cAbv, setCAbv,
+    productNames, lot, lotRounds, summary, issues, closed, lotLimit, lotsMore, lotsErr, lotsReady, load, runsErr, ready: readFor === lotNo && !runsErr, loadReadings, potSummary,
+    openLot, openLotThen, resetRoundForm, roundNo, saveRound, saveRoundThen, startPot, startPotThen, saveReading, saveReadingThen, closeLot, closeLotThen, reopenLot, delLot, pickLot, roundActs, readingActs,
+    openChecks, roundChecks, closeChecks, fillFromPots, pending, confirmNode,
+  };
+}
+export type Redistill = ReturnType<typeof useRedistill>;
+
+function RedistillDesk({ materials, canWrite, f }: Props & { f: Redistill }) {
+  const d = useDateFmt();
+  const phone = usePhone();
+  const {
+    lots, rounds, lotNo, mats, newLot, drawDate, setDrawDate, productName, setProductName, drawVol, setDrawVol, drawAbv, setDrawAbv, remaining,
+    rSoak, setRSoak, rDistill, setRDistill, rStartVol, setRStartVol, rStartAbv, setRStartAbv, rEndVol, setREndVol, rEndAbv, setREndAbv, rNote, setRNote, rMats, setRMats,
+    noMaterial, editRound, readings, activeRun, potCharge, setPotCharge, cDate, setCDate, cWater, setCWater, cVol, setCVol, cAbv, setCAbv,
+    productNames, lot, lotRounds, summary, issues, closed, lotLimit, lotsMore, lotsErr, load, runsErr, loadReadings, potSummary,
+    openLot, resetRoundForm, roundNo, saveRound, startPot, saveReading, closeLot, reopenLot, delLot, pickLot, roundActs, readingActs, pending,
+  } = f;
+  const { phase, setPhase, minute, setMinute, abvObs, setAbvObs, tempSpirit, setTempSpirit, cumVol, setCumVol, vaporTemp, setVaporTemp, note: runNote, setNote: setRunNote, abv20 } = f.form;
   // ── render ─────────────────────────────────────────────────────────────────
   return (
     <div className="space-y-5">
-      {confirmNode}
       {canWrite && <Card title="กลั่นซ้ำ — เปิดล็อตใหม่ (ยกสุราออกจากถัง)">
         <p className="mb-3 text-xs text-faint">
           ยอดที่กรอกตรงนี้คือตัวเลขที่จะไปลงช่อง <b>&quot;ปริมาณที่นำไปปรุง&quot;</b> ของฟอร์ม ภส.๐๗-๐๒/๑(๑)
@@ -390,11 +442,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
             disabled={!newLot || !productName || !drawVol || !drawAbv}>
             เปิดล็อต
           </SaveButton>
-          <MissingHint checks={[
-            { label: "ชื่อสุรา", ok: !!productName },
-            { label: "ปริมาณที่ยกออก", ok: !!drawVol },
-            { label: "ดีกรีตอนยกออก", ok: !!drawAbv },
-          ]} />
+          <MissingHint checks={f.openChecks} />
         </div>
       </Card>}
 
@@ -403,27 +451,6 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
         {lots.length === 0 ? (
           !lotsErr && <p className="text-sm text-faint">ยังไม่มีล็อต</p>
         ) : (<>
-          {phone && <div className="space-y-2">
-            {lots.map((l) => {
-              const rs = rounds.filter((x) => x.lot_no === l.lot_no);
-              const s = lotSummary(l, rs);
-              const b = lotBadge(l, rs);
-              return (
-                <ListCard key={l.lot_no}
-                  title={l.lot_no}
-                  amount={`${f2(s.drawVol)} ล.`}
-                  meta={<span className="text-xs text-muted">{s.drawAbv}°</span>}
-                  sub={<>
-                    <div>{[l.product_name, `ยกออก ${d.date(String(l.draw_date))}`].join(" · ")}</div>
-                    <div>รอบ {s.roundsDone}/{s.roundsTotal}{s.lastVol ? ` · ล่าสุด ${f2(s.lastVol)} ล. ${s.lastAbv}°` : ""}</div>
-                    <div className={b.tone === "ok" ? "text-ok" : b.tone === "warn" ? "text-warn" : "text-muted"}>{b.text}</div>
-                  </>}
-                  onOpen={() => pickLot(l.lot_no)}
-                  openLabel={`เปิดล็อต ${l.lot_no}`}
-                />
-              );
-            })}
-          </div>}
           {!phone && <div className="overflow-x-auto">
             <table className="tbl">
               <thead>
@@ -466,7 +493,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
 
       {lot && summary && (
         <>
-          <div ref={lotRef} className="scroll-mt-16"><Card title={`ล็อต ${lot.lot_no} — ${lot.product_name}`}>
+          <div className="scroll-mt-16"><Card title={`ล็อต ${lot.lot_no} — ${lot.product_name}`}>
             <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
               <div><div className="text-faint">ยกออก</div><div className="text-ink">{f2(summary.drawVol)} ล. {summary.drawAbv}°</div></div>
               <div><div className="text-faint">ผลรอบล่าสุด</div><div className="text-ink">{summary.lastVol ? `${f2(summary.lastVol)} ล. ${summary.lastAbv}°` : "—"}</div></div>
@@ -486,25 +513,6 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
           </Card></div>
 
           <Card title={`รอบกลั่นซ้ำของล็อต ${lot.lot_no}`}>
-            {phone && lotRounds.length > 0 && (
-              <div className="mb-4 space-y-2">
-                {lotRounds.map((r, i) => {
-                  const m = mats[materialDocRef(r.lot_no, r.round_no)] ?? [];
-                  return (
-                    <ListCard key={r.round_no} hint={i === 0}
-                      title={`รอบที่ ${r.round_no}`}
-                      amount={r.end_vol == null ? "—" : `${r.end_vol} ล.`}
-                      meta={r.end_abv == null ? undefined : <span className="text-xs text-muted">{r.end_abv}°</span>}
-                      sub={<>
-                        <div>{[r.soak_date && `แช่ ${d.date(String(r.soak_date))}`, r.distill_date && `กลั่น ${d.date(String(r.distill_date))}`].filter(Boolean).join(" · ")}</div>
-                        <div>{[r.start_vol != null && `เข้า ${r.start_vol} ล. ${r.start_abv ?? ""}°`, m.length > 0 && `สมุนไพร ${m.length} รายการ`].filter(Boolean).join(" · ")}</div>
-                      </>}
-                      actions={roundActs(r)}
-                    />
-                  );
-                })}
-              </div>
-            )}
             {!phone && lotRounds.length > 0 && (
               <div className="mb-4 overflow-x-auto">
                 <table className="tbl">
@@ -542,7 +550,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
               <p className="text-sm text-warn">ล็อตปิดแล้ว — กด <b>ถอนการปิดล็อต</b> ก่อนถึงจะแก้รอบได้</p>
             ) : (
               <>
-                <div ref={roundRef} className="mb-2 scroll-mt-20 text-sm text-muted">
+                <div className="mb-2 scroll-mt-20 text-sm text-muted">
                   {editRound ? `กำลังแก้รอบที่ ${editRound}` : `เพิ่มรอบที่ ${roundNo}`}
                   {editRound && (
                     <RowBtn tone="slate" onClick={resetRoundForm} className="ml-2">เลิกแก้</RowBtn>
@@ -609,7 +617,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
                   <SaveButton pending={pending} onClick={saveRound} disabled={noMaterial}>
                     {editRound ? "บันทึกการแก้ไข" : `บันทึกรอบที่ ${roundNo}`}
                   </SaveButton>
-                  <MissingHint checks={[{ label: "วัตถุดิบของแถวที่ใส่จำนวนไว้ (หรือลบแถวนั้น)", ok: !noMaterial }]} />
+                  <MissingHint checks={f.roundChecks} />
                 </div>
               </>
             )}
@@ -662,7 +670,6 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
 
               {readings.length > 0 && (
                 <>
-                  {phone && <div className="mt-4"><ReadingCards rows={readings} actionsOf={readingActs} /></div>}
                   {!phone && <div className="mt-4 overflow-x-auto">
                     <table className="tbl">
                       <thead>
@@ -690,7 +697,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
                       <b className="text-ink">{potSummary.totalVol.toFixed(3)} ล.</b>{" "}
                       ดีกรีเฉลี่ย <b className="text-ink">{potSummary.totalAbv.toFixed(2)}</b>
                       {canWrite && <RowBtn tone="slate" className="ml-2"
-                        onClick={() => { setREndVol(potSummary.totalVol.toFixed(3)); setREndAbv(potSummary.totalAbv.toFixed(2)); }}>
+                        onClick={f.fillFromPots}>
                         เติมลงช่อง &quot;ปริมาณที่กลั่นได้&quot;
                       </RowBtn>}
                     </p>
@@ -728,11 +735,7 @@ export function RedistillTab({ products, materials, canWrite }: { products: Prod
                     disabled={!cDate || !cVol || !cAbv || summary.roundsDone === 0}>
                     ปิดล็อต
                   </SaveButton>
-                  <MissingHint checks={[
-                    { label: "ปริมาณที่ได้", ok: !!cVol },
-                    { label: "ดีกรีสุดท้าย", ok: !!cAbv },
-                    { label: "รอบกลั่นที่บันทึกผลแล้ว", ok: summary.roundsDone > 0 },
-                  ]} />
+                  <MissingHint checks={f.closeChecks} />
                 </div>
               </>
             )}

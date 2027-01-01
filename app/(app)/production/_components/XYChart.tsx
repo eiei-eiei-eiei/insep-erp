@@ -14,14 +14,17 @@ export function XYChart({
   series,
   height = 260,
   xLabel = "",
+  compact = false,
 }: {
   series: XYSeries[];
   height?: number;
   xLabel?: string;
+  /** จอมือถือ — ตัวหนังสือ/จุดใหญ่พอดีความกว้างจอ (D251) */
+  compact?: boolean;
 }) {
-  const W = 640;
+  const W = compact ? 350 : 640, font = compact ? 11 : 9;
   const H = height;
-  const padL = 46, padR = 46, padT = 14, padB = 34;
+  const padL = compact ? 36 : 46, padR = compact ? 10 : 46, padT = 14, padB = 34;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
@@ -76,23 +79,23 @@ export function XYChart({
           return (
             <g key={g}>
               <line x1={padL} y1={y} x2={W - padR} y2={y} stroke={CHART_GRID} strokeWidth={1} />
-              {L && <text x={padL - 6} y={y + 3} textAnchor="end" fontSize={9} fill={CHART_LABEL}>{fmt(L.max - (L.max - L.min) * g)}</text>}
-              {R && <text x={W - padR + 6} y={y + 3} textAnchor="start" fontSize={9} fill={CHART_LABEL}>{fmt(R.max - (R.max - R.min) * g)}</text>}
+              {L && <text x={padL - 6} y={y + 3} textAnchor="end" fontSize={font} fill={CHART_LABEL}>{fmt(L.max - (L.max - L.min) * g)}</text>}
+              {R && <text x={W - padR + 6} y={y + 3} textAnchor="start" fontSize={font} fill={CHART_LABEL}>{fmt(R.max - (R.max - R.min) * g)}</text>}
             </g>
           );
         })}
         {xticks.map((xv, i) => (
-          <text key={i} x={px(xv)} y={H - padB + 14} textAnchor="middle" fontSize={9} fill={CHART_LABEL}>{fmt(xv)}</text>
+          <text key={i} x={px(xv)} y={H - padB + 14} textAnchor="middle" fontSize={font} fill={CHART_LABEL}>{fmt(xv)}</text>
         ))}
-        {xLabel && <text x={padL + plotW / 2} y={H - 2} textAnchor="middle" fontSize={9} fill={CHART_AXIS_LABEL}>{xLabel}</text>}
+        {xLabel && <text x={padL + plotW / 2} y={H - 2} textAnchor="middle" fontSize={font} fill={CHART_AXIS_LABEL}>{xLabel}</text>}
         {series.map((s) => {
           const r = (s.axis ?? "L") === "R" ? R : L;
           const d = path(s);
           return (
             <g key={s.name}>
-              {d && <path d={d} fill="none" stroke={s.color} strokeWidth={1.8} />}
+              {d && <path d={d} fill="none" stroke={s.color} strokeWidth={compact ? 2.5 : 1.8} />}
               {r && s.points.filter((p) => p.y != null && !isNaN(p.y)).map((p, i) => (
-                <circle key={i} cx={px(p.x)} cy={py(p.y as number, r)} r={2} fill={s.color} />
+                <circle key={i} cx={px(p.x)} cy={py(p.y as number, r)} r={compact ? 3 : 2} fill={s.color} />
               ))}
             </g>
           );

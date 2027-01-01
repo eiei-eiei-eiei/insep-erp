@@ -157,7 +157,7 @@ describe("D179 — connector preview_bill รับ wht_base", () => {
 
 describe("🔒 ล็อกซอร์ส D179", () => {
   it("🪤 ช่องแก้ยอดเองต้องประกาศ top-level (ประกาศใน component = เคอร์เซอร์หลุดทุกตัวอักษร · D71)", () => {
-    for (const f of ["app/(app)/accounting/_components/EntryTab.tsx", "app/(app)/accounting/_components/BillsTab.tsx", "app/(app)/accounting/_components/WhtBaseField.tsx"]) {
+    for (const f of ["app/(app)/accounting/_components/EntryTab.tsx", "app/(app)/accounting/_components/useEntry.tsx", "app/(app)/accounting/_components/BillsTab.tsx", "app/(app)/accounting/_components/WhtBaseField.tsx"]) {
       const s = src(f);
       expect(s, f).not.toMatch(/^[ \t]+function (Row|RowEdit|ERow|ERowEdit|WhtBaseField)\s*\(/m);
     }
@@ -175,11 +175,11 @@ describe("🔒 ล็อกซอร์ส D179", () => {
 
   it("หน้าแก้บิลส่ง wht_base เสมอ (ไม่ส่ง = RPC คงค่าเดิม ล้างฐานไม่ได้) · ฟอร์มบันทึกก็ส่ง", () => {
     expect(src("app/(app)/accounting/_components/BillsTab.tsx")).toContain("wht_base: amt.whtBaseSave");
-    expect(src("app/(app)/accounting/_components/EntryTab.tsx")).toContain("wht_base: whtBaseSave");
+    expect(src("app/(app)/accounting/_components/useEntry.tsx")).toContain("wht_base: whtBaseSave");
   });
 
   it("แบ่งงวด: การ์ดสรุปยอดไม่ใช้ฐานที่กรอก (เทสเบราว์เซอร์เจอ: การ์ดโชว์ 300 แต่งวดรวมกัน 315)", () => {
-    expect(src("app/(app)/accounting/_components/EntryTab.tsx")).toContain("ignoreWhtBase: isInst && !isAdvance");
+    expect(src("app/(app)/accounting/_components/useEntry.tsx")).toContain("ignoreWhtBase: isInst && !isAdvance");
     expect(src("app/(app)/accounting/_components/billItems.ts")).toMatch(/const calcBase = ignoreWhtBase \? null : customBase;[\s\S]*whtBase: calcBase/);
   });
 

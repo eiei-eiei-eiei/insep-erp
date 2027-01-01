@@ -12,23 +12,26 @@ import {
 } from "@/lib/accounting/calc";
 import {
   accountBalances,
+  balancesInRange,
   type LedgerTx,
   type AccountMeta,
   type StatementRange,
 } from "@/lib/accounting/ledger";
 import { ADVANCE_TYPE, ADVANCE_REFUND_TYPE, type AdvanceRow } from "@/lib/accounting/advance";
-import { TX_COLS, txBase, type TxBuilder, fetchAllTransactions, loadContactMap, statementFor, taxReportBundleFor, missingInvoicesFor } from "@/lib/accounting/reportLoaders";
+import { TX_COLS, txBase, type TxBuilder, fetchAllTransactions, loadContactMap, loadIssuedTxIds, statementFor, taxReportBundleFor, missingInvoicesFor } from "@/lib/accounting/reportLoaders";
 import { fetchAllRows, fetchUpTo } from "@/lib/shared/paginate";
 import { BILL_LIST_CAP, billTextOrFilter, checkIsoRange } from "@/lib/accounting/billSearch";
 import { itemHistoryFor } from "@/lib/accounting/itemHistory";
 import { mustRead } from "@/lib/shared/dbError";
 import { netLine } from "@/lib/accounting/priceHistory";
 import { PRICE_CHECK_TYPE, billTotals, type BillTotalInput } from "@/lib/accounting/billTotals";
+import { bangkokDateISO } from "@/lib/shared/datetime";
+import { readTodo } from "@/lib/accounting/todo";
 import { getTenantPlan } from "@/lib/shared/tenant-plan";
 import { hasModule } from "@/lib/shared/workspaces";
 import { taxDueBoard } from "@/lib/accounting/taxPay";
-import { toFilingMethod, type TaxFilingRow } from "@/lib/accounting/taxFiling";
-import { issuedTxIdsOf, isActiveCert, type FilingRowLite, type TxDateLite } from "@/lib/accounting/whtCancel";
+import { TAX_KINDS, toFilingMethod, type TaxFilingRow } from "@/lib/accounting/taxFiling";
+import { isActiveCert, type FilingRowLite, type TxDateLite } from "@/lib/accounting/whtCancel";
 
 async function db() {
   return createClient();
@@ -91,13 +94,7 @@ export async function getBootstrap() {
 /** A11 — Dashboard + WHT pending (issuedTxIds จาก wht_certificates.tx_ids) */
 export async function getDashboard(period: string, entityId: string) {
   const supabase = await db();
-  const [txAll, wht] = await Promise.all([
-    fetchAllTransactions(supabase),
-    supabase.from("wht_certificates").select("tx_ids, status"),
-  ]);
-  // 🚨 D89 — ว่างเพราะอ่านไม่ได้ = บิลที่ออกใบ 50ทวิ ไปแล้วโผล่ซ้ำในคิว "รอออก 50ทวิ"
-  // ★ D180 — ใบที่ยกเลิกแล้วไม่นับ ⇒ บิลกลับเข้าคิวให้ออกใหม่
-  const issued = issuedTxIdsOf(mustRead(wht, "ประวัติใบ 50 ทวิ") as { tx_ids: string[] | null; status: string | null }[]);
+  const [txAll, issued] = await Promise.all([fetchAllTransactions(supabase), loadIssuedTxIds(supabase)]);
   return dashboardData(period, entityId, txAll as unknown as Tx[], issued);
 }
 
@@ -105,12 +102,13 @@ export async function getDashboard(period: string, entityId: string) {
 export async function getDashboardRange(range: { from: string | null; to: string | null }, entityId: string) {
   checkIsoRange(range.from, range.to);
   const supabase = await db();
-  const [txAll, wht] = await Promise.all([
-    fetchAllTransactions(supabase),
-    supabase.from("wht_certificates").select("tx_ids, status"),
-  ]);
-  const issued = issuedTxIdsOf(mustRead(wht, "ประวัติใบ 50 ทวิ") as { tx_ids: string[] | null; status: string | null }[]);
+  const [txAll, issued] = await Promise.all([fetchAllTransactions(supabase), loadIssuedTxIds(supabase)]);
   return dashboardDataRange(range, entityId, txAll as unknown as Tx[], issued);
+}
+
+/** D251 — จำนวนงานที่รออยู่ตอนนี้ */
+export async function getTodo(entityId: string) {
+  return readTodo(await db(), entityId, bangkokDateISO());
 }
 
 /** A2/A5 — AP/AR ค้าง + (union) ยอดค้างจากออเดอร์ขาย (read-only, แก้ T2) */
@@ -301,7 +299,8 @@ export async function getAdvances(entityId: string) {
 }
 
 /** A8 — ยอดคงเหลือทุกบัญชี ณ สิ้นเดือน */
-export async function getBalances(upToPeriod: string, entityId: string) {
+export async function getBalances(range: StatementRange, entityId: string) {
+  checkIsoRange(range.from, range.to);
   const supabase = await db();
   const [txAll, accRes] = await Promise.all([
     fetchAllTransactions(supabase),
@@ -313,7 +312,7 @@ export async function getBalances(upToPeriod: string, entityId: string) {
     openingBalance: Number(a.opening_balance) || 0,
     entityIds: (a.entity_ids as string[]) ?? [],
   }));
-  return accountBalances(upToPeriod, txAll as unknown as LedgerTx[], accounts, entityId);
+  return balancesInRange(range, txAll as unknown as LedgerTx[], accounts, entityId);
 }
 
 /** A8 — statement บัญชี · D139 เลือกช่วงเดือน / ทั้งหมด (from/to = null) */
@@ -335,6 +334,8 @@ export async function searchBills(params: {
   contact?: string;
   text?: string;
   includeVoid?: boolean;
+  /** D251 — เฉพาะบิลที่ยังค้างรับ/ค้างจ่าย (ชิป "ยังค้าง" บนมือถือ) */
+  unpaid?: boolean;
   /** D202 — จำนวนแถวที่ต้องการ (โหลดเพิ่มทีละ BILL_LIST_CAP) */
   limit?: number;
 }) {
@@ -347,6 +348,7 @@ export async function searchBills(params: {
     if (params.type) q = q.eq("type", params.type) as Q;
     if (params.contact) q = q.eq("contact_name", params.contact) as Q;
     if (!params.includeVoid) q = q.neq("status", "ยกเลิก") as Q;
+    if (params.unpaid) q = q.not("ap_ar_status", "is", null) as Q;
     if (params.from) q = q.gte("transaction_date", params.from) as Q;
     if (params.to) q = q.lte("transaction_date", params.to) as Q;
     if (textOr) q = q.or(textOr) as Q;
@@ -389,7 +391,7 @@ export async function getRecentBillsByContact(contactName: string, limit = 5, en
   if (!contactName?.trim() && !contactId) return [] as RecentBill[];
   let q = supabase
     .from("transactions")
-    .select("tx_id, transaction_date, type, category, description, net_amount, entity_id")
+    .select("tx_id, transaction_date, type, category, description, net_amount, entity_id, account_name, vat_amount, wht_rate")
     .eq("status", "ปกติ")
     // ระบุสาขาที่แน่นอนก่อน (multi-branch D30) — ไม่มี contact_id ค่อย fallback ชื่อ
     .eq(contactId ? "contact_id" : "contact_name", contactId || contactName)
@@ -399,6 +401,7 @@ export async function getRecentBillsByContact(contactName: string, limit = 5, en
   if (entityId && entityId !== "ALL") q = q.eq("entity_id", entityId);
   const rows = mustRead(await q, "บิลล่าสุดของคู่ค้า") as unknown as {
     tx_id: string; transaction_date: string | null; type: string; category: string | null; description: string | null; net_amount: number | string | null;
+    account_name: string | null; vat_amount: number | string | null; wht_rate: number | string | null;
   }[];
   if (rows.length === 0) return [] as RecentBill[];
   // ดึง items ของบิลเหล่านี้มาพร้อมกัน (เติมรายการทั้งใบได้)
@@ -432,6 +435,9 @@ export async function getRecentBillsByContact(contactName: string, limit = 5, en
     category: r.category ?? "",
     description: r.description ?? "",
     netAmount: Number(r.net_amount) || 0,
+    accountName: r.account_name ?? "",
+    vatAmount: Number(r.vat_amount) || 0,
+    whtRate: Number(r.wht_rate) || 0,
     items: itemsByTx[r.tx_id] ?? [],
   })) as RecentBill[];
 }
@@ -442,6 +448,8 @@ export type RecentBillItem = {
 };
 export type RecentBill = {
   txId: string; date: string; type: string; category: string; description: string; netAmount: number; items: RecentBillItem[];
+  /** D251 — มือถือเติมจากบิลล่าสุด (`fillFromLastBill`) */
+  accountName: string; vatAmount: number; whtRate: number;
 };
 
 /** รายการค่าไม่ซ้ำจากประวัติ (ชื่อสินค้า/หมวดหมู่/งาน) → เติมดรอปดาวน์หน้าบันทึก — ตัวจริงอยู่ lib/accounting/itemHistory (D174) */
@@ -747,6 +755,7 @@ export async function getTaxPayBoard(period: string, entityId: string) {
       .from("tax_filings")
       .select("id, kind, period, filed_at, filed_on, source, note, reopened_at")
       .eq("entity_id", entityId)
+      .in("kind", [...TAX_KINDS]) // ตารางเดียวกันมีเอกสารเงินเดือนด้วย (0146)
       .order("filed_at", { ascending: false }),
   ]);
 

@@ -6,7 +6,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import {
   ACCOUNT_SETTING_KINDS,
   accountsFor,
-  transferBlockedText,
+  transferBlockedText, transferMissing,
   activeAccountNames,
   accountNameError,
   usageText,
@@ -107,5 +107,13 @@ describe("Y3 (D182) — โอนเงินต้องอยู่กิจ�
     const { readFileSync } = await import("node:fs");
     const sql = readFileSync("supabase/migrations/20261126000114_fable_review_fixes.sql", "utf8");
     expect(sql).toContain(transferBlockedText("ALL")!);
+  });
+});
+
+describe("transferMissing — ฟอร์มโอนบนมือถือบอกว่ายังขาดอะไร (D251)", () => {
+  it("ขาดกี่อย่างบอกครบ · ครบแล้วว่าง", () => {
+    expect(transferMissing({ from: "", to: "", amount: 0 })).toBe("ยังขาด บัญชีต้นทาง · บัญชีปลายทาง · จำนวนเงิน");
+    expect(transferMissing({ from: "ก", to: "ข", amount: -1 })).toBe("ยังขาด จำนวนเงิน");
+    expect(transferMissing({ from: "ก", to: "ข", amount: 1 })).toBe("");
   });
 });

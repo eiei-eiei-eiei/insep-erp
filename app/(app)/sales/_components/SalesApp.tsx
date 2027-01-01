@@ -73,10 +73,10 @@ export function SalesApp({ boot, entity }: { boot: SalesBoot; entity: ScreenEnti
       />
 
       {visited.has("create") && (
-        <div className={show("create")}><QuotationTab boot={boot} canWrite={canWrite} editOrder={editOrder} onDoneEdit={() => setEditOrder(null)} /></div>
+        <div className={show("create")}><QuotationTab boot={boot} canWrite={canWrite} editOrder={editOrder} onDoneEdit={() => setEditOrder(null)} onSaved={() => setTab("orders")} active={tab === "create"} /></div>
       )}
-      {visited.has("pos") && <div className={show("pos")}><PosTab boot={boot} canWrite={canWrite} /></div>}
-      {visited.has("orders") && <div className={show("orders")}><OrdersTab boot={boot} canWrite={canWrite} onEdit={startEdit} active={tab === "orders"} /></div>}
+      {visited.has("pos") && <div className={show("pos")}><PosTab boot={boot} canWrite={canWrite} active={tab === "pos"} /></div>}
+      {visited.has("orders") && <div className={show("orders")}><OrdersTab boot={boot} canWrite={canWrite} onEdit={startEdit} onGoWarehouse={() => { if (allowed.includes("warehouse")) setTab("warehouse"); }} active={tab === "orders"} /></div>}
       {visited.has("warehouse") && <div className={show("warehouse")}><WarehouseTab role={boot.role} company={boot.company} active={tab === "warehouse"} hasProduction={boot.hasProduction} /></div>}
       {visited.has("sync") && <div className={show("sync")}><SyncHistoryTab active={tab === "sync"} /></div>}
       {visited.has("manage") && <div className={show("manage")}><MenuTab active={tab === "manage"} canConfig={can(role, "sales.config")} hasProduction={boot.hasProduction} /></div>}

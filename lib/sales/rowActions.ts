@@ -110,6 +110,9 @@ export const orderSwipeKeys = (actions: readonly OrderRowAction[]) =>
     "cancel",
   );
 
+/** ปัดขวาบนมือถือ = แผ่นเอกสารทุกใบของออเดอร์ (D251) — แค่เปิดแผ่น ไม่เขียนข้อมูล */
+export const ORDER_LEAD = "docs";
+
 export type SaleMenuActionKey = "edit" | "delete";
 /** เมนูขาย: แก้ · ลบ — ทั้งแท็บเป็นของ `sales.config` (`lib/shared/tabs` + ด่านใน action) */
 export function saleMenuRowActions(canConfig: boolean): RowAction<SaleMenuActionKey>[] {

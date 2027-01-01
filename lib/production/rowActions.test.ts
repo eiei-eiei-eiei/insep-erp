@@ -54,6 +54,20 @@ describe("จอใช้ตัวตัดสินนี้จริง", () =
     expect(bad).toEqual([]);
   });
   it("ปุ่มลบ/แก้ต่อแถวมาจาก lib ไม่ใช่เขียนเองในแท็บ", () => {
-    for (const t of TABS.filter((x) => x !== "BoardTab")) expect(code(`${t}.tsx`), t).toMatch(/(logRowActions|diluteRowActions|deleteOnlyActions|redistillRoundActions)\(/);
+    // D251 — ค่าติดตามหมักอยู่ในไฟล์ hook ที่แท็บเรียกใช้
+    const at = (t: string) => (t === "MonitorTab" ? "useMonitor.tsx" : `${t}.tsx`);
+    for (const t of TABS.filter((x) => x !== "BoardTab")) expect(code(at(t)), t).toMatch(/(logRowActions|diluteRowActions|deleteOnlyActions|redistillRoundActions)\(/);
+    expect(code("MonitorTab.tsx")).toContain("useReadings(batch, canWrite)");
+  });
+  it("D251 — ไฟล์หน้าตามือถือ (*Phone.tsx) แค่วาง: ไม่เรียก action เอง · รู้จัก canWrite ถ้ามีปุ่มเขียน", () => {
+    const phones = readdirSync(DIR).filter((f) => f.endsWith("Phone.tsx"));
+    expect(phones.length).toBeGreaterThan(0);
+    for (const f of phones) expect(code(f), f).not.toMatch(/from "\.\.\/(excise-)?actions"/);
+    // หน้าที่ไม่มีการเขียนเลย (ประวัติ/เทียบ = เลือกมาดู) ไม่ต้องรู้จัก canWrite — พิสูจน์จากไม่มีตัวบันทึกในแท็บ
+    const readOnly = phones.filter((f) => !/useSaver\(|useBoard\(|useReadings\(/.test(code(f.replace("Phone", "Tab"))));
+    // รายงาน ภส.: ปุ่มเขียนมีแค่ปิดเดือน ตัดสินด้วย mayClose (prod.config) ไม่ใช่ canWrite
+    expect(readOnly).toEqual(["ExcisePhone.tsx", "HistoryPhone.tsx"]);
+    expect(code("ExcisePhone.tsx")).toContain("!f.mayClose ?");
+    for (const f of phones.filter((x) => !readOnly.includes(x) && /tone="primary"/.test(code(x)))) expect(code(f), f).toContain("canWrite");
   });
 });

@@ -66,9 +66,10 @@ describe("จอที่เรียกตัวอ่านพวกนี้�
     expect(hist).toMatch(/getDistillMultiAction\(sel, redistill\)[\s\S]*?\.catch\(/);
     expect((hist.match(/<LoadError/g) ?? []).length).toBe(3);
 
-    const mon = read(C + "MonitorTab.tsx");
-    expect(mon).toMatch(/try \{\s*setHistory\(\(await getFermentMonitorAction\(b\)\)/);
-    expect(mon).toContain("<LoadError");
+    // D251 — ตัวอ่านย้ายไป hook · ทั้งตารางจอคอมและแผ่น batch บนมือถือต้องฟ้อง
+    expect(read(C + "useMonitor.tsx")).toMatch(/try \{\s*setHistory\(\(await getFermentMonitorAction\(b\)\)[\s\S]*?catch \{\s*setHistory\(\[\]\);\s*setHistErr\(true\);/);
+    for (const f of ["MonitorTab.tsx", "BatchSheet.tsx"]) expect(read(C + f), f).toMatch(/<LoadError err=\{(m\.)?histErr\}/);
+    for (const f of ["MonitorPhone.tsx", "BoardPhone.tsx"]) expect(read(C + f), f).toContain("<LoadError err={");
   });
 
   it("🚨 แท็บกลั่น/กลั่นซ้ำ: อ่านค่าหม้อไม่ได้ = ปิดปุ่มเริ่มหม้อ + บอกเหตุผลบนจอ (กันเปิดหม้อซ้ำ)", () => {

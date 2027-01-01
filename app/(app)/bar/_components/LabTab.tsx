@@ -47,7 +47,7 @@ import { usePhone } from "@/lib/shared/usePhone";
 import { labRecipeActions, labUseRowActions, type LabRecipeActionKey } from "@/lib/bar/rowActions";
 import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
 import { RecipesPhone } from "./LabPhone";
-import { Row } from "./PhoneBits";
+import { Row } from "@/lib/shared/phoneBits";
 
 export type LabData = {
   me: string | null;

@@ -117,7 +117,7 @@ describe("S18 หน้าจอ — ปุ่มกับคำอธิบา�
   it("ปุ่มพิมพ์ใบเสนอราคาซ้ำของออเดอร์ที่ยกเลิก ต้องติดตราด้วย (ไม่งั้นได้ใบเสนอราคาหน้าตาปกติของออเดอร์ที่ยกเลิก)", () => {
     const plain = tab.match(/doReprintQuotation\(o\)/g) ?? [];
     expect(plain.length).toBe(0);
-    expect((tab.match(/doReprintQuotation\(o, undefined, o\.status === "ยกเลิก"\)/g) ?? []).length).toBe(2);
+    expect((tab.match(/doReprintQuotation\(o, undefined, o\.status === "ยกเลิก"\)/g) ?? []).length).toBe(3); // ปุ่มพิมพ์ซ้ำ · ลิสต์ปุ่ม · แผ่นเอกสารมือถือ (D251)
   });
 });
 

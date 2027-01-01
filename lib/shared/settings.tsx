@@ -273,7 +273,7 @@ export function SettingsList({
           type="button"
           onClick={add}
           disabled={pending || !val.trim()}
-          className="shrink-0 rounded border border-line px-3 py-2 text-sm text-ink transition hover:bg-raised disabled:opacity-50"
+          className="shrink-0 rounded border border-line px-3 py-2 text-sm text-ink transition hover:bg-raised disabled:opacity-50 pointer-coarse:min-h-[44px]"
         >
           เพิ่ม
         </button>

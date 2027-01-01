@@ -26,7 +26,7 @@ import { usePhone } from "@/lib/shared/usePhone";
 import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
 import { barMenuRowActions, type BarMenuActionKey } from "@/lib/bar/rowActions";
 import { MenuPhone } from "./MenuPhone";
-import { EditSheet } from "./PhoneBits";
+import { EditSheet } from "@/lib/shared/phoneBits";
 
 const MODE_LABEL: Record<string, string> = {
   recipe: "มีสูตร",

@@ -20,8 +20,13 @@ import { getFilingPeriodAction, getFilingYearAction } from "../read-actions";
 import { issueEmp50TawiAction, nextEmpWhtDocNoAction } from "../actions";
 import type { PeriodRow, EmpCertRow } from "../data";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
+import type { FilingMethod } from "@/lib/shared/filingMethod";
 import { bangkokDateISO } from "@/lib/shared/datetime";
-import { SkeletonTable, Button } from "@/lib/shared/page";
+import { SkeletonCard, SkeletonTable, Button } from "@/lib/shared/page";
+import { usePhone } from "@/lib/shared/usePhone";
+import { FILED_LABEL, certProgress, filedPeriodOf, filingDue, filingMethodHint, filingOf, isFiledDoc, type DocFiling, type FiledDoc, type FilingDoc } from "@/lib/payroll/filingTasks";
+import { useFiled } from "./FiledMark";
+import { FilingPhone } from "./FilingPhone";
 
 /**
  * แท็บ "เอกสารยื่น" — ภงด.1 · สปส.1-10 · ภงด.1ก · 50ทวิ
@@ -33,7 +38,7 @@ import { SkeletonTable, Button } from "@/lib/shared/page";
  *    (ดูเหตุผลเต็มในหัว `lib/payroll/filings.ts`)
  */
 
-type Doc = "pnd1" | "sso110" | "pnd1k" | "wht50";
+type Doc = FilingDoc;
 
 const DOC_LABEL: Record<Doc, string> = {
   pnd1: "ภ.ง.ด.1 (รายเดือน)",
@@ -44,18 +49,10 @@ const DOC_LABEL: Record<Doc, string> = {
 
 const EMPTY_ENTITY: FilingEntity = { entityId: "", name: "" };
 
-export function FilingTab({ periods, active }: { periods: PeriodRow[]; active: boolean }) {
-  const { entityId } = useScreenEntity();
-  const [doc, setDoc] = useState<Doc>("pnd1");
-  const monthly = doc === "pnd1" || doc === "sso110";
+const isMonthly = (d: Doc) => d === "pnd1" || d === "sso110";
 
-  // 🚨 งวดร่างต้องเลือกไม่ได้ตั้งแต่แรก — เอกสารยื่นนับเฉพาะงวดที่ลงบัญชีแล้ว (D81)
-  //    `periods` มี status ติดมาจาก getPeriods() อยู่แล้ว ไม่ต้อง query เพิ่ม
-  const filedPeriods = periods.filter((p) => countsForFiling(p.status));
-
-  const [periodId, setPeriodId] = useState(filedPeriods[0]?.periodId ?? "");
-  const [year, setYear] = useState(filedPeriods[0]?.year ?? new Date().getFullYear());
-
+/** ข้อมูลเอกสารยื่น 1 ชุด (รายงวด หรือ ทั้งปี) — มือถือถือ 2 ชุดพร้อมกันเพื่อโชว์ยอดทุกเอกสารในรายการเดียว (D251) */
+function useFilingData(entityId: string, monthly: boolean, periodId: string, year: number, on: boolean) {
   const [entity, setEntity] = useState<FilingEntity>(EMPTY_ENTITY);
   const [items, setItems] = useState<FilingItem[]>([]);
   const [emps, setEmps] = useState<FilingEmployee[]>([]);
@@ -99,7 +96,7 @@ export function FilingTab({ periods, active }: { periods: PeriodRow[]; active: b
     });
   }, [entityId, monthly, periodId, year]);
 
-  useEffect(() => { if (active) load(); }, [active, load]);
+  useEffect(() => { if (on) load(); }, [on, load]);
 
   /**
    * 🚨 ห้าม render เอกสารด้วยข้อมูลของเอกสารคนละชนิด
@@ -112,12 +109,75 @@ export function FilingTab({ periods, active }: { periods: PeriodRow[]; active: b
    * 🪤 กันทั้งคลาสด้วยการผูก "ข้อมูล" กับ "ข้อมูลนี้เป็นของอะไร" ไว้ด้วยกัน — เช็ค `loading` อย่างเดียวไม่พอ
    */
   const ready = !loading && loadedKey === key;
+  return { entity, items, emps, certs, period, draftPeriodIds, loading, err, ready, load };
+}
+
+export function FilingTab({ periods, filings, method, canConfig, active, onPeriod }: { periods: PeriodRow[]; filings: DocFiling[]; method: FilingMethod | null; canConfig: boolean; active: boolean; onPeriod?: () => void }) {
+  const { entityId } = useScreenEntity();
+  const phone = usePhone();
+  const [doc, setDoc] = useState<Doc>("pnd1");
+  /** เอกสารที่เปิดแผ่นอยู่ (มือถือ) */
+  const [sheet, setSheet] = useState<Doc | null>(null);
+  // มือถือ: ชุดแรก = งวดที่เลือกเสมอ · ชุดทั้งปีอยู่อีกก้อน
+  const monthly = phone || isMonthly(doc);
+
+  // 🚨 งวดร่างต้องเลือกไม่ได้ตั้งแต่แรก — เอกสารยื่นนับเฉพาะงวดที่ลงบัญชีแล้ว (D81)
+  //    `periods` มี status ติดมาจาก getPeriods() อยู่แล้ว ไม่ต้อง query เพิ่ม
+  const filedPeriods = periods.filter((p) => countsForFiling(p.status));
+
+  const [periodId, setPeriodId] = useState(filedPeriods[0]?.periodId ?? "");
+  const [year, setYear] = useState(filedPeriods[0]?.year ?? new Date().getFullYear());
+
+  const main = useFilingData(entityId, monthly, periodId, year, active);
+  const annual = useFilingData(entityId, false, "", year, active && phone);
+  const { entity, items, emps, certs, period, draftPeriodIds, loading, err, ready, load } = main;
 
   const monthLabel = period ? thaiMonthYear(period.month, yearBEfromCE(period.year)) : "";
   const yearBE = yearBEfromCE(year);
+  const filed = useFiled(filings, canConfig);
+  const df = useDateFmt();
+  // กำหนดของแบบรายเดือนนับจากเดือนที่จ่ายจริง (ไม่ได้กรอกวันจ่าย = เดือนของงวด)
+  const sel = periods.find((p) => p.periodId === periodId);
+  const payMonth = sel?.payDate?.slice(0, 7) ?? (sel ? `${sel.year}-${String(sel.month).padStart(2, "0")}` : `${year}-12`);
+  const dueOf = (k: FilingDoc) => filingDue(k, { method, payMonth, day: df.date });
+  const filedMark = (k: FiledDoc) => filed.mark({
+    kind: k, period: filedPeriodOf(k, periodId, year),
+    name: `${FILED_LABEL[k]} ${isMonthly(k) ? `งวด ${monthLabel}` : `ปีภาษี ${yearBE}`}`,
+  }, dueOf(k));
+
+  if (phone) {
+    const load2 = (d: typeof main) => ({ loading: d.loading, err: d.err, ready: d.ready, empty: d.items.length === 0, retry: d.load });
+    const p1 = pnd1Rows(items, emps), sso = sso110Rows(items, emps), p1k = pnd1kRows(annual.items, annual.emps);
+    const shown = sheet && !isMonthly(sheet) ? annual : main;
+    return (
+      <>
+      <FilingPhone
+        active={active} periods={periods} filed={filedPeriods} periodId={periodId} month={load2(main)} year={load2(annual)} yearBE={yearBE} title={DOC_LABEL}
+        setPeriodId={(id) => { setPeriodId(id); const p = periods.find((x) => x.periodId === id); if (p) setYear(p.year); }}
+        sums={{
+          pnd1: { wht: p1.totalWht, people: p1.count }, sso: { total: sso.grandTotal, people: sso.count },
+          pnd1k: { wht: p1k.totalWht, people: p1k.count }, certs: certProgress(annual.items.map((i) => i.empId), annual.certs),
+        }}
+        doc={sheet} onDoc={setSheet} onPeriod={onPeriod} filingOf={(k) => filingOf(filings, k, filedPeriodOf(k, periodId, year))} dueOf={dueOf} dueHint={filingMethodHint(method)}
+        draftNote={<DraftNote periodIds={annual.draftPeriodIds} />}
+        body={!shown.ready ? <SkeletonCard what="เอกสารยื่น" /> : <>
+          {sheet && isFiledDoc(sheet) && filedMark(sheet)}
+          {sheet === "pnd1" ? <Pnd1View entity={entity} items={items} emps={emps} monthLabel={monthLabel} />
+            : sheet === "sso110" ? <Sso110View entity={entity} items={items} emps={emps} monthLabel={monthLabel} />
+              : sheet === "pnd1k" ? <><DraftNote periodIds={annual.draftPeriodIds} /><Pnd1kView entity={annual.entity} items={annual.items} emps={annual.emps} yearBE={yearBE} /></>
+                : <Wht50View entity={annual.entity} items={annual.items} emps={annual.emps} yearBE={yearBE} certs={annual.certs} onIssued={annual.load} />}
+        </>}
+      />
+      {active && <>{filed.dialogs}{filed.confirmNode}</>}
+      </>
+    );
+  }
 
   return (
-    <div className="space-y-4">
+    <>
+    {/* ก่อนรู้ว่าเป็นมือถือ (วาดจาก server) — โครงร่างแทนการ์ดจอคอม */}
+    <div className="md:hidden"><SkeletonCard /></div>
+    <div className="space-y-4 max-md:hidden">
       <Card title="เลือกเอกสาร">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Field label="เอกสาร">
@@ -166,6 +226,10 @@ export function FilingTab({ periods, active }: { periods: PeriodRow[]; active: b
         </Empty>
       )}
 
+      {ready && items.length > 0 && isFiledDoc(doc) && <>
+        {filedMark(doc)}
+        {filingMethodHint(method) && <p className="text-xs text-muted">{filingMethodHint(method)}</p>}
+      </>}
       {ready && items.length > 0 && doc === "pnd1" && (
         <Pnd1View entity={entity} items={items} emps={emps} monthLabel={monthLabel} />
       )}
@@ -182,6 +246,8 @@ export function FilingTab({ periods, active }: { periods: PeriodRow[]; active: b
         />
       )}
     </div>
+    {active && <>{filed.dialogs}{filed.confirmNode}</>}
+    </>
   );
 }
 

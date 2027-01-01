@@ -9,14 +9,13 @@ import { IconRefresh } from "@/lib/shared/icons";
 import { SkeletonTable, Button } from "@/lib/shared/page";
 import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
-
-const ACTION_LABEL: Record<string, string> = {
-  SELL_PRODUCT: "ขาย → ผลิต (ตัดสต็อกสุรา)",
-  RECEIVE_REVENUE: "ขาย → บัญชี (รายรับ)",
-};
+import { usePhone } from "@/lib/shared/usePhone";
+import { SYNC_ACTION_LABEL, syncStatus } from "@/lib/sales/syncStatus";
+import { SyncPhone } from "./SyncPhone";
 
 export function SyncHistoryTab({ active }: { active: boolean }) {
   const d = useDateFmt();
+  const phone = usePhone();
   const [rows, setRows] = useState<SyncRow[]>([]);
   // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 200 · รีเฟรช = คงจำนวนที่โหลดไว้
   const [limit, setLimit] = useState<number>(LIST_STEP.syncHistory);
@@ -26,11 +25,11 @@ export function SyncHistoryTab({ active }: { active: boolean }) {
   const [err, setErr] = useState(false);
   const firstLoad = useRef(true);
 
-  function refresh(lim = limit) {
+  function refresh(lim = limit): Promise<void> {
     if (firstLoad.current) setLoading(true);
     setErr(false);
     setMore(true);
-    getSyncHistoryAction(lim)
+    return getSyncHistoryAction(lim)
       .then((d) => {
         setRows(d.rows);
         setHasMore(d.hasMore);
@@ -48,10 +47,18 @@ export function SyncHistoryTab({ active }: { active: boolean }) {
       });
   }
   useEffect(() => {
-    if (active) refresh();
+    if (active) void refresh();
     // กลับเข้าแท็บ = โหลดซ้ำด้วยจำนวนเดิม (refresh อ่าน limit ล่าสุดเอง)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
+
+  const loadMore = <LoadMore shown={rows.length} hasMore={hasMore} step={LIST_STEP.syncHistory} onMore={() => refresh(limit + LIST_STEP.syncHistory)} pending={more} />;
+
+  if (phone) {
+    if (loading) return <SkeletonTable rows={5} cols={2} what="ประวัติ" />;
+    if (err) return <LoadError err onRetry={refresh} what="ประวัติเชื่อมระบบ" />;
+    return <SyncPhone rows={rows} hasMore={hasMore} active={active} more={loadMore} onRefresh={() => refresh()} />;
+  }
 
   return (
     <Card
@@ -82,11 +89,11 @@ export function SyncHistoryTab({ active }: { active: boolean }) {
               {rows.map((r) => (
                 <tr key={r.id} className="border-b">
                   <td className="c-s whitespace-nowrap text-faint">{d.dateTime(r.createdAt)}</td>
-                  <td className="c-t">{ACTION_LABEL[r.action] ?? r.action}</td>
+                  <td className="c-t">{SYNC_ACTION_LABEL[r.action] ?? r.action}</td>
                   <td className="font-mono text-xs text-muted md:whitespace-nowrap">{r.key}</td>
                   <td className="c-a text-center">
                     <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${r.status === "ok" ? "bg-ok-bg text-ok" : r.status === "duplicate" ? "bg-line text-faint" : "bg-crit-bg text-crit"}`}>
-                      {r.status === "ok" ? "สำเร็จ" : r.status === "duplicate" ? "ข้าม (ซ้ำ)" : "ล้มเหลว"}
+                      {syncStatus(r.status).label}
                     </span>
                   </td>
                   <td className="text-muted">{r.message}</td>
@@ -101,7 +108,7 @@ export function SyncHistoryTab({ active }: { active: boolean }) {
               )}
             </tbody>
           </table>
-          <LoadMore shown={rows.length} hasMore={hasMore} step={LIST_STEP.syncHistory} onMore={() => refresh(limit + LIST_STEP.syncHistory)} pending={more} />
+          {loadMore}
         </div>
       )}
     </Card>

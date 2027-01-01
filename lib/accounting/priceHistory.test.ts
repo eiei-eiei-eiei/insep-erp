@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { priceHistoryTotals, singleItemSummary, priceHistoryCapNote, netLine, priceHistoryTable, toTsv, type PriceHistoryRow } from "./priceHistory";
+import { priceHistoryTotals, singleItemSummary, priceHistoryCapNote, netLine, priceHistoryTable, toTsv, priceGroups, priceMove, type PriceHistoryRow } from "./priceHistory";
 
 const r = (itemName: string, quantity: number, totalPrice: number, type = "รายจ่าย"): PriceHistoryRow => ({ itemName, quantity, totalPrice, type });
 
@@ -108,5 +108,24 @@ describe("A29 — ราคาต่อหน่วยสุทธิ + ส่�
     expect(lines).toHaveLength(2);
     expect(lines[1].split("\t")).toHaveLength(12);
     expect(lines[1]).toContain("ข้าว เหนียว");
+  });
+});
+
+describe("จัดกลุ่มตามสินค้า (D251)", () => {
+  const r = (itemName: string, netUnit: number | null, type = "รายจ่าย") => ({ itemName, netUnit, type });
+  const money = (n: number) => n.toFixed(2);
+  it("ชื่อเดียวกันรวมกลุ่ม (ไม่สนตัวพิมพ์/ช่องว่าง) · เทียบล่าสุดกับครั้งก่อน", () => {
+    const g = priceGroups([r("ขวด ", 18.5), r("จุก", 6), r("ขวด", 17.8), r("ขวด", 10)]);
+    expect(g.map((x) => [x.itemName, x.rows.length, x.diff])).toEqual([["ขวด", 3, 0.7], ["จุก", 1, null]]);
+  });
+  it("ซื้อกับขายไม่ปนกัน · ใบเช็คราคา/จำนวน 0 ไม่เอามาเทียบ แต่ยังโชว์ · ฝั่งขายไม่เทียบ", () => {
+    const g = priceGroups([r("A", 99, "เช็คราคา"), r("A", 12), r("A", 200, "รายรับ"), r("A", null), r("A", 10), r("A", 1, "ลดหนี้ขาย"), r("A", 250, "รายรับ")]);
+    expect(g.map((x) => [x.sell, x.rows.length, x.diff])).toEqual([[false, 4, 2], [true, 3, null]]);
+  });
+  it("ข้อความ: แพงขึ้น = เตือน · เทียบไม่ได้ = ไม่พูด", () => {
+    expect(priceMove(0.7, money)).toEqual({ text: "แพงขึ้น 0.70", tone: "warn" });
+    expect(priceMove(-0.7, money)).toEqual({ text: "ถูกลง 0.70", tone: "ok" });
+    expect(priceMove(0, money)?.text).toBe("ราคาเท่าเดิม");
+    expect(priceMove(null, money)).toBeNull();
   });
 });

@@ -153,3 +153,35 @@ export function priceHistoryTable(rows: PriceHistoryExportRow[]): (string | numb
 export function toTsv(table: (string | number)[][]): string {
   return table.map((row) => row.map((c) => String(c).replace(/[\t\r\n]+/g, " ")).join("\t")).join("\r\n");
 }
+
+// ── D251 — จัดกลุ่มตามสินค้าบนมือถือ + ราคาแพงขึ้น/ถูกลง ─────────────────────
+export type PriceGroup<T> = { key: string; itemName: string; /** ของที่ขาย (คนละกลุ่มกับของที่ซื้อ) */ sell: boolean; rows: T[]; /** ราคาซื้อล่าสุด − ครั้งก่อน · null = เทียบไม่ได้ (ซื้อครั้งเดียว/เป็นของที่ขาย) */ diff: number | null };
+
+/**
+ * รับแถวที่เรียงใหม่สุดก่อนแล้ว (ตามที่ server ส่งมา) → กลุ่มต่อสินค้า เรียงตามที่ซื้อ/ขายล่าสุด
+ * 🚨 ซื้อกับขายชื่อเดียวกันแยกกลุ่ม · เทียบเฉพาะราคาที่ซื้อจริง — ใบเช็คราคายังไม่ได้ซื้อ ไม่เอามาเทียบ
+ * · ฝั่งขายไม่เทียบ: "ยอดขายประจำวัน" ลงเป็นบรรทัดเดียวต่อวัน ผลต่างคือยอดขาย ไม่ใช่ราคา
+ */
+export function priceGroups<T extends { itemName: string; type: string; netUnit: number | null }>(rows: readonly T[]): PriceGroup<T>[] {
+  const map = new Map<string, PriceGroup<T>>();
+  for (const r of rows) {
+    const sell = r.type === "รายรับ" || r.type === "ลดหนี้ขาย";
+    const key = `${sell ? "s" : "b"}|${r.itemName.trim().toLowerCase()}`;
+    const g = map.get(key);
+    if (g) g.rows.push(r);
+    else map.set(key, { key, itemName: r.itemName.trim(), sell, rows: [r], diff: null });
+  }
+  for (const g of map.values()) {
+    if (g.sell) continue;
+    const real = g.rows.filter((r) => r.netUnit !== null && r.type !== "เช็คราคา");
+    if (real.length > 1) g.diff = round2(real[0].netUnit! - real[1].netUnit!);
+  }
+  return [...map.values()];
+}
+
+/** ข้อความท้ายหัวกลุ่ม */
+export function priceMove(diff: number | null, money: (n: number) => string): { text: string; tone: "warn" | "ok" | "neutral" } | null {
+  if (diff === null) return null;
+  if (diff === 0) return { text: "ราคาเท่าเดิม", tone: "neutral" };
+  return diff > 0 ? { text: `แพงขึ้น ${money(diff)}`, tone: "warn" } : { text: `ถูกลง ${money(-diff)}`, tone: "ok" };
+}

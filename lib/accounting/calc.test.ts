@@ -598,7 +598,7 @@ describe("D188 — รวม VAT แต่ไม่ติ๊ก VAT: ราค�
   it("🚨 ฟอร์มบันทึก/แก้บิล ส่งชุดเดียวกับที่คิดยอดลง buildItemInputs (อ่านซอร์ส)", async () => {
     const { readFileSync } = await import("node:fs");
     const code = (f: string) => readFileSync(f, "utf8").split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n");
-    for (const f of ["app/(app)/accounting/_components/EntryTab.tsx", "app/(app)/accounting/_components/BillsTab.tsx"]) {
+    for (const f of ["app/(app)/accounting/_components/useEntry.tsx", "app/(app)/accounting/_components/BillsTab.tsx"]) {
       const s = code(f);
       expect(s).toContain("buildItemInputs(amt.calcItems,");
       expect(s).not.toMatch(/buildItemInputs\(items,/);

@@ -3,9 +3,14 @@
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { useCallback, useEffect, useState } from "react";
 import { Card, Field, NumBox, Empty, fmt, LoadError } from "@/lib/shared/ui";
-import { buildPayrollReport, type PayrollReport } from "@/lib/payroll/report";
+import { buildPayrollReport, netByPeriod, type PayrollReport } from "@/lib/payroll/report";
+import { yearBEfromCE } from "@/lib/payroll/filings";
+import { usePhone } from "@/lib/shared/usePhone";
+import { useTopbar } from "@/lib/shared/useTopbar";
+import { PhoneBar } from "./PhoneBar";
+import { YearOverview } from "./ReportPhone";
 import { getPayrollReportAction } from "../read-actions";
-import { SkeletonTable } from "@/lib/shared/page";
+import { SkeletonCard, SkeletonTable } from "@/lib/shared/page";
 import { PeriodCalcReport } from "./PeriodCalcReport";
 import type { EmployeeRow, PeriodRow } from "../data";
 import type { PayrollConfig } from "./PayrollApp";
@@ -35,7 +40,11 @@ export function ReportTab({
   employees: EmployeeRow[];
   periods: PeriodRow[];
 }) {
-  const [view, setViewState] = useState<ReportView>("calc");
+  useTopbar();
+  const phone = usePhone();
+  const [picked, setViewState] = useState<ReportView | null>(null);
+  // มือถือเปิดมาเห็นภาพรวมทั้งปีก่อน (D251) · จอคอมเริ่มที่การคำนวณรายงวดเหมือนเดิม
+  const view = picked ?? (phone ? "year" : "calc");
   // อ่าน ?view= หลัง mount (อ่านตอน render = server กับ client ได้ค่าไม่ตรงกัน)
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get("view");
@@ -49,7 +58,10 @@ export function ReportTab({
   };
 
   return (
-    <div className="space-y-4">
+    <>
+    {/* ก่อนรู้ว่าเป็นมือถือ (วาดจาก server) — โครงร่างแทนจอคอม */}
+    {phone ? null : <div className="md:hidden"><SkeletonCard /></div>}
+    <div className={phone ? "space-y-4" : "space-y-4 max-md:hidden"}>
       <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-card" role="tablist">
         {REPORT_VIEWS.map((v) => (
           <button
@@ -70,17 +82,22 @@ export function ReportTab({
         <PeriodCalcReport config={config} employees={employees} periods={periods} active={active && view === "calc"} />
       </div>
       <div className={view === "year" ? "" : "hidden"}>
-        <YearReport active={active && view === "year"} />
+        <YearReport active={active && view === "year"} periods={periods} phone={phone} />
       </div>
     </div>
+    </>
   );
 }
 
 /** สรุปทั้งปี (ของเดิมของแท็บรายงาน) */
-function YearReport({ active }: { active: boolean }) {
+function YearReport({ active, periods, phone }: { active: boolean; periods: PeriodRow[]; phone: boolean }) {
   const { entityId } = useScreenEntity();
   const [year, setYear] = useState(new Date().getFullYear());
   const [report, setReport] = useState<PayrollReport | null>(null);
+  const [months, setMonths] = useState<ReturnType<typeof netByPeriod>>([]);
+  // มือถือเลื่อนได้เฉพาะปีที่มีงวด (และปีนี้) — จอคอมพิมพ์ปีเองเหมือนเดิม
+  const years = [...new Set([new Date().getFullYear(), ...periods.map((p) => p.year)])].sort((a, b) => b - a);
+  const at = years.indexOf(year);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState(false);
 
@@ -90,6 +107,7 @@ function YearReport({ active }: { active: boolean }) {
     getPayrollReportAction(entityId, y)
       .then((src) => {
         setReport(buildPayrollReport(src));
+        setMonths(netByPeriod(src));
         setLoading(false);
       })
       .catch(() => {
@@ -106,7 +124,14 @@ function YearReport({ active }: { active: boolean }) {
 
   return (
     <div className="space-y-4">
-      <Card title="เลือกปี">
+      {phone ? (
+        <PhoneBar
+          what="ปี"
+          label={`ปี ${yearBEfromCE(year)}`}
+          onOlder={at < years.length - 1 ? () => setYear(years[at + 1]) : null}
+          onNewer={at > 0 ? () => setYear(years[at - 1]) : null}
+        />
+      ) : <Card title="เลือกปี">
         <div className="max-w-[10rem]">
           <Field label="ปี (ค.ศ.)">
             <NumBox value={year} onChange={(v) => setYear(v === "" ? new Date().getFullYear() : v)} />
@@ -116,18 +141,19 @@ function YearReport({ active }: { active: boolean }) {
         <p className="mt-2 text-xs text-faint">
           ตัวเลขมาจากงวดที่<b>กดคำนวณ &amp; บันทึกแล้ว</b> — งวดร่างที่ยังไม่บันทึกจะไม่โผล่
         </p>
-      </Card>
+      </Card>}
 
       {loading && <SkeletonTable rows={5} cols={6} what="รายงานเงินเดือน" />}
       <LoadError err={err} onRetry={() => load(year)} what="รายงานเงินเดือน" />
 
       {!loading && report && report.rows.length === 0 && (
-        <Empty>— ปี {year} ยังไม่มีงวดที่บันทึกไว้ —</Empty>
+        <Empty>— ปี {phone ? yearBEfromCE(year) : year} ยังไม่มีงวดที่บันทึกไว้ —</Empty>
       )}
 
       {!loading && report && report.rows.length > 0 && (
         <>
-          <Card title={`สรุปทั้งบริษัท ปี ${year}`}>
+          {phone && <YearOverview year={year} net={report.total.net} months={months} />}
+          <Card title={`สรุปทั้งบริษัท ปี ${phone ? yearBEfromCE(year) : year}`}>
             <div className="overflow-x-auto">
               <table className="tbl">
                 <thead>
@@ -211,6 +237,7 @@ function YearReport({ active }: { active: boolean }) {
               </table>
             </div>
           </Card>
+          {phone && <p className="px-1 text-xs text-muted">นับเฉพาะงวดที่กดคำนวณและบันทึกแล้ว</p>}
         </>
       )}
     </div>

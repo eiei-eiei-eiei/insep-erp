@@ -20,7 +20,7 @@ import { IconPlus } from "@/lib/shared/icons";
 import { ListCard } from "@/lib/shared/listCard";
 import { Button } from "@/lib/shared/page";
 import { Badge, Empty, TextBtn, fmt } from "@/lib/shared/ui";
-import { FilterStrip } from "./PhoneBits";
+import { FilterStrip } from "@/lib/shared/phoneBits";
 import { PlaceSheet, ReceiveSheet, WasteSheet } from "./StockSheets";
 
 /** ทั้งหมด · ใกล้หมด · เลิกใช้ · จุดเก็บ ("p:" = ยังไม่ตั้ง) */

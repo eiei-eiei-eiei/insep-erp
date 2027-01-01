@@ -204,8 +204,10 @@ describe("⑤ บัญชี (Q3) — ตั้งต้นตามแถบ�
   });
   it("ฟอร์มบันทึกกันบิลหมวดรับวัตถุดิบที่ไม่ใช่กิจการบนแถบบน (บอกบนจอ + validate)", () => {
     const entry = stripTs(read("app/(app)/accounting/_components/EntryTab.tsx"));
-    expect(entry).toMatch(/forwardEntityError\(isCost, effEntity, screenEntityId\)/);
-    expect(entry).toMatch(/if \(forwardErr\) return \{ text: forwardErr/);
+    // D251 — สมองของฟอร์มแยกไป useEntry (จอคอม + มือถือใช้ร่วม)
+    const hook = stripTs(read("app/(app)/accounting/_components/useEntry.tsx"));
+    expect(hook).toMatch(/forwardEntityError\(isCost, effEntity, screenEntityId\)/);
+    expect(hook).toMatch(/if \(forwardErr\) return \{ text: forwardErr/);
     expect(entry).toMatch(/\{forwardErr && <span/);
   });
 });

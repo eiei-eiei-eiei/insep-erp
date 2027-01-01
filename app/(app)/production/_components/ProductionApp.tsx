@@ -91,25 +91,25 @@ export function ProductionApp({
       {visited.has("กระดาน batch") && (
         <div className={show("กระดาน batch")}><BoardTab active={tab === "กระดาน batch"} onOpen={openBatch} canWrite={canWrite} /></div>
       )}
-      {visited.has("วัตถุดิบ") && <div className={show("วัตถุดิบ")}><MaterialTab materials={materials} canWrite={canWrite} /></div>}
+      {visited.has("วัตถุดิบ") && <div className={show("วัตถุดิบ")}><MaterialTab active={tab === "วัตถุดิบ"} materials={materials} canWrite={canWrite} /></div>}
       {visited.has("ลงหมัก") && (
-        <div className={show("ลงหมัก")}><FermentTab materials={materials} containers={containers} products={products} canWrite={canWrite} /></div>
+        <div className={show("ลงหมัก")}><FermentTab active={tab === "ลงหมัก"} materials={materials} containers={containers} products={products} canWrite={canWrite} /></div>
       )}
-      {visited.has("ติดตามหมัก") && <div className={show("ติดตามหมัก")}><MonitorTab pending={pending} batch={batch} onBatchChange={setBatch} canWrite={canWrite} /></div>}
-      {visited.has("กลั่น") && <div className={show("กลั่น")}><DistillTab pending={pending} batch={batch} onBatchChange={setBatch} canWrite={canWrite} canConfig={can(role, "prod.config")} /></div>}
+      {visited.has("ติดตามหมัก") && <div className={show("ติดตามหมัก")}><MonitorTab active={tab === "ติดตามหมัก"} pending={pending} batch={batch} onBatchChange={setBatch} onOpen={openBatch} canWrite={canWrite} /></div>}
+      {visited.has("กลั่น") && <div className={show("กลั่น")}><DistillTab active={tab === "กลั่น"} pending={pending} batch={batch} onBatchChange={setBatch} canWrite={canWrite} canConfig={can(role, "prod.config")} /></div>}
       {visited.has("กลั่นซ้ำ") && (
-        <div className={show("กลั่นซ้ำ")}><RedistillTab products={products} materials={materials} canWrite={canWrite} /></div>
+        <div className={show("กลั่นซ้ำ")}><RedistillTab active={tab === "กลั่นซ้ำ"} products={products} materials={materials} canWrite={canWrite} /></div>
       )}
-      {visited.has("ปรุง/ปรับดีกรี") && <div className={show("ปรุง/ปรับดีกรี")}><DiluteTab products={products} canWrite={canWrite} /></div>}
+      {visited.has("ปรุง/ปรับดีกรี") && <div className={show("ปรุง/ปรับดีกรี")}><DiluteTab active={tab === "ปรุง/ปรับดีกรี"} products={products} canWrite={canWrite} /></div>}
       {visited.has("รินน้ำสุราแช่") && (
-        <div className={show("รินน้ำสุราแช่")}><DrawTab products={products} pending={pending} batch={batch} onBatchChange={setBatch} canWrite={canWrite} /></div>
+        <div className={show("รินน้ำสุราแช่")}><DrawTab active={tab === "รินน้ำสุราแช่"} products={products} pending={pending} batch={batch} onBatchChange={setBatch} canWrite={canWrite} /></div>
       )}
-      {visited.has("บรรจุ/จ่าย") && <div className={show("บรรจุ/จ่าย")}><ProductTab products={products} canWrite={canWrite} /></div>}
-      {visited.has("ประวัติ/เทียบ") && <div className={show("ประวัติ/เทียบ")}><HistoryTab products={products} /></div>}
-      {visited.has("สต็อก") && <div className={show("สต็อก")}><StockTab stock={stock} stockCheck={stockCheck} role={role} /></div>}
+      {visited.has("บรรจุ/จ่าย") && <div className={show("บรรจุ/จ่าย")}><ProductTab active={tab === "บรรจุ/จ่าย"} products={products} stock={stock} canWrite={canWrite} /></div>}
+      {visited.has("ประวัติ/เทียบ") && <div className={show("ประวัติ/เทียบ")}><HistoryTab active={tab === "ประวัติ/เทียบ"} products={products} /></div>}
+      {visited.has("สต็อก") && <div className={show("สต็อก")}><StockTab active={tab === "สต็อก"} stock={stock} products={products} stockCheck={stockCheck} role={role} /></div>}
       {visited.has("รายงานสรรพสามิต") && <div className={show("รายงานสรรพสามิต")}><ExciseTab active={tab === "รายงานสรรพสามิต"} role={role} /></div>}
       {visited.has("จัดการข้อมูล") && (
-        <div className={show("จัดการข้อมูล")}><MasterTab materials={materials} containers={containers} products={products} /></div>
+        <div className={show("จัดการข้อมูล")}><MasterTab active={tab === "จัดการข้อมูล"} canWrite={canWrite} materials={materials} containers={containers} products={products} /></div>
       )}
     </div>
     </ScreenEntityProvider>

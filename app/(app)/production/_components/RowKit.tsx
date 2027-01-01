@@ -3,7 +3,7 @@
 /** ชิ้นส่วนร่วมของรายการในหน้าผลิต (D244 รอบ 3) — ปุ่มท้ายแถวจอคอม · ฟอร์มแก้ในการ์ดมือถือ · การ์ดค่าระหว่างกลั่น */
 import { TextBtn } from "@/lib/shared/ui";
 import { Button } from "@/lib/shared/page";
-import { ListCard, type CardAction } from "@/lib/shared/listCard";
+import type { CardAction } from "@/lib/shared/listCard";
 
 /** ปุ่มไอคอนท้ายแถวตารางจอคอม — วาดจากลิสต์เดียวกับปุ่มปัด/⋮ */
 export function LogBtns({ actions, className = "" }: { actions: CardAction[]; className?: string }) {
@@ -38,24 +38,3 @@ export type Reading = {
   id: number; pot_no: number; phase: string | null; abv_obs: number | null; temp_spirit: number | null;
   abv20: number | null; cum_vol: number | null; ferm_charge: number | null;
 };
-/** ค่าระหว่างกลั่นบนมือถือ (แท็บกลั่น + กลั่นซ้ำ) — บอกเฉพาะค่าที่กรอกไว้ */
-export function ReadingCards<R extends Reading>({ rows, actionsOf }: { rows: R[]; actionsOf: (r: R) => CardAction[] }) {
-  return (
-    <div>
-      {rows.map((r, i) => (
-        <ListCard key={r.id} flat hint={i === 0}
-          title={`หม้อ ${r.pot_no}${r.phase ? ` · ${r.phase}` : ""}`}
-          amount={r.abv20 == null ? undefined : `${r.abv20}°`}
-          meta={r.abv20 == null ? undefined : <span className="text-xs text-faint">@20°C</span>}
-          sub={[
-            r.abv_obs != null && `ดีกรีอ่าน ${r.abv_obs}`,
-            r.temp_spirit != null && `${r.temp_spirit}°C`,
-            r.cum_vol != null && `สะสม ${r.cum_vol} ล.`,
-            r.ferm_charge != null && `เข้าหม้อ ${r.ferm_charge} ล.`,
-          ].filter(Boolean).join(" · ") || "—"}
-          actions={actionsOf(r)}
-        />
-      ))}
-    </div>
-  );
-}

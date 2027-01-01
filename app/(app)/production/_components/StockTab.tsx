@@ -3,7 +3,9 @@
 import { can, capHolderText, type Role } from "@/lib/shared/roles";
 import { recomputeStockAction } from "../actions";
 import { Card, useSaver } from "./ui";
-import type { StockRow } from "./types";
+import type { Product, StockRow } from "./types";
+import { Faces } from "./ProdBits";
+import { StockPhone } from "./StockPhone";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { Button } from "@/lib/shared/page";
@@ -17,7 +19,8 @@ const TONE_CLASS: Record<StatusTone, string> = {
   danger: "text-crit font-semibold",
 };
 
-export function StockTab({ stock, stockCheck, role }: { stock: StockRow[]; stockCheck: StockCheckRead; role: Role }) {
+/** สมองของแท็บสต็อก — จอคอมกับมือถือใช้ก้อนเดียวกัน (D251) */
+function useStock(stockCheck: StockCheckRead, role: Role) {
   const d = useDateFmt();
   const { entityId } = useScreenEntity();
   // D225 (Q3) — ตัวแทนเมลเตือนเมื่อ cron แดง ที่ Vercel Hobby ไม่มี: ไม่ได้ทำงาน/ล้ม/เจอเพี้ยน เห็นบนจอนี้
@@ -25,25 +28,34 @@ export function StockTab({ stock, stockCheck, role }: { stock: StockRow[]; stock
   const { pending, run, setMsg } = useSaver();
   // ด่านจริงอยู่ใน recompute_stock_product (0074 · D99) — ตรงนี้แค่ไม่ปล่อยให้กดแล้วค่อยเจอ error
   const mayRepair = can(role, "prod.write");
+  return {
+    auto, toneClass: TONE_CLASS[auto.tone], pending, mayRepair,
+    // D227 — บอกก่อน/หลังว่าเจอไม่ตรงกี่รายการ (ประโยคตัดสินใน lib · เหลืองเมื่อยังเหลือ)
+    recompute: () => run(() => recomputeStockAction(), "", (data) => setMsg(recomputeResultMessage(data))),
+    why: mayRepair ? null : `คำนวณสต็อกใหม่ได้เฉพาะ ${capHolderText("prod.write")} — บทบาทนี้ดูยอดได้อย่างเดียว`,
+  };
+}
+export type Stock = ReturnType<typeof useStock>;
 
+export function StockTab({ active, stock, products, stockCheck, role }: { active: boolean; stock: StockRow[]; products: Product[]; stockCheck: StockCheckRead; role: Role }) {
+  const f = useStock(stockCheck, role);
+  return <Faces phone={<StockPhone active={active} stock={stock} products={products} canWrite={f.mayRepair} f={f} />} desk={<StockDesk stock={stock} f={f} />} />;
+}
+
+function StockDesk({ stock, f }: { stock: StockRow[]; f: Stock }) {
+  const d = useDateFmt();
+  const { auto, pending, mayRepair } = f;
   return (
     <Card title="สต็อกขวดคงเหลือ">
-      <p className={`mb-3 text-sm ${TONE_CLASS[auto.tone]}`}>{auto.text}</p>
+      <p className={`mb-3 text-sm ${f.toneClass}`}>{auto.text}</p>
       <div className="mb-3">
         <Button tone="secondary"
           type="button"
           disabled={pending || !mayRepair}
-          onClick={() =>
-            // D227 — บอกก่อน/หลังว่าเจอไม่ตรงกี่รายการ (ประโยคตัดสินใน lib · เหลืองเมื่อยังเหลือ)
-            run(() => recomputeStockAction(), "", (data) => setMsg(recomputeResultMessage(data)))
-          }>
+          onClick={f.recompute}>
           {pending ? "กำลังคำนวณ…" : "คำนวณสต็อกใหม่ (recompute)"}
         </Button>
-        {!mayRepair && (
-          <p className="mt-2 text-sm text-warn">
-            คำนวณสต็อกใหม่ได้เฉพาะ {capHolderText("prod.write")} — บทบาทนี้ดูยอดได้อย่างเดียว
-          </p>
-        )}
+        {f.why && <p className="mt-2 text-sm text-warn">{f.why}</p>}
       </div>
       {stock.length === 0 ? (
         <p className="text-sm text-faint">ยังไม่มีข้อมูลสต็อก</p>

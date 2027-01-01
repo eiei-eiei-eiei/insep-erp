@@ -26,6 +26,7 @@
  */
 
 import { formatMonthThai } from "../shared/format";
+import type { FilingMethod } from "../shared/filingMethod";
 import {
   DUE_STAGES,
   nextMonth,
@@ -88,8 +89,8 @@ export function dueDateOf(kind: TaxKind, period: string): DueDates {
 
 // ── วิธียื่นแบบ ───────────────────────────────────────────────────────────────
 
-export const FILING_METHODS = ["paper", "efiling"] as const;
-export type FilingMethod = (typeof FILING_METHODS)[number];
+// ★ D251 — ตัวค่า/ตัวอ่านย้ายไป lib/shared (เงินเดือนใช้ด้วย) · re-export ให้ที่เรียกเดิมไม่ต้องแก้
+export { FILING_METHODS, toFilingMethod, type FilingMethod } from "../shared/filingMethod";
 
 export const FILING_METHOD_LABEL: Record<FilingMethod, string> = {
   paper: "ยื่นกระดาษ (สรรพากรพื้นที่)",
@@ -98,16 +99,6 @@ export const FILING_METHOD_LABEL: Record<FilingMethod, string> = {
 
 /** ไม่ได้ตั้ง = ใช้กำหนดของกระดาษ ซึ่งมาก่อนเสมอ (เตือนเร็วไปดีกว่าเตือนช้า) */
 export const DEFAULT_FILING_METHOD: FilingMethod = "paper";
-
-/**
- * แปลงค่าที่อ่านจาก DB → วิธียื่น · **คืน null เมื่อยังไม่ได้ตั้ง**
- * 🚨 ห้ามให้ชั้นข้อมูลเติมค่าปริยายเงียบ ๆ — หน้าจอกับข้อความเตือนต้องรู้ว่า
- *    "ยังไม่ได้ตั้ง" เพื่อบอกผู้ใช้ (ค่าปริยายที่มองไม่เห็น = กับดัก D80)
- */
-export function toFilingMethod(v: unknown): FilingMethod | null {
-  const s = String(v ?? "").trim();
-  return (FILING_METHODS as readonly string[]).includes(s) ? (s as FilingMethod) : null;
-}
 
 /** วิธีที่ *มีผลจริง* ตอนคิดวัน (null → ค่าปริยาย) */
 export function effectiveMethod(m: FilingMethod | null): FilingMethod {

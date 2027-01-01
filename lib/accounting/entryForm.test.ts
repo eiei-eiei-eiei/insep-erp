@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
-import { taxDateOnNoChange, taxDateOnTxDateChange, shouldRefreshDraftDate, sellerHasNoTaxId } from "./entryForm";
+import { taxDateOnNoChange, taxDateOnTxDateChange, shouldRefreshDraftDate, sellerHasNoTaxId, addDaysISO, entryDockText, entryLacks, fillFromLastBill, fillText, pastItems, type FillField } from "./entryForm";
 
 describe("D114 — วันที่ใบกำกับตามเลขที่ใบกำกับ", () => {
   it("กรอกเลข ขณะวันที่ว่าง → ใช้วันที่รายการ", () => {
@@ -74,3 +75,67 @@ describe("sellerHasNoTaxId — ผู้ขายไม่มีเลขภา�
   });
 });
 
+
+describe("D251 — หน้าบันทึกบนมือถือ", () => {
+  const ok = { entity: true, type: "รายจ่าย", advanceFor: false, category: true, account: true, unpaid: false, hasItems: true };
+  it("สิ่งที่ยังขาด = เงื่อนไขเดียวกับตอนกดบันทึก", () => {
+    expect(entryLacks(ok)).toEqual([]);
+    expect(entryLacks({ ...ok, category: false, account: false, hasItems: false })).toEqual(["หมวดหมู่", "บัญชี", "รายการ"]);
+    expect(entryLacks({ ...ok, account: false, unpaid: true })).toEqual([]); // ตั้งค้าง = เติมบัญชีตอนชำระ
+    expect(entryLacks({ ...ok, type: "รายรับ", account: false })).toEqual([]);
+    expect(entryLacks({ ...ok, type: "สำรองจ่าย" })).toEqual(["กิจการที่จ่ายแทน"]);
+    expect(entryLacks({ ...ok, type: "เช็คราคา", category: false, account: false })).toEqual([]);
+    expect(entryLacks({ ...ok, type: "เช็คราคา", hasItems: false })).toEqual(["ชื่อรายการ"]);
+    expect(entryLacks({ ...ok, entity: false, category: false })).toEqual(["กิจการ"]);
+  });
+  it("🚨 เงื่อนไขใน validate() ของ useEntry ยังเป็นชุดนี้ — แก้ข้างเดียว = ปุ่มกดได้แต่บันทึกไม่ผ่าน", () => {
+    const s = readFileSync("app/(app)/accounting/_components/useEntry.tsx", "utf8");
+    for (const c of ["if (!effEntity)", "if (isAdvance && !effAdvanceFor)", "if (!category)", 'if (!isApAr && !isInst && !accountName && type !== "รายรับ")', "items.every((it) => !hasContent(it, effVatMode))"]) expect(s).toContain(c);
+  });
+  it("แถบล่าง: ขาดอะไรก่อน → ที่มาของยอด", () => {
+    const p = { lacks: [], type: "รายจ่าย", count: 2, vat: "7.00", wht: "3.00", hasVat: true, hasWht: true };
+    expect(entryDockText({ ...p, lacks: ["หมวดหมู่", "รายการ"] })).toBe("ยังขาด หมวดหมู่ · รายการ");
+    expect(entryDockText(p)).toBe("VAT 7.00 · หัก 3.00 · แตะดูที่มา");
+    expect(entryDockText({ ...p, hasVat: false, hasWht: false })).toBe("2 รายการ · แตะดูที่มา");
+    expect(entryDockText({ ...p, type: "เช็คราคา" })).toBe("2 รายการ");
+  });
+  it("บวก/ลบวัน ข้ามเดือนข้ามปี · วันที่ว่างไม่พัง", () => {
+    expect(addDaysISO("2026-12-30", 7)).toBe("2027-01-06");
+    expect(addDaysISO("2026-03-01", -1)).toBe("2026-02-28");
+    expect(addDaysISO("", 7)).toBe("");
+  });
+
+  const it1 = (itemName: string, exVat: number) => ({ itemName, itemCategory: "", itemJob: "", exVat, inVat: exVat });
+  const bill = (type: string, over: object = {}) => ({ type, date: "2026-12-20", category: "ค่าขนส่ง", accountName: "บัญชี ก", vatAmount: 7, whtRate: 1, items: [] as ReturnType<typeof it1>[], ...over });
+  it("ของที่เคยซื้อ: ชื่อละตัว ราคาครั้งล่าสุด · ตัดที่อยู่ในบิล · ไม่ปนราคาที่แค่ถามหรือฝั่งขาย", () => {
+    const bills = [bill("เช็คราคา", { items: [it1("ขวด", 1)] }), bill("รายรับ", { items: [it1("สุรา", 300)] }), bill("รายจ่าย", { items: [it1("ขวด", 12), it1("ฝา", 2)] }), bill("สำรองจ่าย", { items: [it1("ขวด", 10), it1("กล่อง", 5), it1(" ", 9)] })];
+    expect(pastItems(bills, "รายจ่าย", ["ฝา "]).map((x) => [x.itemName, x.exVat])).toEqual([["ขวด", 12], ["กล่อง", 5]]);
+    expect(pastItems(bills, "รายรับ", []).map((x) => x.itemName)).toEqual(["สุรา"]);
+    expect(pastItems(bills, "เช็คราคา", [])[0]).toMatchObject({ itemName: "ขวด", exVat: 1 });
+  });
+  const o = { type: "รายจ่าย", accounts: ["บัญชี ก", "บัญชี ข"], vatAllowed: true, skip: [] as FillField[] };
+  it("เติมจากบิลล่าสุด: หมวด บัญชี VAT หัก ณ ที่จ่าย — ไม่มีรายการ/ยอดติดมา", () => {
+    const f = fillFromLastBill([bill("รายจ่าย")], o);
+    expect(f).toEqual({ date: "2026-12-20", category: "ค่าขนส่ง", accountName: "บัญชี ก", hasVat: true, whtRate: 1 });
+    expect(fillText(f!, "20/12/2569")).toBe("เติม หมวดหมู่ · บัญชี · VAT 7% · หัก ณ ที่จ่าย 1% จากบิลล่าสุด 20/12/2569 แล้ว");
+  });
+  it("🚨 ไม่ทับช่องที่ผู้ใช้เลือกเองแล้ว · เลือกครบทุกช่อง = ไม่เติมเลย", () => {
+    expect(fillFromLastBill([bill("รายจ่าย")], { ...o, skip: ["category", "vat"] })).toEqual({ date: "2026-12-20", accountName: "บัญชี ก", whtRate: 1 });
+    expect(fillFromLastBill([bill("รายจ่าย")], { ...o, skip: ["category", "account", "vat", "wht"] })).toBeNull();
+  });
+  it("บิลค้างไม่มีบัญชี → ใช้บัญชีของบิลก่อนหน้า · บัญชีที่ปิดใช้/คนละประเภทไม่เอา", () => {
+    expect(fillFromLastBill([bill("รายจ่าย", { accountName: "" }), bill("รายจ่าย", { accountName: "ปิดแล้ว" }), bill("สำรองจ่าย", { accountName: "บัญชี ข" })], o)?.accountName).toBeUndefined();
+    expect(fillFromLastBill([bill("รายจ่าย", { accountName: "" }), bill("รายจ่าย", { accountName: "บัญชี ข" })], o)?.accountName).toBe("บัญชี ข");
+  });
+  it("คนละฝั่ง (รับ/จ่าย) · เช็คราคา · ไม่มีบิล = ไม่เติม", () => {
+    expect(fillFromLastBill([bill("รายรับ")], o)).toBeNull();
+    expect(fillFromLastBill([bill("รายจ่าย")], { ...o, type: "เช็คราคา" })).toBeNull();
+    expect(fillFromLastBill([], o)).toBeNull();
+  });
+  it("กิจการไม่จด VAT ไม่เติม VAT · บิลก่อนไม่มีภาษี = ล้างค่าที่ค้างจากคู่ค้าคนก่อน แต่ไม่ต้องบอก", () => {
+    expect(fillFromLastBill([bill("รายจ่าย")], { ...o, vatAllowed: false })?.hasVat).toBe(false);
+    const f = fillFromLastBill([bill("รายจ่าย", { vatAmount: 0, whtRate: 0 })], { ...o, skip: ["category", "account"] })!;
+    expect(f).toEqual({ date: "2026-12-20", hasVat: false, whtRate: 0 });
+    expect(fillText(f, "x")).toBeNull();
+  });
+});

@@ -16,6 +16,8 @@ import type {
   PayVariable,
   PayrollSettings,
 } from "@/lib/payroll/types";
+import { FILED_DOCS, type DocFiling } from "@/lib/payroll/filingTasks";
+import { toFilingMethod, type FilingMethod } from "@/lib/shared/filingMethod";
 
 /**
  * ข้อมูลของโมดูลเงินเดือน
@@ -182,6 +184,26 @@ export async function getPeriods(entityId: string): Promise<PeriodRow[]> {
     .order("period_id", { ascending: false })
     .limit(36), "รายชื่องวดเงินเดือน");
   return (data ?? []).map(toPeriod);
+}
+
+/** วิธียื่นของกิจการ (ตั้งค่า → กิจการ · D95) — ใช้บอกกำหนดยื่น · null = ยังไม่ได้ตั้ง */
+export async function getFilingMethod(entityId: string): Promise<FilingMethod | null> {
+  const supabase = await createClient();
+  const row = mustRead<{ filing_method: string | null }>(await supabase.from("entities").select("filing_method").eq("entity_id", entityId).maybeSingle(), "วิธียื่นแบบของกิจการ");
+  return toFilingMethod(row?.filing_method);
+}
+
+/** เอกสารเงินเดือนที่บันทึกว่ายื่นแล้ว (0146) — แถวที่ถอนแล้วไม่นับ · อ่านไม่ได้ต้องฟ้อง ไม่ใช่ "ยังไม่ยื่น" */
+export async function getDocFilings(entityId: string): Promise<DocFiling[]> {
+  const supabase = await createClient();
+  const rows = mustRead(await supabase
+    .from("tax_filings")
+    .select("kind, period, filed_on")
+    .eq("entity_id", entityId)
+    .in("kind", [...FILED_DOCS])
+    .is("reopened_at", null)
+    .order("id", { ascending: false }), "สถานะการยื่นเอกสารเงินเดือน");
+  return (rows ?? []).map((r) => ({ kind: r.kind as DocFiling["kind"], period: String(r.period), filedOn: (r.filed_on as string | null) ?? null }));
 }
 
 /**

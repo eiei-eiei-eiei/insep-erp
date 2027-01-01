@@ -48,5 +48,7 @@ export function salesProductionText(hasProduction: boolean): SalesProductionText
 export function menuCategoryOptions(hasProduction: boolean, current?: string): { value: string; label: string }[] {
   const out = [{ value: "ทั่วไป", label: "ทั่วไป (ตัดสต็อกคลัง)" }];
   if (hasProduction || current === "สุรา") out.unshift({ value: "สุรา", label: "สุรา (ตัดสต็อกผลิต)" });
+  // หมวดอื่นจากข้อมูลเดิม (ไม่มี CHECK ในฐาน) — เดิมจอโชว์เป็น "สุรา" ทั้งที่ค่าจริงเป็นอีกหมวด (D251)
+  if (current && !out.some((o) => o.value === current)) out.push({ value: current, label: current });
   return out;
 }

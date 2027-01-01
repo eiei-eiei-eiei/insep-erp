@@ -1,11 +1,16 @@
 "use client";
 
 import { getBillDetailAction } from "../actions";
-import { billInfoRows, type BillInfoTx } from "@/lib/accounting/billInfo";
+import { billCardText, billInfoRows, billSheetRows, type BillInfoTx } from "@/lib/accounting/billInfo";
+import { advanceStatusLabel } from "@/lib/accounting/advance";
+import { AMOUNT_DIR_CLASS, billAmount, billCardStatus } from "@/lib/accounting/rowActions";
 import { entityLabel } from "@/lib/shared/entityWorkspace";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { Modal, ModalCancel } from "@/lib/shared/ui";
-import { SkeletonText } from "@/lib/shared/page";
+import type { CardAction } from "@/lib/shared/listCard";
+import { Button, SkeletonText } from "@/lib/shared/page";
+import { BIG, InfoLine, Row } from "@/lib/shared/phoneBits";
+import { Lab, SumLine } from "./phoneParts";
 import { LoadError, fmt, useRead } from "./ui";
 import type { Entity } from "./types";
 
@@ -53,6 +58,64 @@ export function BillDetailModal({ txId, entities, onClose }: { txId: string; ent
       <LoadError err={err} onRetry={reload} what="บิล" />
       {data?.tx ? <BillDetailBody detail={data} entities={entities} />
         : data ? <p className="text-sm text-warn">ไม่พบบิลนี้ — รีเฟรชหน้าแล้วลองใหม่</p>
+        : err ? null : <SkeletonText lines={5} />}
+    </Modal>
+  );
+}
+
+/**
+ * แผ่นดูบิล 1 ใบบนมือถือ (D251) — ยอดใหญ่ · รายการ · ที่มาของยอด · ข้อมูลที่เหลือ
+ * `actions` = ปุ่มชุดเดียวกับการ์ดในรายการ (ไม่ส่ง = ดูอย่างเดียว เช่นเปิดจาก statement)
+ */
+export function BillSheet({ txId, entities, actions = [], onClose }: { txId: string; entities: Entity[]; actions?: CardAction[]; onClose: () => void }) {
+  const d = useDateFmt();
+  const { data, err, reload } = useRead(() => getBillDetailAction(txId), [txId]);
+  const tx = data?.tx;
+  const { money, info } = billSheetRows(tx ? billInfoRows(tx as BillInfoTx, {
+    money: fmt, date: d.date, entityText: entities.length > 1 && tx.entity_id ? entityLabel(entities, tx.entity_id) : "",
+  }) : []);
+  const amt = tx ? billAmount(tx, fmt) : null;
+  const act = (k: string) => actions.find((a) => a.key === k && !a.reason);
+  const go = (a: CardAction) => () => { if (a.key !== "again") onClose(); a.onClick(); };
+  // บิลจากค้นบิล = แก้ไข + ทำบิลแบบนี้อีก · จากลูกหนี้-เจ้าหนี้ = ชำระ
+  const edit = act("edit") ?? act("meta"), main = act("again") ?? act("settle");
+  /** บิลที่ล็อก: บอกเหตุผลบนแผ่น (ปุ่มที่กดได้เหลือแค่ แก้หมวด/บัญชี) */
+  const lock = actions.find((a) => a.key === "edit" || a.key === "void")?.reason;
+  const status = tx ? [billCardStatus(tx), advanceStatusLabel(tx.type, (tx as { advance_status?: string | null }).advance_status)].filter(Boolean).join(" · ") : "";
+  return (
+    <Modal
+      title={tx ? billCardText(tx as BillInfoTx).title : "รายละเอียดบิล"}
+      onClose={onClose}
+      footer={edit || main ? (
+        <>
+          {edit && <Button className={main ? "min-h-[48px] px-5 text-base" : BIG} disabled={edit.disabled} onClick={go(edit)}>{edit.label}</Button>}
+          {main && <Button tone="primary" className={BIG} pending={main.disabled} pendingText="กำลังเปิด…" onClick={go(main)}>{main.label}</Button>}
+        </>
+      ) : undefined}
+    >
+      <LoadError err={err} onRetry={reload} what="บิล" />
+      {tx && amt ? (
+        <>
+          <div className="pb-3 text-center">
+            <div className="text-sm text-muted">{tx.type} · {d.date(tx.transaction_date)}</div>
+            <div className={`tnum text-3xl font-bold ${AMOUNT_DIR_CLASS[amt.dir ?? "none"] || "text-ink"}`}>{amt.text}</div>
+            {status && <div className="mt-1 text-sm font-medium text-warn">{status}</div>}
+          </div>
+          {lock && <p className="mb-3 rounded-xl border border-line bg-raised p-3 text-sm text-muted">{lock}</p>}
+          {data.items.length > 0 && (
+            <div className="mb-3">
+              <Lab>รายการ</Lab>
+              {data.items.map((it) => (
+                <Row key={it.item_id as string} title={(it.item_name as string) || "-"} amount={fmt(it.total_price as number)}
+                  sub={[`${Number(it.quantity).toLocaleString("en-US")} × ${fmt(it.ex_vat as number)}${Number(tx.vat_amount) > 0 ? " ก่อน VAT" : ""}`, it.item_category as string, it.item_job as string].filter(Boolean).join(" · ")} />
+              ))}
+            </div>
+          )}
+          <div className="border-t border-line">{money.map((r) => <SumLine key={r.k} k={r.k} v={r.v} bold={r.k === "สุทธิ" || r.k === "ยอดโอน"} />)}</div>
+          <InfoLine label="เลขที่บิล">{tx.tx_id}</InfoLine>
+          {info.map((r) => <InfoLine key={r.k} label={r.k}>{r.v}</InfoLine>)}
+        </>
+      ) : data ? <p className="text-sm text-warn">ไม่พบบิลนี้ — รีเฟรชหน้าแล้วลองใหม่</p>
         : err ? null : <SkeletonText lines={5} />}
     </Modal>
   );

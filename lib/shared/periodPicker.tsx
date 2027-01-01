@@ -31,7 +31,11 @@ const STEP_UNIT: Record<"day" | "month" | "year", string> = { day: "วัน", 
  * ค่าของตัวเลือก + ช่วงวันที่ที่ได้ · `clampToToday` = ตัดปลายช่วงไม่ให้เกินวันนี้ (บาร์ · เทียบ ▲▼ ยาวเท่ากัน)
  */
 export function usePeriod(today: string, opts: { initial?: PeriodKind; clampToToday?: boolean } = {}) {
-  const [value, setValue] = useState<PeriodValue>(() => initialPeriod(today, opts.initial ?? "month"));
+  const initial = opts.initial ?? "month";
+  const [opened] = useState(today);
+  // null = ผู้ใช้ยังไม่ได้เลือกเอง ⇒ ตามค่าตั้งต้น (จอที่ตั้งต้นต่างกันบนมือถือ: `usePhone` เพิ่งรู้หลังวาดครั้งแรก)
+  const [picked, setValue] = useState<PeriodValue | null>(null);
+  const value = useMemo(() => picked ?? initialPeriod(opened, initial), [picked, opened, initial]);
   const clamp = opts.clampToToday ? today : undefined;
   const range: DateRange = useMemo(() => periodRange(value, clamp), [value, clamp]);
   const error = periodError(value);

@@ -23,7 +23,7 @@ import { PeriodPicker, type usePeriod } from "@/lib/shared/periodPicker";
 import { Badge, Empty, LoadError, Modal, ModalCancel, SegmentedToggle, TextBtn, fmt } from "@/lib/shared/ui";
 import { useTopbar } from "@/lib/shared/useTopbar";
 import type { DayView } from "./DashboardTab";
-import { BIG, Group, InfoLine, Row, Stats } from "./PhoneBits";
+import { BIG, Group, InfoLine, Row, Stats } from "@/lib/shared/phoneBits";
 
 const STATE: Record<DayState, { tone: "ok" | "warn" | "brand"; label: string }> = {
   posted: { tone: "ok", label: "ลงบัญชีแล้ว" },

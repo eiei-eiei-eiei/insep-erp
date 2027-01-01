@@ -7,7 +7,8 @@
  *   golden test = ledger.test.ts
  */
 
-import { num, cashDateOf } from "./calc";
+import { num, cashDateOf, round2 } from "./calc";
+import { addDaysISO } from "./entryForm";
 import { SALES_CREDIT_TYPE } from "./creditNote";
 
 export type LedgerTx = {
@@ -143,6 +144,25 @@ export function accountBalances(
   });
 
   return { balances, grandTotal, upToPeriod };
+}
+
+/**
+ * D251 — เงินเข้า/ออก "ในช่วง" ของแต่ละบัญชี (การ์ดบัญชีบนมือถือ)
+ * = ยอดสะสมถึงวันสุดท้ายของช่วง − ยอดสะสมก่อนวันแรก · ใช้ `accountBalances` ทั้งสองข้าง ไม่มีสูตรนับเงินชุดที่สอง
+ * · from = null (ทั้งหมด) ⇒ ตั้งแต่ต้น
+ */
+export function balancesInRange(range: StatementRange, txs: LedgerTx[], accounts: AccountMeta[], entityId: string) {
+  const end = accountBalances(range.to ?? "", txs, accounts, entityId);
+  const before = range.from ? accountBalances(addDaysISO(range.from, -1), txs, accounts, entityId).balances : [];
+  const was = new Map(before.map((b) => [b.accountType, b]));
+  return {
+    ...end,
+    balances: end.balances.map((b) => ({
+      ...b,
+      rangeIn: round2(b.totalIn - (was.get(b.accountType)?.totalIn ?? 0)),
+      rangeOut: round2(b.totalOut - (was.get(b.accountType)?.totalOut ?? 0)),
+    })),
+  };
 }
 
 export type StatementRow = {

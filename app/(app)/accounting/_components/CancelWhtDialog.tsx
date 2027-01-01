@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Modal, ModalCancel } from "@/lib/shared/ui";
 import { showToast } from "@/lib/shared/toast";
+import { emitDataChanged } from "@/lib/shared/dataChanged";
+import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { cancelWhtBlock, cancelWhtEffects, cancelWhtFiledWarn, filedFromServer } from "@/lib/accounting/whtCancel";
 import { cancelWhtAction } from "../actions";
@@ -46,10 +48,12 @@ export function CancelWhtDialog({
     if (block) return;
     setBusy(true);
     setError(null);
-    const r = await cancelWhtAction({ entityId, docNo, reason: reason.trim(), ackFiled: ack });
+    // ไม่ได้คำตอบ (เน็ตหลุด) = บอกในป๊อปอัพ ไม่ใช่ค้าง "กำลังยกเลิก" ปิดไม่ได้
+    const r: Awaited<ReturnType<typeof cancelWhtAction>> = await cancelWhtAction({ entityId, docNo, reason: reason.trim(), ackFiled: ack }).catch((e) => ({ ok: false, error: thrownText(e, NO_REPLY_TEXT) }));
     setBusy(false);
     if (r.ok) {
       showToast({ ok: true, text: `ยกเลิกใบ 50ทวิ เลขที่ ${docNo} แล้ว — บิลกลับเข้าคิว "ยังไม่ออกใบ" ของเดือนที่จ่ายเงิน` });
+      emitDataChanged("accounting"); // เลขแดงบนแถบล่างนับบิลที่กลับเข้าคิว (D251)
       onDone();
       return;
     }

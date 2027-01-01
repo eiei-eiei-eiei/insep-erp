@@ -22,6 +22,8 @@ import type { EmployeeRow, PeriodRow } from "../data";
 import type { PayrollConfig } from "./PayrollApp";
 import { usePhone } from "@/lib/shared/usePhone";
 import { ListCard } from "@/lib/shared/listCard";
+import { PickSheet } from "@/lib/shared/phoneBits";
+import { PhoneBar } from "./PhoneBar";
 
 /**
  * รายงานการคำนวณเงินเดือนรายคน ของงวดเดียว (D196)
@@ -64,6 +66,7 @@ export function PeriodCalcReport({
   const phone = usePhone();
   /** มือถือ: คนที่กางดูทุกขั้นการคำนวณอยู่ */
   const [openEmp, setOpenEmp] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
 
   const load = useCallback(
     (id: string) => {
@@ -135,9 +138,38 @@ export function PeriodCalcReport({
     return <Empty>— ยังไม่มีงวดเงินเดือน (สร้างงวดที่แท็บงวดจ่าย) —</Empty>;
   }
 
+  const at = periods.findIndex((p) => p.periodId === periodId);
+  const name = (p: PeriodRow) => `งวด ${df.month(`${p.year}-${String(p.month).padStart(2, "0")}`)}`;
+  const none = report !== null && report.rows.length === 0;
+
   return (
     <div className="space-y-4">
-      <Card title="เลือกงวด">
+      {phone && (
+        <>
+          <PhoneBar
+            label={at >= 0 ? name(periods[at]) : "เลือกงวด"}
+            onOlder={at >= 0 && at < periods.length - 1 ? () => setPeriodId(periods[at + 1].periodId) : null}
+            onNewer={at > 0 ? () => setPeriodId(periods[at - 1].periodId) : null}
+            onPick={() => setPicking(true)}
+          />
+          <div className="flex gap-2">
+            <Button className="flex-1" onClick={doPrint} disabled={!report || none}>พิมพ์ / ภาพ</Button>
+            <Button className="flex-1" onClick={doExcel} pending={exporting} pendingText="กำลังสร้างไฟล์…" disabled={!report || none}>Excel</Button>
+          </div>
+          {none && <p className="text-sm text-warn">งวดนี้ยังไม่มีพนักงาน — พิมพ์/ดาวน์โหลดไม่ได้</p>}
+          {picking && active && (
+            <PickSheet
+              title="เลือกงวด"
+              options={periods.map((p) => ({ value: p.periodId, label: name(p), sub: `${PERIOD_STATUS_LABEL[p.status]} · ${p.periodId}`, find: p.periodId }))}
+              value={periodId}
+              onPick={setPeriodId}
+              onClose={() => setPicking(false)}
+              empty="ยังไม่มีงวด"
+            />
+          )}
+        </>
+      )}
+      {!phone && <Card title="เลือกงวด">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[12rem]">
             <Field label="งวด">
@@ -163,7 +195,7 @@ export function PeriodCalcReport({
         {report && report.rows.length === 0 && (
           <p className="mt-2 text-xs text-warn">งวดนี้ยังไม่มีพนักงาน — พิมพ์/ดาวน์โหลดไม่ได้</p>
         )}
-      </Card>
+      </Card>}
 
       {loading && <SkeletonTable rows={5} cols={8} what="รายงานการคำนวณ" />}
       <LoadError err={err} onRetry={() => load(periodId)} what="รายงานการคำนวณ" />

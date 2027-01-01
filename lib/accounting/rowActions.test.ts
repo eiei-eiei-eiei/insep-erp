@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ROLES, can } from "@/lib/shared/roles";
-import { accountRowActions, apArRowActions, billAmount, billCardStatus, billRowActions, voidConfirm, type BillActionRow } from "./rowActions";
+import { AGAIN_LOCKED, TAX_UNDO_CONFIG_ONLY, UNCLEAR_CONFIG_ONLY, taxRowActions, whtCertActions, accountRowActions, advanceRowActions, apArRowActions, clearedRowActions, billAgainAction, billAmount, billCardStatus, billRowActions, voidConfirm, type BillActionRow } from "./rowActions";
 import { LOCKED_META_BUTTON, systemTxLock } from "./txLock";
 
 /** D244 — ปุ่มต่อบิล: ตัดสินที่เดียว ใช้ทั้งตารางจอคอม · ปัด · ⋮ */
@@ -50,6 +50,56 @@ describe("ค้นบิล", () => {
   });
   it("บิลที่เกิดจากการเคลียสำรองจ่าย ยกเลิกทีละใบไม่ได้", () => {
     expect(keys(bill({ advance_clear_id: "C1" }))).not.toContain("void");
+  });
+});
+
+describe("ทำบิลแบบนี้อีก (D251)", () => {
+  it("มีเฉพาะชนิดที่ลงจากหน้าบันทึก · คนที่เขียนบัญชีไม่ได้ไม่เห็น (ไล่ทุกบทบาท)", () => {
+    for (const t of ["รายรับ", "รายจ่าย", "สำรองจ่าย", "เช็คราคา"]) {
+      for (const role of ROLES) expect(!!billAgainAction(bill({ type: t }), can(role, "acct.write")), `${t} ${role}`).toBe(can(role, "acct.write"));
+    }
+    for (const t of ["โอนระหว่างบัญชี", "รับคืนสำรองจ่าย", "ลดหนี้ขาย", "บันทึกภาษี"]) expect(billAgainAction(bill({ type: t }), true), t).toBeNull();
+  });
+  it("🚨 บิลที่แอปอื่นลงให้ = ปุ่มเทา + เหตุผล (ทำซ้ำ = ยอดซ้ำ) · บิลที่ยกเลิกแล้วทำใหม่ได้", () => {
+    for (const source of ["sales", "bar", "payroll", "tax"]) expect(billAgainAction(bill({ source, type: "รายรับ" }), true)?.reason, source).toBe(AGAIN_LOCKED);
+    expect(billAgainAction(bill(), true)?.reason).toBeNull();
+    expect(billAgainAction(bill({ status: "ยกเลิก" }), true)?.reason).toBeNull();
+  });
+});
+
+describe("สรรพากรบนมือถือ (D251)", () => {
+  const keys = (r: Parameters<typeof taxRowActions>[0], p = { canWrite: true, canConfig: true }) => taxRowActions(r, p).map((x) => (x.reason ? `${x.key}!` : x.key)).join();
+  it("ยื่นกับจ่ายเป็นคนละเรื่อง: ยื่นได้แม้จ่ายไม่ได้ · จ่ายแล้วไม่มีปุ่มจ่ายซ้ำ", () => {
+    expect(keys({ submitted: false, paid: false, blocked: "ไม่มียอด" })).toBe("file,pay!");
+    expect(keys({ submitted: true, paid: false, blocked: null })).toBe("pay,unfile");
+    expect(keys({ submitted: true, paid: true, blocked: "จ่ายแล้ว" })).toBe("unfile,unpay");
+    expect(keys({ submitted: false, paid: true, blocked: "จ่ายแล้ว" })).toBe("file,unpay");
+  });
+  it("ผู้ดูไม่มีปุ่ม · พนักงานบัญชีถอนไม่ได้ (เทา + เหตุผล ไม่ใช่ซ่อน)", () => {
+    for (const role of ROLES) {
+      const p = { canWrite: can(role, "acct.write"), canConfig: can(role, "acct.config") };
+      const a = taxRowActions({ submitted: true, paid: true, blocked: null }, p);
+      expect(a.length, role).toBe(p.canWrite ? 2 : 0);
+      for (const x of a) expect(x.reason, role).toBe(p.canConfig ? null : TAX_UNDO_CONFIG_ONLY);
+    }
+  });
+  it("ใบ 50ทวิ: ผู้ดูพิมพ์ซ้ำได้อย่างเดียว · ใบที่ยกเลิกไม่มีปุ่ม", () => {
+    expect(whtCertActions({ cancelled: false }, true).map((x) => x.key)).toEqual(["print", "edit", "cancel"]);
+    expect(whtCertActions({ cancelled: false }, false).map((x) => x.key)).toEqual(["print"]);
+    expect(whtCertActions({ cancelled: true }, true)).toEqual([]);
+  });
+});
+
+describe("สำรองจ่าย (D251 — ปุ่มบนการ์ดมือถือ)", () => {
+  it("ผู้ดูไม่มีปุ่ม · คนบันทึกตัดเป็นส่วนตัวได้ · ถอนการเคลียต้องเป็นหัวหน้าบัญชี (เทา + เหตุผล ไม่ใช่ซ่อน)", () => {
+    for (const role of ROLES) {
+      const canWrite = can(role, "acct.write"), canUnclear = can(role, "acct.config");
+      expect(advanceRowActions(canWrite).length, role).toBe(canWrite ? 1 : 0);
+      const u = clearedRowActions({ canWrite, canUnclear });
+      expect(u.length, role).toBe(canWrite ? 1 : 0);
+      if (canWrite) expect(u[0].reason, role).toBe(canUnclear ? null : UNCLEAR_CONFIG_ONLY);
+    }
+    expect(ROLES.some((r) => can(r, "acct.write") && !can(r, "acct.config"))).toBe(true);
   });
 });
 
@@ -112,9 +162,11 @@ describe("จอบัญชี (อ่านซอร์ส)", () => {
   const DIR = "app/(app)/accounting/_components";
   const src = (f: string) => readFileSync(`${DIR}/${f}`, "utf8").replace(/\r\n/g, "\n");
   it("ปุ่มเขียนนอกลิสต์ก็ต้องเช็คสิทธิ์: โอนเงิน · ยกเลิกกลุ่มงวด · ลบสรุป ภพ.30 · ออก/แก้ 50ทวิ", () => {
-    expect(src("AccountsTab.tsx")).toMatch(/\{canWrite && <div ref=\{transferBox\}[^\n]*<Card title="โอนเงินระหว่างบัญชี">/);
+    expect(src("AccountsTab.tsx")).toMatch(/\{canWrite && <div[^\n]*<Card title="โอนเงินระหว่างบัญชี">/);
+    expect(src("AccountsPhone.tsx")).toMatch(/\{p\.canWrite && [^\n]*โอนระหว่างบัญชี/); // มือถือ (D251)
     expect(src("InstallmentsTab.tsx")).toMatch(/\{canWrite && <div[^\n]*ยกเลิกทั้งกลุ่ม/);
-    expect(src("AccountingApp.tsx")).toContain("<InstallmentsTab canWrite={!readOnly} />");
+    expect(src("AccountingApp.tsx")).toContain("<InstallmentsTab canWrite={!readOnly} ");
+    expect(src("InstallmentsPhone.tsx")).toMatch(/footer=\{p\.canWrite && g \? [^\n]*ยกเลิกทั้งกลุ่ม/); // มือถือ (D251)
     const t = src("TaxDocsTab.tsx");
     expect(t).toMatch(/\{canWrite && <Button onClick=\{toggleForm\}/);
     expect(t).toMatch(/\{canWrite && <IconBtn aria-label=\{`แก้ไขใบ 50ทวิ/);

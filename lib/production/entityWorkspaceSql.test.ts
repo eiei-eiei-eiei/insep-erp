@@ -246,7 +246,9 @@ describe("D189 · ฝั่งแอป", () => {
   it("ทะเบียน (จัดการข้อมูล) ผ่านด่าน + ใส่ entity_id ของจอเองเสมอ", () => {
     const m = strip(fs.readFileSync("app/(app)/production/master-actions.ts", "utf8"));
     expect(m.match(/guardScreenEntity\(supabase, entityId, "prod\.write"\)/g)?.length).toBe(2);
-    expect(m).toContain("upsert({ ...row, entity_id: entityId })");
+    expect(m).toContain("saveMasterRow(supabase, { entity: entityId, table, row, isNew })");
+    const save = strip(fs.readFileSync("lib/production/masterSave.ts", "utf8"));
+    expect(save, "กิจการของจอทับค่าที่มากับ row เสมอ").toContain("{ ...o.row, entity_id: o.entity }");
     expect(m).toContain('.eq(pk, id).eq("entity_id", entityId)');
   });
 

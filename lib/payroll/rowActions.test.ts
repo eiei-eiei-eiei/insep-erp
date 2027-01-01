@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { can, ROLES } from "@/lib/shared/roles";
 import { PAYROLL_TABS } from "@/lib/shared/tabs";
-import { rateRowActions } from "./rowActions";
+import { EMPLOYEE_LEAD, PERIOD_LEAD, employeeRowActions, periodRowActions, rateRowActions } from "./rowActions";
 
 const src = (f: string) => readFileSync(`app/(app)/payroll/_components/${f}`, "utf8").replace(/\r\n/g, "\n");
 
@@ -18,9 +18,25 @@ describe("ปุ่มของหน้าเงินเดือน (D244 ร
     expect(PAYROLL_TABS.find((t) => t.slug === "config")?.cap).toBe("pay.config");
     expect(src("ConfigTab.tsx")).toContain("rateRowActions(true)");
   });
-  it("งวดที่ลงบัญชีแล้ว: ช่องกรอกอ่านอย่างเดียว และไม่มีปุ่ม เอาออก — จอคอมกับมือถือเป็นตารางเดียวกัน", () => {
+  it("งวดที่ลงบัญชีแล้ว: ช่องกรอกอ่านอย่างเดียว และไม่มีปุ่ม เอาออก (ตารางจอคอม)", () => {
     const t = src("PeriodTab.tsx");
     expect(t).toContain('<table className="tbl tbl-cards">');
     expect(t).toMatch(/\{!locked && \(\s*<TextBtn\s+disabled=\{pending\}/);
+  });
+  it("🚨 งวดบนมือถือ (D251): ลงบัญชีแล้ว แก้/เอาออกเป็นปุ่มเทาพร้อมเหตุผล แต่ดูสลิปได้ · ร่าง = กดได้ทุกปุ่ม", () => {
+    const blocked = (l: boolean) => periodRowActions(l).filter((a) => a.reason).map((a) => a.key);
+    expect(blocked(true)).toEqual(["edit", "remove"]);
+    expect(blocked(false)).toEqual([]);
+    expect(periodRowActions(true).map((a) => a.key)).toEqual(periodRowActions(false).map((a) => a.key));
+    expect(PERIOD_LEAD).toBe("slip");
+    // แผ่นรายคนของงวดที่ล็อก = ไม่มีช่องกรอก (ช่องทั้งหมดอยู่หลังเงื่อนไขนี้)
+    expect(src("PeriodPhone.tsx")).toContain("{locked ? <Notice>งวดนี้ลงบัญชีแล้ว ดูได้อย่างเดียว</Notice> : (");
+  });
+  it("พนักงานบนมือถือ: มีแต่แก้ไข — ไม่มีปุ่มลบ (มีประวัติเงินเดือนผูกอยู่)", () => {
+    expect(employeeRowActions().map((a) => a.key)).toEqual(["edit"]);
+    expect(EMPLOYEE_LEAD).toBe("edit");
+  });
+  it("ไฟล์หน้าตามือถือแค่วาง — ไม่เรียก action เอง", () => {
+    for (const f of ["PeriodPhone.tsx", "EmployeesPhone.tsx", "FilingPhone.tsx", "ReportPhone.tsx", "PhoneBar.tsx"]) expect(src(f), f).not.toMatch(/import \{[^}]*\} from "\.\.\/(read-)?actions"/);
   });
 });

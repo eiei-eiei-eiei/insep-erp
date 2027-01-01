@@ -79,3 +79,16 @@ export function billCardText(r: Pick<BillInfoTx, "contact_name" | "account_name"
   if (contact) return { title: contact, accountLine: account ? `บัญชี ${account}` : "" };
   return { title: account || "—", accountLine: "" };
 }
+
+const SHEET_HEAD = ["วันที่รายการ", "ประเภท", "คู่ค้า"];
+const SHEET_MONEY = ["ยอดก่อนหัก", "VAT", "หัก ณ ที่จ่าย", "สุทธิ", "ยอดโอน"];
+/**
+ * แผ่นดูบิลบนมือถือ (D251) — หัวข้อชุดเดียวกับ `billInfoRows` แยกเป็น บรรทัดยอดเงิน / ข้อมูลอื่น
+ * (คู่ค้า · ประเภท · วันที่ อยู่หัวแผ่นแล้ว · ช่องที่ไม่มีค่า "-" ไม่ขึ้น)
+ */
+export function billSheetRows(rows: readonly BillInfoRow[]): { money: BillInfoRow[]; info: BillInfoRow[] } {
+  return {
+    money: rows.filter((r) => SHEET_MONEY.includes(r.k)),
+    info: rows.filter((r) => !SHEET_MONEY.includes(r.k) && !SHEET_HEAD.includes(r.k) && r.v !== "-"),
+  };
+}

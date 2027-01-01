@@ -265,10 +265,12 @@ describe("S16 ใบเสนอราคา (D146)", () => {
     expect(src).toMatch(/installments\?\.some\(\(i\) => i\.paid \|\| i\.invNo\)[\s\S]*แก้ใบเสนอราคาไม่ได้/);
   });
   it("หน้าใบเสนอราคาเลิกใช้ช่องติ๊กมัดจำแบบเดิม", () => {
-    const src = readFileSync("app/(app)/sales/_components/QuotationTab.tsx", "utf8");
-    // 🪤 ตรวจโค้ดจริง ไม่ใช่คำในไฟล์ (D95) — คอมเมนต์อธิบายว่า "แทน กำหนดเงื่อนไขมัดจำ" ได้
-    expect(src).not.toMatch(/setIsDeposit|\/> กำหนดเงื่อนไขมัดจำ/);
-    expect(src).toContain("<InstallmentEditor");
+    for (const f of ["QuotationTab.tsx", "QuotationPhone.tsx"]) {
+      const src = readFileSync(`app/(app)/sales/_components/${f}`, "utf8");
+      // 🪤 ตรวจโค้ดจริง ไม่ใช่คำในไฟล์ (D95) — คอมเมนต์อธิบายว่า "แทน กำหนดเงื่อนไขมัดจำ" ได้
+      expect(src).not.toMatch(/setIsDeposit|\/> กำหนดเงื่อนไขมัดจำ/);
+      expect(src).toContain("<InstallmentEditor");
+    }
   });
   it("0102: ใบแจ้งหนี้งวดแรก → รอชำระมัดจำ (fn_update_quotation รับแค่ รอคอนเฟิร์ม)", () => {
     const dir = "supabase/migrations";

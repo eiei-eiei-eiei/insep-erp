@@ -128,3 +128,10 @@ function n(v: unknown): number {
 function round2(x: number): number {
   return Math.round(x * 100) / 100;
 }
+
+/** สุทธิรวมต่องวดของปีนั้น (ค่าที่แช่ไว้ · เรียงเก่า → ใหม่) — แท่งรายเดือนบนมือถือ (D251) · รวมทุกงวด = `total.net` เสมอ · งวดที่ยังไม่เคยบันทึก (ยอดเป็นศูนย์) ไม่ขึ้นแท่ง */
+export function netByPeriod(src: readonly Pick<ReportSource, "periodId" | "net">[]): { periodId: string; month: number; net: number }[] {
+  const by = new Map<string, number>();
+  for (const r of src) by.set(r.periodId, round2((by.get(r.periodId) ?? 0) + r.net));
+  return [...by].filter(([, net]) => net !== 0).sort(([a], [b]) => a.localeCompare(b)).map(([periodId, net]) => ({ periodId, month: Number(periodId.slice(-2)), net }));
+}

@@ -1,39 +1,47 @@
 "use client";
 
-import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
-import { LIST_STEP } from "@/lib/shared/loadMore";
-import { Combobox, useConfirm } from "@/lib/shared/ui";
+import { LoadMore } from "@/lib/shared/loadMoreButton";
+import { Combobox, useConfirm, useRead } from "@/lib/shared/ui";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
-import { useEffect, useState } from "react";
-import { getNextBatchNumberAction, saveFermentAction, getRecentFermentsAction, deleteFermentBatchAction } from "../actions";
+import { useEffect, useMemo, useState } from "react";
+import {
+  getNextBatchNumberAction, saveFermentAction, getRecentFermentsAction, deleteFermentBatchAction,
+  getLastFermentRowsAction, getMaterialOnHandAction,
+} from "../actions";
 import { Card, Field, MissingHint, NumInput, SaveButton, Select, TextInput, todayISO, useSaver } from "./ui";
 import type { Container, Material, Product } from "./types";
 import { IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { usePhone } from "@/lib/shared/usePhone";
-import { ListCard } from "@/lib/shared/listCard";
+import { useDataVersion } from "@/lib/shared/dataChanged";
 import { deleteOnlyActions } from "@/lib/production/rowActions";
+import { isBlank, recipeFrom, rowsKey, type MatRow } from "@/lib/production/recipe";
 import { LogBtns } from "./RowKit";
+import { FermentPhone } from "./FermentPhone";
+import { Faces } from "./ProdBits";
+import { useRecent } from "./useRecent";
 
 import { Button } from "@/lib/shared/page";
-type MatRow = { material_id: string; amount: string };
-type RecentFerment = Awaited<ReturnType<typeof getRecentFermentsAction>>[number];
+export type RecentFerment = Awaited<ReturnType<typeof getRecentFermentsAction>>[number];
 
-export function FermentTab({
-  materials,
-  containers,
-  products,
-  canWrite,
-}: {
+type Props = {
+  active: boolean;
   materials: Material[];
   containers: Container[];
   products: Product[];
   canWrite: boolean;
-}) {
+};
+
+export function FermentTab(p: Props) {
+  const f = useFerment(p);
+  return <>{f.confirmNode}<Faces phone={<FermentPhone {...p} f={f} />} desk={<FermentDesk {...p} f={f} />} /></>;
+}
+
+/** ค่าในฟอร์ม + ตรวจ + บันทึก (จอคอมกับมือถือใช้ตัวเดียวกัน · D251) */
+function useFerment({ active: shown, materials, products, canWrite }: Props) {
   // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
   const { entityId } = useScreenEntity();
-  const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
   const phone = usePhone();
@@ -46,9 +54,10 @@ export function FermentTab({
   const [volPerTank, setVolPerTank] = useState(""); // ปริมาณต่อถัง (ล.) — เติมจากความจุภาชนะ แก้ได้
   const [containerQty, setContainerQty] = useState("");
   const [rows, setRows] = useState<MatRow[]>([{ material_id: "", amount: "" }]);
+  /** สูตรที่ระบบเติมไว้ล่าสุด (มือถือ) — ใช้รู้ว่าผู้ใช้แก้แล้วหรือยัง (แก้แล้วห้ามทับ) */
+  const [filled, setFilled] = useState<{ product: string; key: string } | null>(null);
   // D202 — รายการล่าสุดกดโหลดเพิ่มได้ (เดิมเห็นแค่ 30 รายการ แก้/ลบของเก่ากว่านั้นจากแอปไม่ได้)
-  const recentList = useRecentList((n) => getRecentFermentsAction(n) as Promise<RecentFerment[]>, LIST_STEP.prodRecent);
-  const recent = recentList.rows;
+  const recentList = useRecent((n) => getRecentFermentsAction(n) as Promise<RecentFerment[]>);
 
   // ชื่อสุราไม่ซ้ำ
   const productNames = Array.from(new Set(products.map((p) => p.name)));
@@ -61,7 +70,12 @@ export function FermentTab({
   // ★ วัตถุดิบหลัก (แถวแรก) = ปริมาณต่อถัง × จำนวนถัง (เหมือนแอปเดิม calculateMainMaterial) — แก้ทับเองได้
   function recalcMain(vol: string, qty: string) {
     const v = parseFloat(vol) || 0, q = parseFloat(qty) || 0;
-    if (v > 0 && q > 0) setRows((prev) => prev.map((r, i) => (i === 0 ? { ...r, amount: (v * q).toFixed(2) } : r)));
+    if (v > 0 && q > 0) {
+      const next = rows.map((r, i) => (i === 0 ? { ...r, amount: (v * q).toFixed(2) } : r));
+      setRows(next);
+      // ระบบคิดให้เอง ไม่นับว่าผู้ใช้แก้สูตร (เปลี่ยนสุราแล้วยังเติมสูตรใหม่ให้ได้)
+      setFilled((f) => (f && f.key === rowsKey(rows) ? { ...f, key: rowsKey(next) } : f));
+    }
   }
   async function del(r: RecentFerment) {
     if (!(await ask({ title: `ลบ batch หมัก "${r.batch}" (${r.productName})?`, detail: `ระบบจะคืนวัตถุดิบที่เบิก + ลบค่าติดตามหมัก · ถ้ากลั่นหรือรินสุราแช่ไปแล้วจะลบไม่ได้`, confirmText: "ลบ batch", danger: true }))) return;
@@ -91,8 +105,14 @@ export function FermentTab({
   const validRows = rows.filter((r) => r.material_id && r.amount);
   // D237 — ช่องวัตถุดิบล้างได้ด้วย × แล้ว: แถวที่มีจำนวนแต่ไม่มีวัตถุดิบเคยถูกข้ามเงียบ ๆ ตอนบันทึก (เบิกขาด) ⇒ ต้องเลือกหรือลบแถวก่อน
   const noMaterial = rows.some((r) => !r.material_id && r.amount);
-  // หลังบันทึก rows + containerQty ถูกล้าง (onOk ใน submit) → กลับเป็น false เอง
-  useUnsaved(rows.some((r) => r.material_id || r.amount) || containerQty !== "", "ลงหมัก");
+  // หลังบันทึก rows + containerQty ถูกล้าง (onOk ใน submit) → กลับเป็น false เอง · สูตรที่ระบบเติมให้เฉย ๆ ไม่นับว่ากรอกค้าง (มือถือ)
+  useUnsaved((rows.some((r) => r.material_id || r.amount) && rowsKey(rows) !== filled?.key) || containerQty !== "", "ลงหมัก");
+  const checks = [
+    { label: "ชื่อสุรา", ok: !!productName },
+    { label: "รหัส Batch", ok: !!batch },
+    { label: "วัตถุดิบอย่างน้อย 1 รายการ (ใส่จำนวนด้วย)", ok: validRows.length > 0 },
+    { label: "วัตถุดิบของแถวที่ใส่จำนวนไว้ (หรือลบแถวนั้น)", ok: !noMaterial },
+  ];
 
   function submit() {
     if (!productName || !batch || validRows.length === 0 || noMaterial) return;
@@ -114,6 +134,9 @@ export function FermentTab({
         setRows([{ material_id: "", amount: "" }]);
         setContainerQty("");
         setVolPerTank("");
+        // มือถือเติมสูตรให้ทันทีที่มีชื่อสุรา — คงชื่อไว้ = ฟอร์มเต็มพร้อมกดซ้ำทั้งที่เพิ่งบันทึก
+        if (phone) setProductName("");
+        setFilled(null);
         // D245 — อ่านเลขถัดไปไม่ได้: ห้ามค้างเลขที่เพิ่งบันทึกไป
         setBatchErr(false);
         getNextBatchNumberAction(entityId, date).then(setBatch).catch(() => { setBatch(""); setBatchErr(true); });
@@ -124,9 +147,51 @@ export function FermentTab({
 
   const actionsOf = (r: RecentFerment) => deleteOnlyActions(canWrite, "ลบ batch").map((a) => ({ ...a, disabled: pending, icon: <IconTrash size={16} />, onClick: () => void del(r) }));
 
+  // ── D251 มือถือ: เติมสูตรจาก batch ล่าสุดของสุราเดียวกัน (จอคอมไม่อ่าน ไม่เติม) ──
+  const v = useDataVersion("production");
+  const onPhone = phone && shown && canWrite;
+  const last = useRead(() => getLastFermentRowsAction(productName), [productName, v], { skip: !onPhone || !productName });
+  const onHand = useRead(getMaterialOnHandAction, [v], { skip: !onPhone });
+  const recipe = useMemo(
+    () => (productName && last.data?.productName === productName ? recipeFrom(last.data.rows, new Set(materials.map((m) => m.material_id))) : null),
+    [last.data, productName, materials],
+  );
+  function fillRecipe() {
+    if (!recipe) return;
+    const vq = (parseFloat(volPerTank) || 0) * (parseFloat(containerQty) || 0);
+    const next = recipe.rows.map((r, i) => (i === 0 && vq > 0 ? { ...r, amount: vq.toFixed(2) } : r));
+    setRows(next);
+    setFilled({ product: productName, key: rowsKey(next) });
+  }
+  useEffect(() => {
+    if (!onPhone || !productName || last.data?.productName !== productName || filled?.product === productName) return;
+    if (!isBlank(rows) && rowsKey(rows) !== filled?.key) return;
+    if (recipe) fillRecipe();
+    // สุราใหม่ที่ไม่เคยหมัก: สูตรของสุราก่อนหน้าที่ระบบเติมไว้ต้องไม่ค้าง
+    else if (filled) { setRows([{ material_id: "", amount: "" }]); setFilled(null); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [last.data, productName, onPhone]);
+
+  return {
+    date, setDate, productName, setProductName, productNames, batch, setBatch, batchErr, containerId, setContainerId, volPerTank, setVolPerTank,
+    containerQty, setContainerQty, rows, setRows, recalcMain, validRows, noMaterial, pending, submit, recentList, actionsOf, confirmNode,
+    checks, last, recipe, fillRecipe, onHand: onHand.data,
+    /** full = ตามสูตรพอดี · edited = ตั้งต้นจากสูตรแล้วผู้ใช้แก้ · no = ยังไม่ได้เติม */
+    fill: !recipe || filled?.product !== productName ? "no" as const : rowsKey(rows) === filled.key ? "full" as const : "edited" as const,
+  };
+}
+export type Ferment = ReturnType<typeof useFerment>;
+
+function FermentDesk({ materials, containers, canWrite, f }: Props & { f: Ferment }) {
+  const d = useDateFmt();
+  const phone = usePhone();
+  const {
+    date, setDate, productName, setProductName, productNames, batch, setBatch, batchErr, containerId, setContainerId, volPerTank, setVolPerTank,
+    containerQty, setContainerQty, rows, setRows, recalcMain, validRows, noMaterial, pending, submit, recentList, actionsOf, checks,
+  } = f;
+  const recent = recentList.rows;
   return (
     <div className="space-y-5">
-      {confirmNode}
     {canWrite && <Card title="ลงหมัก (เบิกวัตถุดิบให้อัตโนมัติ)">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="วันที่ลงหมัก">
@@ -227,31 +292,12 @@ export function FermentTab({
         >
           ลงหมัก
         </SaveButton>
-        <MissingHint
-          checks={[
-            { label: "ชื่อสุรา", ok: !!productName },
-            { label: "รหัส Batch", ok: !!batch },
-            { label: "วัตถุดิบอย่างน้อย 1 รายการ (ใส่จำนวนด้วย)", ok: validRows.length > 0 },
-            { label: "วัตถุดิบของแถวที่ใส่จำนวนไว้ (หรือลบแถวนั้น)", ok: !noMaterial },
-          ]}
-        />
+        <MissingHint checks={checks} />
       </div>
     </Card>}
 
     <Card title="batch หมักล่าสุด">
       {recent.length === 0 ? <p className="text-sm text-faint">— ยังไม่มี batch —</p> : (<>
-        {phone && <div className="space-y-2">
-          {recent.map((r, i) => (
-            <ListCard key={r.batch} hint={i === 0}
-              title={r.batch}
-              amount={r.tanks ? `${r.tanks} ถัง` : undefined}
-              meta={r.volPerTank ? <span className="text-xs text-muted">ถังละ {r.volPerTank} ล.</span> : undefined}
-              sub={[r.productName, d.date(String(r.fermentDate))].filter(Boolean).join(" · ")}
-              menuTitle={`batch ${r.batch} · ${r.productName}`}
-              actions={actionsOf(r)}
-            />
-          ))}
-        </div>}
         {!phone && <div className="overflow-x-auto">
           <table className="tbl">
             <thead><tr><th>วันที่</th><th>Batch</th><th>ชื่อสุรา</th><th className="num">ถัง</th><th className="num">ต่อถัง (ล.)</th><th></th></tr></thead>

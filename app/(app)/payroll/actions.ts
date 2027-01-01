@@ -1,5 +1,6 @@
 "use server";
 
+import type { FiledDoc } from "@/lib/payroll/filingTasks";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { mapDbError, mustRead } from "@/lib/shared/dbError";
@@ -706,6 +707,30 @@ function itemsOf(i: { computed: Record<string, unknown> }) {
 function lastDayISO(year: number, month: number): string {
   const d = new Date(Date.UTC(year, month, 0));
   return d.toISOString().slice(0, 10);
+}
+
+// ── "ยื่นแล้ว" ของเอกสารเงินเดือน (D251 · 0146) ───────────────────────────────
+
+/** จดว่ายื่นแล้ว — ด่านสิทธิ์/กิจการ/งวดที่ลงบัญชีแล้ว อยู่ใน RPC · ไม่แตะยอดเงิน */
+export async function fileDocAction(entityId: string, input: { kind: FiledDoc; period: string; filedOn: string }): Promise<SaveResult> {
+  const { supabase, entity, err } = await writer(entityId, "pay.write");
+  if (err) return fail(err);
+  const { data, error } = await supabase.rpc("fn_file_payroll_doc", { p_entity: entity, p_kind: input.kind, p_period: input.period, p_filed_on: input.filedOn || null, p_note: "" });
+  if (error) return fail(mapDbError(error));
+  const res = data as { ok: boolean; error?: string };
+  if (!res?.ok) return fail(res?.error ?? "บันทึกการยื่นไม่สำเร็จ");
+  revalidatePath("/payroll");
+  return { ok: true, data: res };
+}
+export async function unfileDocAction(entityId: string, kind: FiledDoc, period: string): Promise<SaveResult> {
+  const { supabase, entity, err } = await writer(entityId, "pay.config");
+  if (err) return fail(err);
+  const { data, error } = await supabase.rpc("fn_unfile_payroll_doc", { p_entity: entity, p_kind: kind, p_period: period, p_note: "" });
+  if (error) return fail(mapDbError(error));
+  const res = data as { ok: boolean; error?: string };
+  if (!res?.ok) return fail(res?.error ?? "ถอนการบันทึกยื่นไม่สำเร็จ");
+  revalidatePath("/payroll");
+  return { ok: true, data: res };
 }
 
 // ── 50 ทวิ ของพนักงาน (D69) ─────────────────────────────────────────────────

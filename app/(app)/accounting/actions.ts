@@ -9,6 +9,7 @@ import { canPay, taxPayBillDescription, surchargeTxDescription, type TaxKind } f
 import {
   getDashboardRange,
   getApAr,
+  getTodo,
   getBalances,
   getStatement,
   searchBills,
@@ -39,14 +40,18 @@ async function db() {
 export async function getDashboardRangeAction(range: { from: string | null; to: string | null }, entityId: string) {
   return getDashboardRange(range, entityId);
 }
+/** D251 — งานที่รออยู่ของบัญชี (แดชบอร์ดมือถือ · ตัวนับเดียวกับเลขแดงบนแถบล่าง) */
+export async function getTodoAction(entityId: string) {
+  return getTodo(entityId);
+}
 export async function getApArAction(entityId: string) {
   return getApAr(entityId);
 }
 export async function getAdvancesAction(entityId: string) {
   return getAdvances(entityId);
 }
-export async function getBalancesAction(upToPeriod: string, entityId: string) {
-  return getBalances(upToPeriod, entityId);
+export async function getBalancesAction(range: { from: string | null; to: string | null }, entityId: string) {
+  return getBalances(range, entityId);
 }
 export async function getStatementAction(accountName: string, range: Parameters<typeof getStatement>[1]) {
   return getStatement(accountName, range);

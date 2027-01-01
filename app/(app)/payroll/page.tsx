@@ -2,7 +2,7 @@ import { requireModule } from "@/lib/shared/tenant-plan";
 import { requireCap } from "@/lib/shared/guard";
 import { createClient } from "@/lib/supabase/server";
 import { readScreenEntity } from "@/lib/shared/screenEntity";
-import { getPayrollConfig, getEmployees, getPeriods, getPayrollElsewhere } from "./data";
+import { getPayrollConfig, getEmployees, getPeriods, getDocFilings, getFilingMethod, getPayrollElsewhere } from "./data";
 import { PayrollApp } from "./_components/PayrollApp";
 
 export default async function PayrollPage() {
@@ -22,10 +22,12 @@ export default async function PayrollPage() {
       </p>
     );
   }
-  const [config, employees, periods, elsewhere] = await Promise.all([
+  const [config, employees, periods, filings, filingMethod, elsewhere] = await Promise.all([
     getPayrollConfig(entity.entityId),
     getEmployees(entity.entityId),
     getPeriods(entity.entityId),
+    getDocFilings(entity.entityId),
+    getFilingMethod(entity.entityId),
     getPayrollElsewhere(entity.entityId),
   ]);
   return (
@@ -37,6 +39,8 @@ export default async function PayrollPage() {
       config={config}
       employees={employees}
       periods={periods}
+      filings={filings}
+      filingMethod={filingMethod}
       elsewhere={elsewhere}
       role={role}
     />

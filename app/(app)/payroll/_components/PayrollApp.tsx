@@ -10,7 +10,9 @@ import { showToast } from "@/lib/shared/toast";
 import { payrollElsewhereHint } from "@/lib/payroll/entityHint";
 import { switchEntityAction } from "../../actions";
 import { tabsFor, labelFromSlug, slugFromLabel } from "@/lib/shared/tabs";
-import type { Role } from "@/lib/shared/roles";
+import type { DocFiling } from "@/lib/payroll/filingTasks";
+import type { FilingMethod } from "@/lib/shared/filingMethod";
+import { can, type Role } from "@/lib/shared/roles";
 import { useTabUrl } from "../../_components/useTabUrl";
 import type { EmployeeRow, PeriodRow } from "../data";
 import type { getPayrollConfig } from "../data";
@@ -29,6 +31,8 @@ export function PayrollApp({
   config,
   employees,
   periods,
+  filings,
+  filingMethod,
   elsewhere,
   role,
 }: {
@@ -39,6 +43,8 @@ export function PayrollApp({
   config: PayrollConfig;
   employees: EmployeeRow[];
   periods: PeriodRow[];
+  filings: DocFiling[];
+  filingMethod: FilingMethod | null;
   /** 🚨 ต้องรับมาจาก page — แท็บ "ตั้งค่าการคำนวณ" เปิดเฉพาะคนที่มี pay.config (D85) */
   role: Role;
 }) {
@@ -106,7 +112,7 @@ export function PayrollApp({
 
       {visited.has("งวดจ่าย") && (
         <div className={show("งวดจ่าย")}>
-          <PeriodTab config={config} employees={employees} periods={periods} active={tab === "งวดจ่าย"} />
+          <PeriodTab config={config} employees={employees} periods={periods} filings={filings} active={tab === "งวดจ่าย"} onFiling={() => setTab("เอกสารยื่น")} />
         </div>
       )}
       {visited.has("รายงาน") && (
@@ -116,12 +122,12 @@ export function PayrollApp({
       )}
       {visited.has("เอกสารยื่น") && (
         <div className={show("เอกสารยื่น")}>
-          <FilingTab periods={periods} active={tab === "เอกสารยื่น"} />
+          <FilingTab periods={periods} filings={filings} method={filingMethod} canConfig={can(role, "pay.config")} active={tab === "เอกสารยื่น"} onPeriod={() => setTab("งวดจ่าย")} />
         </div>
       )}
       {visited.has("พนักงาน") && (
         <div className={show("พนักงาน")}>
-          <EmployeesTab config={config} initial={employees} />
+          <EmployeesTab config={config} initial={employees} periods={periods} active={tab === "พนักงาน"} />
         </div>
       )}
       {visited.has("ตั้งค่าการคำนวณ") && (

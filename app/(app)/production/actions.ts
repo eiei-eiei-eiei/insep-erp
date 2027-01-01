@@ -5,7 +5,10 @@ import { createClient } from "@/lib/supabase/server";
 import { mapDbError } from "@/lib/shared/dbError";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
 import {
+  getLastFermentRows,
+  getMaterialOnHand,
   getNextBatchNumber,
+  getPendingBatches,
   getRemainingDistillVol,
   getDistillRun,
   getFermentMonitor,
@@ -54,6 +57,10 @@ export async function getHistoryBatchesAction() {
 }
 export async function getBatchBoardAction(limitRows?: number) {
   return getBatchBoard(limitRows);
+}
+/** D251 — การ์ดของทุก batch ที่ยังไม่จบ (หน้าติดตามหมักบนมือถือ) */
+export async function getOpenBatchCardsAction() {
+  return (await getBatchBoard(undefined, (await getPendingBatches()).map((b) => b.batch))).cards;
 }
 export async function getFermentMultiAction(batches: string[]) {
   return getFermentMulti(batches);
@@ -200,6 +207,9 @@ export async function deleteProductLogAction(entityId: string, id: number): Prom
   return { ok: true };
 }
 
+/** D251 — คืนชื่อสุรากลับมาด้วย: สลับสุราเร็ว ๆ แล้วคำตอบเก่ามาถึงทีหลังต้องไม่ถูกเติมผิดตัว */
+export async function getLastFermentRowsAction(productName: string) { return { productName, rows: await getLastFermentRows(productName) }; }
+export async function getMaterialOnHandAction() { return getMaterialOnHand(); }
 // ── ลบ batch หมัก + คืนวัตถุดิบ (RPC guard ห้ามลบถ้ากลั่นแล้ว) ──
 export async function getRecentFermentsAction(limit?: number) { return getRecentFerments(limit); }
 export async function deleteFermentBatchAction(entityId: string, batch: string): Promise<SaveResult> {

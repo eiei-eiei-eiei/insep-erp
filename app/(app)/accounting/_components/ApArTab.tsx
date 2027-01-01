@@ -4,23 +4,24 @@ import { useConfirm } from "@/lib/shared/ui";
 import { Fragment, useEffect, useState } from "react";
 import { getApArAction, settleApArAction, voidTransactionAction } from "../actions";
 import type { Bootstrap } from "./types";
-import { AdvanceCard } from "./AdvanceCard";
+import { AdvanceCard, useAdvances } from "./AdvanceCard";
+import { ApArPhone } from "./ApArPhone";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { Card, Field, Select, TextInput, fmt, todayISO, useSaver, useRead, LoadError } from "./ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { ActionRow, Button, SkeletonCard } from "@/lib/shared/page";
 import { AMOUNT_DIR_CLASS, apArRowActions, voidConfirm, type ApArActionKey } from "@/lib/accounting/rowActions";
 import { can, toRole } from "@/lib/shared/roles";
-import { ListCard } from "@/lib/shared/listCard";
 import { usePhone } from "@/lib/shared/usePhone";
 import { IconClose, IconMoney } from "@/lib/shared/icons";
-import { BillDetailModal } from "./BillDetail";
+import { BillDetailModal, BillSheet } from "./BillDetail";
 
-type ApAr = Awaited<ReturnType<typeof getApArAction>>;
+export type ApAr = Awaited<ReturnType<typeof getApArAction>>;
 type Row = ApAr["payable"][number];
+export type ApArRow = Row;
 const ACTION_ICON: Record<ApArActionKey, React.ReactNode> = { settle: <IconMoney size={18} />, void: <IconClose size={18} /> };
 
-export function ApArTab({ boot, entityId, active }: { boot: Bootstrap; entityId: string; active: boolean }) {
+export function ApArTab({ boot, entityId, active, goTo }: { boot: Bootstrap; entityId: string; active: boolean; /** มาจากงานบนแดชบอร์ด = เปิดส่วนนั้นเลย (n = กดครั้งที่เท่าไร) */ goTo?: { side: "ap" | "ar" | "adv"; n: number } | null }) {
 
   const { pending, run, setMsg } = useSaver();
   const { confirmNode, ask } = useConfirm();
@@ -32,6 +33,7 @@ export function ApArTab({ boot, entityId, active }: { boot: Bootstrap; entityId:
   // D244 — ผู้ดูอย่างเดียวไม่เห็นปุ่มชำระ/ยกเลิก (เดิมโชว์แล้วกดไปเจอ error จาก DB)
   const canWrite = can(toRole(boot.role), "acct.write");
   const phone = usePhone();
+  const adv = useAdvances({ boot, entityId, active });
   const [viewTx, setViewTx] = useState<string | null>(null);
   useEffect(() => { if (!active) setViewTx(null); }, [active]);
 
@@ -55,8 +57,10 @@ export function ApArTab({ boot, entityId, active }: { boot: Bootstrap; entityId:
     setSettleId(txId);
   }
 
+  const settleWhy = acc ? null : "เลือกบัญชีที่ใช้ชำระ";
+  const settleNote = (r: Row) => `ยอดเงินในบัญชีจะขยับในวันที่ชำระ · บิลยังอยู่ในรายงานภาษีเดือนเดิม (${d.month(r.date)}) ไม่ย้ายตามวันที่ชำระ`;
   function doSettle(txId: string) {
-    if (!acc) { setMsg({ ok: false, text: "เลือกบัญชีที่ใช้ชำระ" }); return; }
+    if (settleWhy) { setMsg({ ok: false, text: settleWhy }); return; }
     run(() => settleApArAction({ txId, accountName: acc, paymentDate: payDate }), "บันทึกการชำระเรียบร้อย", () => { setSettleId(null); reload(); });
   }
   async function doVoid(r: Row) {
@@ -75,12 +79,27 @@ export function ApArTab({ boot, entityId, active }: { boot: Bootstrap; entityId:
         <Field label="วันที่ชำระ"><TextInput type="date" value={payDate} onChange={(e) => setPayDate(e.target.value)} /></Field>
         <Button tone="primary" pending={pending} onClick={() => doSettle(r.transactionId)}>ยืนยันชำระ</Button>
       </div>
-      <p className="mt-1 text-xs text-faint">
-        ยอดเงินในบัญชีจะขยับในวันที่ชำระ · บิลยังอยู่ในรายงานภาษีเดือนเดิม ({d.month(r.date)}) ไม่ย้ายตามวันที่ชำระ
-      </p>
+      <p className="mt-1 text-xs text-faint">{settleNote(r)}</p>
     </>
   );
 
+  // กล่องยืนยันของแท็บ + ของสำรองจ่าย — สองหน้าตาใช้ชุดเดียวกัน
+  const dialogs = <>{confirmNode}{adv.confirmNode}</>;
+  if (phone) {
+    const rowOf = (id: string | null) => [...(data?.payable ?? []), ...(data?.receivable ?? [])].find((r) => r.transactionId === id) ?? null;
+    const settling = rowOf(settleId), viewing = rowOf(viewTx);
+    return (
+      <>
+        {dialogs}
+        <ApArPhone
+          key={goTo?.n ?? 0} startSide={goTo?.side}
+          active={active} entityId={entityId} data={data} loading={loading} err={err} reload={reload} actionsOf={actionsOf} onView={(r) => setViewTx(r.transactionId)} onViewId={setViewTx} adv={adv}
+          settle={{ row: settling, acc, setAcc, date: payDate, setDate: setPayDate, accounts: accountOptions.map((a) => a.account_name), pending, why: settleWhy, note: settling ? settleNote(settling) : "", save: () => settling && doSettle(settling.transactionId), close: () => setSettleId(null) }}
+        />
+        {viewTx && <BillSheet key={viewTx} txId={viewTx} entities={boot.entities} actions={viewing ? actionsOf(viewing) : []} onClose={() => setViewTx(null)} />}
+      </>
+    );
+  }
   if (err && !data) return <LoadError err onRetry={reload} what="ยอดลูกหนี้-เจ้าหนี้" />;
   // D184 — โครงร่าง 3 การ์ด (เจ้าหนี้ · ลูกหนี้ · ยอดค้างจากออเดอร์) แทนตัวหนังสือ
   if (loading || !data) return (
@@ -93,34 +112,7 @@ export function ApArTab({ boot, entityId, active }: { boot: Bootstrap; entityId:
 
   const table = (title: string, rows: ApAr["payable"], total: number, dir: "in" | "out") => (
     <Card title={`${title} — รวม ${fmt(total)} บาท`}>
-      {rows.length === 0 ? <p className="text-sm text-faint">ไม่มีรายการค้าง</p> : phone ? (
-        <div className="space-y-2">
-          {rows.map((r, i) => {
-            const acts = actionsOf(r);
-            const settle = acts.find((a) => a.key === "settle");
-            const open = settleId === r.transactionId;
-            return (
-              <ListCard
-                key={r.transactionId}
-                hint={i === 0}
-                title={r.contactName || r.description || "—"}
-                amount={<span className={AMOUNT_DIR_CLASS[dir]}>{fmt(r.amount)}</span>}
-                sub={<>
-                  <div>{[r.contactName ? r.description : "", r.installment ? `งวด ${r.installment}` : ""].filter(Boolean).join(" · ")}</div>
-                  <div className="text-faint">{[`บิล ${d.date(r.date)}`, r.dueDate ? `ครบกำหนด ${d.date(r.dueDate)}` : ""].filter(Boolean).join(" · ")}</div>
-                </>}
-                onOpen={() => setViewTx(r.transactionId)}
-                openLabel={`ดูบิล ${r.transactionId}`}
-                menuTitle={`${r.contactName || r.description} · ${fmt(r.amount)}`}
-                actions={acts}
-                below={open && <div className="border-t border-line-soft bg-raised p-3">{settleForm(r)}</div>}
-              >
-                {settle && <Button onClick={settle.onClick} disabled={settle.disabled} aria-expanded={open} className="w-full">{open ? "ปิดช่องชำระ" : settle.label}</Button>}
-              </ListCard>
-            );
-          })}
-        </div>
-      ) : (
+      {rows.length === 0 ? <p className="text-sm text-faint">ไม่มีรายการค้าง</p> : !phone && (
         <div className="overflow-x-auto">
           <table className="tbl">
             <thead><tr className="text-left text-faint"><th>วันที่</th><th>คู่ค้า</th><th>รายละเอียด</th><th>ครบกำหนด</th><th className="num">ยอด</th><th></th></tr></thead>
@@ -163,10 +155,10 @@ export function ApArTab({ boot, entityId, active }: { boot: Bootstrap; entityId:
 
   return (
     <div className="space-y-4">
-      {confirmNode}
+      {dialogs}
       {viewTx && <BillDetailModal key={viewTx} txId={viewTx} entities={boot.entities} onClose={() => setViewTx(null)} />}
       {/* D119 — สำรองจ่ายรอเบิกคืน (เงินที่จ่ายแทนไปแล้ว ไม่ใช่หนี้ค้าง — จึงแยกการ์ดจาก AP/AR) */}
-      <AdvanceCard boot={boot} entityId={entityId} active={active} />
+      <AdvanceCard a={adv} />
       {table("เจ้าหนี้ (AP) — เราต้องจ่าย", data.payable, data.totalAP, "out")}
       {table("ลูกหนี้ (AR) — เขาต้องจ่ายเรา", data.receivable, data.totalAR, "in")}
       <Card title={`ยอดค้างจากออเดอร์ขาย${data.salesEntity ? ` ของกิจการ ${data.salesEntity}` : ""} (${data.salesOutstanding.length}) — อ่านอย่างเดียว`}>

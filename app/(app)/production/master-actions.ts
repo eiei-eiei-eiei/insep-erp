@@ -3,36 +3,32 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { guardScreenEntity } from "@/lib/shared/screenEntity";
+import { MASTER_TABLES, saveMasterRow, type MasterTable } from "@/lib/production/masterSave";
 
 export type MasterResult = { ok: boolean; error?: string };
 
-// whitelist ตาราง + primary key (กัน table name หลุด)
-const TABLES = {
-  materials: "material_id",
-  containers: "container_id",
-  products: "product_id",
-} as const;
-export type MasterTable = keyof typeof TABLES;
+/** whitelist ตาราง (กัน table name หลุด) — ชื่อที่มาจาก client ต้องอยู่ในทะเบียนนี้เท่านั้น */
+const isMaster = (t: string): t is MasterTable => Object.prototype.hasOwnProperty.call(MASTER_TABLES, t);
 
 /**
- * เพิ่ม/แก้ (upsert by pk) — ใช้ทั้งเพิ่มใหม่และแก้ไข
+ * เพิ่ม/แก้ 1 แถว — 🚨 D251: `isNew` = insert (รหัสซ้ำ = ไม่บันทึก) · แก้ = upsert by pk
  *
  * ★ D189 (ทาง Y Q1): ทะเบียนแยกต่อกิจการ — PK = (tenant_id, entity_id, รหัส)
  *   ⇒ ต้องส่ง entity_id ของจอไปใน payload เสมอ (ไม่มีค่าปริยายแล้ว) · upsert อนุมาน on conflict จาก PK ใหม่เอง
  *   🚨 ห้ามรับ entity_id จาก row ที่ client ส่งมา — เขียนทับด้วยกิจการของจอที่ผ่านด่านแล้วเท่านั้น
  */
-export async function upsertMaster(
+export async function saveMaster(
   entityId: string,
   table: MasterTable,
   row: Record<string, unknown>,
+  isNew: boolean,
 ): Promise<MasterResult> {
-  const pk = TABLES[table];
-  if (!row[pk]) return { ok: false, error: "ต้องระบุรหัส" };
+  if (!isMaster(table)) return { ok: false, error: "ไม่รู้จักทะเบียนนี้" };
   const supabase = await createClient();
   const err = await guardScreenEntity(supabase, entityId, "prod.write");
   if (err) return { ok: false, error: err };
-  const { error } = await supabase.from(table).upsert({ ...row, entity_id: entityId });
-  if (error) return { ok: false, error: error.message };
+  const error = await saveMasterRow(supabase, { entity: entityId, table, row, isNew });
+  if (error) return { ok: false, error };
   revalidatePath("/production");
   return { ok: true };
 }
@@ -47,7 +43,8 @@ export async function deleteMaster(
   table: MasterTable,
   id: string,
 ): Promise<MasterResult> {
-  const pk = TABLES[table];
+  if (!isMaster(table)) return { ok: false, error: "ไม่รู้จักทะเบียนนี้" };
+  const { pk } = MASTER_TABLES[table];
   const supabase = await createClient();
   const err = await guardScreenEntity(supabase, entityId, "prod.write");
   if (err) return { ok: false, error: err };

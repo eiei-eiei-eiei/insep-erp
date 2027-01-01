@@ -1,37 +1,36 @@
 "use client";
 
-import { LoadMore, useRecentList } from "@/lib/shared/loadMoreButton";
-import { LIST_STEP } from "@/lib/shared/loadMore";
+import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { Combobox, useConfirm } from "@/lib/shared/ui";
 import { useEffect, useState } from "react";
 import { saveProductAction, getRecentProductsAction, deleteProductLogAction, updateProductLogAction } from "../actions";
 import { Card, Field, IconBtn, MissingHint, NumInput, RowBtn, SaveButton, Select, TextInput, todayISO, useSaver } from "./ui";
-import { PRODUCT_TYPES, type Product } from "./types";
+import { PRODUCT_TYPES, type Product, type StockRow } from "./types";
 import { IconEdit, IconTrash } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { usePhone } from "@/lib/shared/usePhone";
-import { ListCard } from "@/lib/shared/listCard";
 import { logRowActions } from "@/lib/production/rowActions";
-import { CardEdit } from "./RowKit";
+import { Faces } from "./ProdBits";
+import { ProductPhone } from "./ProductPhone";
+import { useRecent } from "./useRecent";
 
-type RecentProduct = Awaited<ReturnType<typeof getRecentProductsAction>>[number];
+export type RecentProduct = Awaited<ReturnType<typeof getRecentProductsAction>>[number];
 type EditFields = { date: string; transType: string; productId: string; amount: string; note: string };
 
-export function ProductTab({ products, canWrite }: { products: Product[]; canWrite: boolean }) {
+/** สมองของแท็บบรรจุ/จ่าย — จอคอมกับมือถือใช้ก้อนเดียวกัน (D251) */
+export function useProductLog(products: Product[], canWrite: boolean) {
   // ทาง Y (D189) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างจอกิจการเก่า = DB บล็อกให้รีเฟรช)
   const { entityId } = useScreenEntity();
-  const d = useDateFmt();
   const { pending, run } = useSaver();
   const { confirmNode, ask } = useConfirm();
-  const phone = usePhone();
   const [date, setDate] = useState(todayISO());
   const [transType, setTransType] = useState<string>("รับ");
   const [productId, setProductId] = useState("");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   // D202 — รายการล่าสุดกดโหลดเพิ่มได้ (เดิมเห็นแค่ 30 รายการ แก้/ลบของเก่ากว่านั้นจากแอปไม่ได้)
-  const recentList = useRecentList((n) => getRecentProductsAction(n) as Promise<RecentProduct[]>, LIST_STEP.prodRecent);
+  const recentList = useRecent<RecentProduct>((n) => getRecentProductsAction(n) as Promise<RecentProduct[]>);
   const recent = recentList.rows;
   const [editId, setEditId] = useState<number | null>(null);
   const [edit, setEdit] = useState<EditFields>({ date: "", transType: "รับ", productId: "", amount: "", note: "" });
@@ -42,7 +41,7 @@ export function ProductTab({ products, canWrite }: { products: Product[]; canWri
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadRecent(); }, []);
 
-  function submit() {
+  function submitThen(done?: () => void) {
     if (!productId || !amount) return;
     run(
       () =>
@@ -58,6 +57,7 @@ export function ProductTab({ products, canWrite }: { products: Product[]; canWri
         setAmount("");
         setNote("");
         loadRecent();
+        done?.();
       },
     );
   }
@@ -87,25 +87,40 @@ export function ProductTab({ products, canWrite }: { products: Product[]; canWri
     );
   }
 
-  // ช่องแก้ชุดเดียว ใช้ทั้งแถวตารางจอคอม (กว้างคงที่) และฟอร์มในการ์ดมือถือ (เต็มช่อง)
-  const cell = (w: string) => (phone ? "" : w);
-  const f = {
-    when: <TextInput type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} className={cell("w-36")} />,
-    type: <Select value={edit.transType} onChange={(e) => setEdit({ ...edit, transType: e.target.value })} className={cell("w-32")}>{PRODUCT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</Select>,
-    product: <div className={cell("w-48")}>{/* D185 — พิมพ์ค้นได้ในแถวตาราง (รายการลอยพ้นกรอบเลื่อน) */}<Combobox aria-label="สินค้า" value={edit.productId} onChange={(v) => setEdit({ ...edit, productId: v })} options={products.map((p) => ({ value: p.product_id, label: `${p.name} ${p.degree ? `${p.degree}°` : ""}`.trim() }))} /></div>,
-    amount: <NumInput value={edit.amount} onChange={(e) => setEdit({ ...edit, amount: e.target.value })} className={cell("w-24 text-right")} />,
-    note: <TextInput value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} />,
-  };
   const cantSave = pending || !edit.productId;
   const actionsOf = (r: RecentProduct) => logRowActions(canWrite).map((a) => ({
     ...a, disabled: pending,
     icon: a.key === "edit" ? <IconEdit size={16} /> : <IconTrash size={16} />,
     onClick: () => (a.key === "edit" ? startEdit(r) : void del(r)),
   }));
+  const checks = [{ label: "สินค้า", ok: !!productId }, { label: "จำนวน (ขวด)", ok: !!amount }];
+  return {
+    date, setDate, transType, setTransType, productId, setProductId, amount, setAmount, note, setNote, submit: () => submitThen(), submitThen, checks, pending, confirmNode,
+    recentList, recent, editId, setEditId, edit, setEdit, saveEdit, cantSave, actionsOf, prodName,
+  };
+}
+export type ProductLog = ReturnType<typeof useProductLog>;
+
+export function ProductTab({ active, products, stock, canWrite }: { active: boolean; products: Product[]; stock: StockRow[]; canWrite: boolean }) {
+  const f = useProductLog(products, canWrite);
+  return <>{f.confirmNode}<Faces phone={<ProductPhone active={active} products={products} stock={stock} canWrite={canWrite} f={f} />} desk={<ProductDesk products={products} canWrite={canWrite} f={f} />} /></>;
+}
+
+function ProductDesk({ products, canWrite, f }: { products: Product[]; canWrite: boolean; f: ProductLog }) {
+  const d = useDateFmt();
+  const phone = usePhone();
+  const { date, setDate, transType, setTransType, productId, setProductId, amount, setAmount, note, setNote, submit, pending, recentList, recent, editId, setEditId, edit, setEdit, saveEdit, cantSave, actionsOf, prodName } = f;
+  // ช่องแก้ในแถวตาราง
+  const cell = {
+    when: <TextInput type="date" value={edit.date} onChange={(e) => setEdit({ ...edit, date: e.target.value })} className="w-36" />,
+    type: <Select value={edit.transType} onChange={(e) => setEdit({ ...edit, transType: e.target.value })} className="w-32">{PRODUCT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}</Select>,
+    product: <div className="w-48">{/* D185 — พิมพ์ค้นได้ในแถวตาราง (รายการลอยพ้นกรอบเลื่อน) */}<Combobox aria-label="สินค้า" value={edit.productId} onChange={(v) => setEdit({ ...edit, productId: v })} options={products.map((p) => ({ value: p.product_id, label: `${p.name} ${p.degree ? `${p.degree}°` : ""}`.trim() }))} /></div>,
+    amount: <NumInput value={edit.amount} onChange={(e) => setEdit({ ...edit, amount: e.target.value })} className="w-24 text-right" />,
+    note: <TextInput value={edit.note} onChange={(e) => setEdit({ ...edit, note: e.target.value })} />,
+  };
 
   return (
     <div className="space-y-5">
-      {confirmNode}
     {canWrite && <Card title="บรรจุ / จ่ายขวด (สต็อกขยับให้อัตโนมัติ)">
       <p className="mb-3 text-xs text-faint">
         &quot;รับ&quot; = บรรจุเข้าสต็อก (+) · ประเภทอื่นทั้งหมด = จ่ายออก (−)
@@ -143,33 +158,12 @@ export function ProductTab({ products, canWrite }: { products: Product[]; canWri
         <SaveButton pending={pending} onClick={submit} disabled={!productId || !amount}>
           บันทึกขวด
         </SaveButton>
-        <MissingHint checks={[{ label: "สินค้า", ok: !!productId }, { label: "จำนวน (ขวด)", ok: !!amount }]} />
+        <MissingHint checks={f.checks} />
       </div>
     </Card>}
 
     <Card title={canWrite ? "รายการล่าสุด (แก้ไข / ลบ ได้จากแอป)" : "รายการล่าสุด"} help="แสดง 30 รายการล่าสุด · แก้/ลบแล้วสต็อกสินค้าปรับให้อัตโนมัติ">
       {recent.length === 0 ? <p className="text-sm text-faint">— ยังไม่มีรายการ —</p> : (<>
-        {phone && <div className="space-y-2">
-          {recent.map((r, i) => (
-            <ListCard key={r.id as number} hint={i === 0}
-              title={prodName(r.product_id as string)}
-              amount={`${r.amount as number} ขวด`}
-              meta={<span className="text-xs text-muted">{r.trans_type as string}</span>}
-              sub={[d.date(String(r.doc_date)), r.note].filter(Boolean).join(" · ")}
-              menuTitle={`${prodName(r.product_id as string)} · ${r.trans_type} ${r.amount} ขวด`}
-              actions={actionsOf(r)}
-              below={canWrite && editId === (r.id as number) && (
-                <CardEdit onSave={saveEdit} onCancel={() => setEditId(null)} disabled={cantSave}>
-                  <div className="col-span-2"><Field label="วันที่">{f.when}</Field></div>
-                  <div className="col-span-2"><Field label="สินค้า">{f.product}</Field></div>
-                  <Field label="ประเภท">{f.type}</Field>
-                  <Field label="จำนวน (ขวด)">{f.amount}</Field>
-                  <div className="col-span-2"><Field label="หมายเหตุ / ลูกค้า">{f.note}</Field></div>
-                </CardEdit>
-              )}
-            />
-          ))}
-        </div>}
         {!phone && <div className="overflow-x-auto">
           <table className="tbl">
             <thead><tr><th className="whitespace-nowrap">วันที่</th><th className="whitespace-nowrap">ประเภท</th><th>สินค้า</th><th className="num whitespace-nowrap">ขวด</th><th>หมายเหตุ</th><th></th></tr></thead>
@@ -177,11 +171,11 @@ export function ProductTab({ products, canWrite }: { products: Product[]; canWri
               {recent.map((r) => (
                 canWrite && editId === (r.id as number) ? (
                   <tr key={r.id as number} className="editing">
-                    <td>{f.when}</td>
-                    <td>{f.type}</td>
-                    <td>{f.product}</td>
-                    <td>{f.amount}</td>
-                    <td>{f.note}</td>
+                    <td>{cell.when}</td>
+                    <td>{cell.type}</td>
+                    <td>{cell.product}</td>
+                    <td>{cell.amount}</td>
+                    <td>{cell.note}</td>
                     <td className="whitespace-nowrap">
                       <RowBtn tone="green" onClick={saveEdit} disabled={cantSave}>บันทึก</RowBtn>
                       <RowBtn onClick={() => setEditId(null)} className="ml-1">ยกเลิก</RowBtn>

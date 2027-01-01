@@ -6,16 +6,19 @@ import { useEffect, useState } from "react";
 import { getInstallmentGroupAction, listInstallmentGroupsAction, voidTransactionAction } from "../actions";
 import { Card, Combobox, Field, fmt, useSaver } from "./ui";
 import { IconRefresh } from "@/lib/shared/icons";
-import { SkeletonTable, Button } from "@/lib/shared/page";
+import { SkeletonCard, SkeletonTable, Button } from "@/lib/shared/page";
+import { usePhone } from "@/lib/shared/usePhone";
+import { InstallmentsPhone } from "./InstallmentsPhone";
 
-type Group = Awaited<ReturnType<typeof getInstallmentGroupAction>>;
-type GroupList = Awaited<ReturnType<typeof listInstallmentGroupsAction>>;
+export type Group = Awaited<ReturnType<typeof getInstallmentGroupAction>>;
+export type GroupList = Awaited<ReturnType<typeof listInstallmentGroupsAction>>;
 
 /** `canWrite` = สิทธิ์บันทึกบัญชี — ผู้ดูอย่างเดียวไม่เห็นปุ่มยกเลิกทั้งกลุ่ม (D244) */
-export function InstallmentsTab({ canWrite }: { canWrite: boolean }) {
+export function InstallmentsTab({ canWrite, active }: { canWrite: boolean; active: boolean }) {
   const d = useDateFmt();
   const [poId, setPoId] = useState("");
-  const [list, setList] = useState<GroupList>([]);
+  const [list, setList] = useState<GroupList | null>(null); // null = ยังอ่านไม่เสร็จ
+  const phone = usePhone();
   const [group, setGroup] = useState<Group>(null);
   const [loading, setLoading] = useState(false);
   const { pending, run } = useSaver();
@@ -41,9 +44,21 @@ export function InstallmentsTab({ canWrite }: { canWrite: boolean }) {
     run(() => voidTransactionAction(group.poGroupId), "ยกเลิกกลุ่มงวดเรียบร้อย", () => { setGroup(null); setPoId(""); refreshList(); });
   }
 
+  const open = (id: string) => { setPoId(id); setGroup(null); void load(id); };
+  const dialog = <>{confirmNode}</>; // สองหน้าตาใช้กล่องยืนยันเดียวกัน
+  if (phone) return (
+    <>
+      {dialog}
+      <InstallmentsPhone active={active} canWrite={canWrite} pending={pending} list={list} listErr={listErr} refresh={refreshList} poId={poId} onOpen={open}
+        group={group} loading={loading} groupErr={groupErr} retry={() => void load(poId)} onVoid={doVoid} />
+    </>
+  );
   return (
-    <div className="space-y-4">
-      {confirmNode}
+    <>
+    {/* ก่อนรู้ว่าเป็นมือถือ (server วาดจอคอมมา) มือถือเห็นโครงร่าง ไม่ใช่ฟอร์มจอคอมแวบหนึ่ง */}
+    <div className="md:hidden"><SkeletonCard rows={4} cols={2} /></div>
+    <div className="max-md:hidden"><div className="space-y-4">
+      {dialog}
       <Card title="ดูกลุ่มแบ่งจ่ายงวด" help="สร้างกลุ่มงวดใหม่ได้ที่แท็บ “บันทึก” → ติ๊ก “แบ่งจ่ายหลายงวด” · ชำระแต่ละงวดที่แท็บ “ลูกหนี้-เจ้าหนี้” · กดปุ่มรีโหลด ถ้าเพิ่งสร้างใหม่">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-[280px] flex-1">
@@ -51,8 +66,8 @@ export function InstallmentsTab({ canWrite }: { canWrite: boolean }) {
               <Combobox
                 value={poId}
                 onChange={(v) => { setPoId(v); load(v); }}
-                placeholder={`พิมพ์ค้นกลุ่มงวด (${list.length})…`}
-                options={list.map((g) => ({
+                placeholder={`พิมพ์ค้นกลุ่มงวด (${(list ?? []).length})…`}
+                options={(list ?? []).map((g) => ({
                   value: g.poGroupId,
                   label: `${d.date(g.date)} · ${g.contactName || "ไม่ระบุ"} · ${g.count} งวด · ${fmt(g.total)} ${g.description ? `· ${g.description}` : ""}`,
                 }))}
@@ -93,6 +108,7 @@ export function InstallmentsTab({ canWrite }: { canWrite: boolean }) {
           {canWrite && <div className="mt-3"><Button tone="danger" onClick={doVoid} disabled={pending}>ยกเลิกทั้งกลุ่ม</Button></div>}
         </Card>
       )}
-    </div>
+    </div></div>
+    </>
   );
 }

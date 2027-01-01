@@ -1,35 +1,37 @@
 "use client";
 
 import { showToast } from "@/lib/shared/toast";
-import { useConfirm, Modal, ModalCancel, SegmentedToggle, SearchInput } from "@/lib/shared/ui";
+import { useConfirm, SegmentedToggle, SearchInput } from "@/lib/shared/ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { SalesBoot, OrderRow, OrderItem } from "./types";
-import { Card, NumInput, Select, StatusBadge, TextInput, useSaver, fmt, LoadError } from "./ui";
+import { Card, StatusBadge, useSaver, fmt, LoadError } from "./ui";
 import { todayISO } from "./ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
-import { getOrdersAction, getOrderItemsAction, getOrderPaymentsAction, getOrderPlanAction, processOrderActionAction, voidDepositInvoiceAction, getCreditNoteNosAction } from "../actions";
-import { planTermsLines } from "@/lib/sales/installments";
+import { getOrdersAction, getOrderItemsAction, getOrderPaymentsAction, getOrderPlanAction, voidDepositInvoiceAction, getCreditNoteNosAction } from "../actions";
 import { receivedOf } from "@/lib/sales/docPromptPay";
-import { type OrderAction, type ActionPayload } from "@/lib/sales/orders";
+import { type OrderAction } from "@/lib/sales/orders";
 import { printSalesDocs, printQuotation, openPrintWindow, type OrderLike } from "./print";
 import { roundTo2 } from "@/lib/sales/calc";
 import {
   IconBox, IconClock, IconDoc, IconEdit, IconMoney, IconPrint, IconRefresh, IconSearch, IconTrash,
 } from "@/lib/shared/icons";
 import { can, toRole } from "@/lib/shared/roles";
-import { actionPostsRevenue, docDateNote, manualNoError, manualNoFields, revenueAccountBlock } from "@/lib/sales/backdate";
 import { cancelledDocTypes } from "@/lib/sales/cancelledDocs";
 import { originalDateOnRevision, quotationDocDate, revisionLabel } from "@/lib/sales/quotationRevision";
-import { PAY_METHODS, chequeText } from "@/lib/sales/payments";
-import { DEPOSIT_HINT, receiveAmountError, type Installment } from "@/lib/sales/installments";
+import { DEPOSIT_HINT, nextUnpaid, planTermsLines, type Installment } from "@/lib/sales/installments";
+import { closedDocTypes, firstDocTypes, orderDocs } from "@/lib/sales/orderDocs";
+import { isOpenOrder, matchOrder, orderSteps, overdueDays, type OrderStep } from "@/lib/sales/orderBoard";
 import { PlanPanel } from "./PlanPanel";
 import { EditPaymentDialog } from "./EditPaymentDialog";
 import { CancelOrderDialog } from "./CancelOrderDialog";
 import { ReviveOrderDialog } from "./ReviveOrderDialog";
-import { OrderDetailModal } from "./OrderDetailModal";
-import { hasPlan, orderManagerNote, orderRowActions, orderSwipeKeys, type OrderActionKey } from "@/lib/sales/rowActions";
-import { ListCard } from "@/lib/shared/listCard";
+import { OrderSheet } from "./OrderSheet";
+import { OrderDocsSheet, OrdersPhone } from "./OrdersPhone";
+import { PaymentDialog } from "./PaymentDialog";
+import { hasPlan, orderManagerNote, orderRowActions, type OrderActionKey } from "@/lib/sales/rowActions";
+import { emitDataChanged } from "@/lib/shared/dataChanged";
+import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
 import { usePhone } from "@/lib/shared/usePhone";
 import { CreditNoteDialog } from "./CreditNoteDialog";
 import { CreditNoteListDialog } from "./CreditNoteListDialog";
@@ -46,7 +48,11 @@ async function loadItems(quNo: string): Promise<OrderItem[]> {
   return its;
 }
 
-export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot; canWrite: boolean; onEdit: (o: OrderRow) => void; active: boolean }) {
+export function OrdersTab({ boot, canWrite, onEdit, onGoWarehouse, active }: {
+  boot: SalesBoot; canWrite: boolean; onEdit: (o: OrderRow) => void; active: boolean;
+  /** D251 — ปุ่มขั้นถัดไปของออเดอร์ที่รอคลัง (มือถือ) */
+  onGoWarehouse: (quNo: string) => void;
+}) {
   // 🚨 ยกเลิกออเดอร์ / ยกเลิกใบแจ้งหนี้มัดจำ = **void ใบกำกับภาษีที่ออกไปแล้ว + คืนสต็อก**
   //    จึงเป็นระดับหัวหน้า ไม่ใช่ทุกคนที่ทำงานขายได้ (ผู้ใช้ตัดสิน D85)
   //    ★ แยกจาก canWrite โดยตั้งใจ — RPC ฝั่ง DB ก็เช็ค sales.config ซ้ำอีกชั้น
@@ -75,15 +81,17 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
   const { confirmNode, ask } = useConfirm();
   const [err, setErr] = useState(false);
   const phone = usePhone();
-  /** D244 — แผ่นรายละเอียดออเดอร์ (มือถือ) */
-  const [viewing, setViewing] = useState<OrderRow | null>(null);
+  /** D244/D251 — แผ่นออเดอร์ · แผ่นเอกสาร (มือถือ) — จำเลขใบ ไม่จำทั้งแถว: รับเงินแล้วแผ่นต้องเห็นสถานะใหม่ */
+  const [viewQu, setViewQu] = useState<string | null>(null);
+  const [docsQu, setDocsQu] = useState<string | null>(null);
+  const byQu = (qu: string | null) => (qu ? orders.find((o) => o.quNo === qu) : undefined);
 
   const firstLoad = useRef(true);
-  function refresh() {
+  function refresh(): Promise<void> {
     itemsCache.clear(); // ล้าง cache รายการสินค้า → พิมพ์หลังแก้ใบเสนอราคาได้รายการล่าสุด (#9)
     if (firstLoad.current) setLoading(true);
     setErr(false);
-    Promise.all([getOrdersAction(), getCreditNoteNosAction()])
+    return Promise.all([getOrdersAction(), getCreditNoteNosAction()])
       .then(([data, cns]) => {
         setOrders(data);
         setCnNos(cns);
@@ -99,17 +107,18 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
   }
   // โหลด/รีเฟรชเมื่อเข้าแท็บ (active) — ครอบคลุมกรณีสร้าง/แก้ใบเสนอราคาแล้วกลับมา
   useEffect(() => {
-    if (active) refresh();
+    if (active) void refresh();
+    // ออกจากแท็บ = ปิดแผ่น (แท็บไม่ถูก unmount — กลับมาแล้วแผ่นเด้งเอง + หน้าล็อกเลื่อน)
+    else { setViewQu(null); setDocsQu(null); }
   }, [active]);
+  /** บันทึกสำเร็จ — โหลดใหม่ + บอกแถบล่างให้อ่านเลขแดงใหม่ (D251) */
+  function changed() {
+    void refresh();
+    emitDataChanged("sales");
+  }
 
-  const filtered = orders
-    .filter((o) => (tab === "closed" ? o.status === "ปิดการขาย" || o.status === "ยกเลิก" : o.status !== "ปิดการขาย" && o.status !== "ยกเลิก"))
-    .filter((o) => tab !== "closed" || (!closedPeriod.error && (!closedPeriod.range.from && !closedPeriod.range.to ? true : inDateRange(o.createdOn, closedPeriod.range))))
-    .filter((o) => {
-      if (!search) return true;
-      const q = search.toLowerCase();
-      return (o.quNo + o.orderNo + o.customerName).toLowerCase().includes(q);
-    });
+  const ended = orders.filter((o) => !isOpenOrder(o) && !closedPeriod.error && (!closedPeriod.range.from && !closedPeriod.range.to ? true : inDateRange(o.createdOn, closedPeriod.range)));
+  const filtered = (tab === "closed" ? ended : orders.filter(isOpenOrder)).filter((o) => matchOrder(o, search));
 
   /**
    * รายการสินค้า + การรับเงินทีละครั้ง (D143) ของออเดอร์ที่จะพิมพ์
@@ -131,23 +140,14 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
     if (!w) { showToast({ ok: false, text: "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — โปรดอนุญาต popup แล้วลองใหม่" }); return; }
     const data = await loadForPrint(o, w);
     if (!data) return;
-    let docs: string[];
-    if (o.status === "รอชำระมัดจำ") docs = ["invoice-deposit"]; // D45 — ใบแจ้งหนี้ค่ามัดจำ
-    else if (o.deposit > 0) docs = ["invoice", "tax-invoice-deposit"];
-    else if (o.status === "รอชำระเงิน (จ่ายเต็ม)") docs = ["invoice-only"];
-    else docs = ["invoice"];
-    printSalesDocs(boot.company, data.order, data.items, docs, w);
+    printSalesDocs(boot.company, data.order, data.items, firstDocTypes(o), w);
   }
   async function doPrintClosed(o: OrderRow) {
     const w = openPrintWindow();
     if (!w) { showToast({ ok: false, text: "เบราว์เซอร์บล็อกหน้าต่างพิมพ์ — โปรดอนุญาต popup แล้วลองใหม่" }); return; }
     const data = await loadForPrint(o, w);
     if (!data) return;
-    let docs: string[];
-    if (o.deposit > 0) docs = ["tax-invoice-balance"];
-    else if (o.dueDate === "" && o.deposit === 0) docs = ["tax-invoice-receipt-do"];
-    else docs = ["tax-invoice-receipt"];
-    printSalesDocs(boot.company, data.order, data.items, docs, w);
+    printSalesDocs(boot.company, data.order, data.items, closedDocTypes(o), w);
   }
   /**
    * D153 — ออเดอร์ที่ยกเลิกแล้ว: พิมพ์ทุกใบที่เคยออกจริง (เลข/วันที่/ยอดเดิม) พร้อมตรายกเลิก ไว้เก็บเข้าแฟ้ม
@@ -224,9 +224,9 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
     voidDepositInvoiceAction(entityId, o.quNo).then((r) => {
       if (r.ok) {
         setMsg({ ok: true, text: `ยกเลิกใบแจ้งหนี้มัดจำของ ${o.quNo} แล้ว` });
-        refresh();
+        changed();
       } else setMsg({ ok: false, text: r.error ?? "ยกเลิกไม่สำเร็จ" });
-    });
+    }).catch((e) => setMsg({ ok: false, text: thrownText(e, NO_REPLY_TEXT) }));
   }
 
   /**
@@ -310,13 +310,57 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
       onReceive={(inst) => setDialog({ order: o, action: "RECEIVE_INSTALLMENT", installment: inst })}
       onShipNow={() => setDialog({ order: o, action: "SHIP_PLAN" })}
       onPrint={(dt) => doPrintPlanDoc(o, dt)}
-      onChanged={refresh}
+      onChanged={changed}
     />
   );
 
+  /* หาด้วย customerId — ลูกค้าหลายสาขาชื่อเดียวกันมีเครดิตเทอมคนละค่า (dueDate ผิด) · fallback ชื่อสำหรับออเดอร์เก่าที่ไม่มี id */
+  const creditDaysOf = (o: OrderRow) =>
+    (boot.customers.find((c) => c.id === o.customerId) ?? boot.customers.find((c) => c.name === o.customerName))?.creditTerm ?? 0;
+
+  // ── มือถือ (D251) — หน้าตาอยู่ OrdersPhone / OrderSheet · ปุ่มทุกปุ่มยังวิ่งผ่าน actionsOf / dialog ชุดเดียวกับจอคอม
+  const today = todayISO();
+  const stepsOf = (o: OrderRow) => orderSteps(o, actionsOf(o), { canWrite, credit: creditDaysOf(o) > 0 });
+  function runStep(o: OrderRow, s: OrderStep) {
+    if (s.key === "warehouse") return onGoWarehouse(o.quNo);
+    if (s.key === "receive") {
+      const inst = nextUnpaid(o.installments ?? []);
+      if (inst) setDialog({ order: o, action: "RECEIVE_INSTALLMENT", installment: inst });
+      return;
+    }
+    actionsOf(o).find((a) => a.key === s.key)?.onClick();
+  }
+  function openDoc(o: OrderRow, id: string) {
+    setDocsQu(null);
+    if (id === "quotation") return void doReprintQuotation(o, undefined, o.status === "ยกเลิก");
+    if (id === "first") return void doPrintFirst(o);
+    if (id === "closed") return void doPrintClosed(o);
+    if (id === "cancelled") return void doPrintCancelled(o);
+    if (id === "creditNotes") return setCnList(o);
+    void doPrintPlanDoc(o, id);
+  }
+  const viewing = byQu(viewQu);
+  const docsFor = byQu(docsQu);
+  const periodBox = <PeriodPicker strip={phone} value={closedPeriod.value} onChange={closedPeriod.setValue} today={closedPeriod.today} dateLabel="วันที่สร้างใบเสนอราคา" />;
+
   return (
+    <>
+    {phone ? (
+      <>
+        {err && <LoadError err onRetry={refresh} what="ออเดอร์" />}
+        {loading ? <SkeletonCard rows={5} cols={2} what="ออเดอร์" /> : (!err || orders.length > 0) && (
+          <OrdersPhone
+            orders={orders} ended={ended} today={today} periodPicker={periodBox}
+            actionsOf={actionsOf} stepsOf={stepsOf} onStep={runStep}
+            onOpen={(o) => setViewQu(o.quNo)} onDocs={(o) => setDocsQu(o.quNo)} onRefresh={refresh}
+          />
+        )}
+      </>
+    ) : (
+    <>
+    <div className="md:hidden"><SkeletonCard rows={5} cols={2} what="ออเดอร์" /></div>
+    <div className="max-md:hidden">
     <Card>
-      {confirmNode}
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <SegmentedToggle
           look="tab"
@@ -339,7 +383,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
       </div>
       {tab === "closed" && (
         <div className="mb-3">
-          <PeriodPicker value={closedPeriod.value} onChange={closedPeriod.setValue} today={closedPeriod.today} dateLabel="วันที่สร้างใบเสนอราคา" />
+          {periodBox}
         </div>
       )}
 
@@ -349,42 +393,6 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
         <LoadError err onRetry={refresh} what="ออเดอร์" />
       ) : filtered.length === 0 ? (
         <div className="p-8 text-center text-faint">ไม่พบออเดอร์</div>
-      ) : phone ? (
-        /* D244 — มือถือ: แตะ = ดูรายละเอียด · งานขั้นถัดไปอยู่บนหน้าการ์ด · ปัดซ้าย/⋮ = ปุ่มอื่น */
-        <div className="space-y-3">
-          {filtered.map((o, i) => {
-            const acts = actionsOf(o);
-            const steps = acts.filter((a) => a.step);
-            return (
-              <ListCard
-                key={o.quNo}
-                hint={i === 0}
-                title={o.customerName || o.quNo}
-                amount={fmt(o.netPayable)}
-                sub={<>
-                  {o.quNo} · {d.date(o.createdOn)}
-                  {o.quRev > 0 && <span className="text-warn"> · {revisionLabel(o.quRev)}</span>}
-                </>}
-                meta={o.outstandingBalance > 0 && o.status !== "ยกเลิก" ? <span className="text-crit">ค้าง {fmt(o.outstandingBalance)}</span> : undefined}
-                faded={o.status === "ยกเลิก"}
-                onOpen={() => setViewing(o)}
-                openLabel={`ดูออเดอร์ ${o.quNo}`}
-                menuTitle={`${o.quNo} · ${o.customerName}`}
-                actions={acts}
-                swipe={orderSwipeKeys(acts)}
-                below={hasPlan(o) && o.status !== "ยกเลิก" && <div className="border-t border-line-soft p-3">{planPanel(o)}</div>}
-              >
-                <StatusBadge status={o.status} />
-                {steps.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {steps.map((a) => actBtn(a, "flex-1 justify-center"))}
-                    {depositHint(acts)}
-                  </div>
-                )}
-              </ListCard>
-            );
-          })}
-        </div>
       ) : (
           <div className="overflow-x-auto">
             <table className="tbl min-w-[820px]">
@@ -429,26 +437,40 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
           </div>
       )}
 
+    </Card>
+    </div>
+    </>
+    )}
+
       {viewing && phone && active && (
-        <OrderDetailModal order={viewing} onClose={() => setViewing(null)} onPrintQuotation={() => doReprintQuotation(viewing, undefined, viewing.status === "ยกเลิก")} />
+        <OrderSheet
+          order={viewing}
+          steps={stepsOf(viewing)}
+          hint={actionsOf(viewing).some((a) => a.key === "invoiceFull") ? DEPOSIT_HINT : undefined}
+          overdue={overdueDays(viewing, today)}
+          onStep={(s) => runStep(viewing, s)}
+          onDocs={() => setDocsQu(viewing.quNo)}
+          plan={hasPlan(viewing) && viewing.status !== "ยกเลิก" ? planPanel(viewing) : undefined}
+          onClose={() => setViewQu(null)}
+        />
+      )}
+      {docsFor && phone && active && (
+        <OrderDocsSheet order={docsFor} docs={orderDocs(docsFor, { isVat: boot.isVat, creditNotes: cnNos[docsFor.quNo] })} onPick={(id) => openDoc(docsFor, id)} onClose={() => setDocsQu(null)} />
       )}
       {dialog && (
         <PaymentDialog
           order={dialog.order}
           action={dialog.action}
           installment={dialog.installment}
-          /* หาด้วย customerId — ลูกค้าหลายสาขาชื่อเดียวกันมีเครดิตเทอมคนละค่า (dueDate ผิด) · fallback ชื่อสำหรับออเดอร์เก่าที่ไม่มี id */
-          creditDays={
-            (boot.customers.find((c) => c.id === dialog.order.customerId) ??
-              boot.customers.find((c) => c.name === dialog.order.customerName))?.creditTerm ?? 0
-          }
+          creditDays={creditDaysOf(dialog.order)}
           canManual={canCancel}
           hasRevenueAccount={boot.hasRevenueAccount}
+          isVat={boot.isVat}
           onClose={() => setDialog(null)}
           onDone={(text) => {
             setDialog(null);
             setMsg({ ok: true, text });
-            refresh();
+            changed();
           }}
         />
       )}
@@ -457,7 +479,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
           order={cancelling}
           company={boot.company}
           onClose={() => setCancelling(null)}
-          onDone={refresh}
+          onDone={changed}
         />
       )}
       {crediting && (
@@ -465,7 +487,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
           order={crediting}
           company={boot.company}
           onClose={() => setCrediting(null)}
-          onDone={refresh}
+          onDone={changed}
         />
       )}
       {cnList && (
@@ -474,7 +496,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
           company={boot.company}
           canConfig={canCancel}
           onClose={() => setCnList(null)}
-          onChanged={refresh}
+          onChanged={changed}
           onRevive={cnList.status === "ยกเลิก" ? () => { const o = cnList; setCnList(null); setReviving(o); } : undefined}
         />
       )}
@@ -482,7 +504,7 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
         <ReviveOrderDialog
           order={reviving}
           onClose={() => setReviving(null)}
-          onDone={refresh}
+          onDone={changed}
         />
       )}
       {editPay && (
@@ -490,10 +512,11 @@ export function OrdersTab({ boot, canWrite, onEdit, active }: { boot: SalesBoot;
           order={editPay}
           company={boot.company}
           onClose={() => setEditPay(null)}
-          onChanged={refresh}
+          onChanged={changed}
         />
       )}
-    </Card>
+      {confirmNode}
+    </>
   );
 }
 
@@ -525,211 +548,5 @@ function ActBtn({
       {icon && <span className="shrink-0">{icon}</span>}
       {children}
     </button>
-  );
-}
-
-const ACTION_TITLES: Record<OrderAction, string> = {
-  DEPOSIT_AND_SEND: "รับมัดจำ & ส่งให้คลัง",
-  FULL_PAYMENT_AND_SEND: "รับชำระเต็ม & ส่งให้คลัง",
-  SEND_TO_WH: "ส่งออเดอร์ให้คลัง (เครดิต)",
-  ISSUE_INVOICE_FULL: "ออกใบแจ้งหนี้จ่ายเต็ม",
-  ISSUE_INVOICE_DEPOSIT: "ออกใบแจ้งหนี้ค่ามัดจำ",
-  PAY_BALANCE: "ชำระยอดค้าง",
-  FULL_PAYMENT_LATER: "ชำระเต็มจำนวน",
-  // D145 — แบ่งชำระหลายงวด (หน้าจอมาในเฟส 3c)
-  RECEIVE_INSTALLMENT: "รับชำระ", // + " งวดที่ k" ต่อท้ายในหัวป๊อปอัพ
-  SHIP_PLAN: "ส่งคลังตอนนี้",
-};
-
-function PaymentDialog({
-  order,
-  action,
-  creditDays,
-  canManual,
-  hasRevenueAccount,
-  onClose,
-  onDone,
-  installment,
-}: {
-  order: OrderRow;
-  action: OrderAction;
-  /** D196 — กิจการของจอตั้งบัญชีรับรายได้แล้วไหม (ไม่ตั้ง = บอกตั้งแต่เปิด + กันกดบันทึก) */
-  hasRevenueAccount: boolean;
-  /** D147 — รับชำระงวดไหน (RECEIVE_INSTALLMENT) */
-  installment?: Installment;
-  creditDays: number;
-  /** D100 เฟส 3 — กรอกเลขเอกสารเอง (ใบกระดาษช่วงระบบล่ม) = ระดับหัวหน้า (sales.config) */
-  canManual: boolean;
-  onClose: () => void;
-  onDone: (text: string) => void;
-}) {
-  // ทาง Y (D190) — กิจการของจอ: ส่งไปกับทุกปุ่มบันทึก (แท็บค้างกิจการเก่า = DB บล็อก ให้รีเฟรช)
-  const { entityId } = useScreenEntity();
-  const d = useDateFmt();
-  const isDepositInvoice = action === "ISSUE_INVOICE_DEPOSIT"; // D45 — วางบิลมัดจำ (ยังไม่รับเงิน)
-  const isInstallment = action === "RECEIVE_INSTALLMENT"; // D147
-  const needsAmount = action === "DEPOSIT_AND_SEND" || isDepositInvoice || isInstallment;
-  const needsMethod = ["DEPOSIT_AND_SEND", "FULL_PAYMENT_AND_SEND", "PAY_BALANCE", "FULL_PAYMENT_LATER", "RECEIVE_INSTALLMENT"].includes(action);
-  const target = order.netPayable || order.grandTotal;
-  // ยอดมัดจำ default: ตามเงื่อนไข % ในใบเสนอราคา → ถ้าวางบิลมัดจำไว้แล้วใช้ยอดใบนั้น
-  const depPct = order.isDeposit && order.depositPercent > 0 ? order.depositPercent : 50;
-  const defaultDeposit = order.depInvAmount > 0 && !isDepositInvoice ? order.depInvAmount : roundTo2((target * depPct) / 100);
-  const [amount, setAmount] = useState(isInstallment ? installment?.amount ?? 0 : needsAmount ? defaultDeposit : target);
-  // D147 — กติกาเดียวกับ server/RPC (รับตามลำดับ · ไม่เกินยอดค้าง · งวดสุดท้ายต้องเต็ม) — บอกก่อนกด
-  const instErr = isInstallment && installment
-    ? receiveAmountError(order.installments ?? [], installment.seq, amount, order.outstandingBalance)
-    : null;
-  const [depositDays, setDepositDays] = useState(7); // ครบกำหนดชำระมัดจำ (แก้ได้)
-  const [method, setMethod] = useState("โอนเงิน");
-  const [docDate, setDocDate] = useState(todayISO());
-  // D100 เฟส 3 — ใบกระดาษที่ออกไปแล้ว: ช่องที่โชว์ = เลขที่ action นี้จะออกจริง (ตัวเดียวกับ server)
-  const manualFields = manualNoFields(action, order);
-  const [manualOpen, setManualOpen] = useState(false);
-  const [manualInv, setManualInv] = useState("");
-  const [manualPay, setManualPay] = useState("");
-  const manualErr = manualOpen
-    ? [manualFields.inv && manualInv.trim() ? manualNoError(manualInv) : null,
-       manualFields.pay && manualPay.trim() ? manualNoError(manualPay) : null].find(Boolean) ?? null
-    : null;
-  const dateNote = docDateNote(docDate, todayISO(), d.date, actionPostsRevenue(action));
-  // D196 — ยังไม่ตั้งบัญชีรับรายได้ของกิจการนี้: บอกตั้งแต่เปิด (เดิมต้องกดบันทึกก่อนถึงรู้) · ด่านจริงยังอยู่ server
-  const acctBlock = revenueAccountBlock(action, hasRevenueAccount, entityId);
-  const [chequeBank, setChequeBank] = useState("");
-  const [chequeNo, setChequeNo] = useState("");
-  const [chequeDate, setChequeDate] = useState("");
-  const { pending, run } = useSaver();
-
-  function submit() {
-    // D144 — รูปข้อความเช็คแหล่งเดียวกับหน้าต่างแก้วิธีชำระ (print.ts อ่านรูปนี้)
-    const chequeDetails = needsMethod && method === "เช็ค" ? chequeText(chequeBank, chequeNo, chequeDate) : "";
-    const payload: ActionPayload = {
-      docDate,
-      method: needsMethod ? method : undefined,
-      chequeDetails: chequeDetails || undefined,
-      creditDays: isDepositInvoice ? depositDays : action === "DEPOSIT_AND_SEND" || action === "SEND_TO_WH" ? creditDays : undefined,
-      amount: needsAmount ? amount : action === "PAY_BALANCE" || action === "FULL_PAYMENT_LATER" ? order.outstandingBalance : undefined,
-      installmentSeq: isInstallment ? installment?.seq : undefined,
-      manualNos: manualOpen
-        ? { inv: manualFields.inv ? manualInv.trim() : "", pay: manualFields.pay ? manualPay.trim() : "" }
-        : undefined,
-    };
-    run(() => processOrderActionAction(entityId, order.quNo, action, payload), "", (data) => {
-      const d = data as { warning?: string };
-      onDone(
-        d.warning ? `บันทึกแล้ว — ${d.warning}`
-          : isInstallment ? `รับชำระงวดที่ ${installment?.seq} แล้ว — พิมพ์ใบเสร็จได้ที่ปุ่ม ใบเสร็จ ของงวด`
-          : "อัปเดตสถานะเรียบร้อย",
-      );
-    });
-  }
-
-  return (
-    // รับเงิน/ออกเอกสารมีเลข = ห้ามส่ง onSubmit (กฎข้อ 3)
-    <Modal
-      title={<>{ACTION_TITLES[action]}{isInstallment && installment ? ` งวดที่ ${installment.seq}` : ""}</>}
-      onClose={onClose}
-      backdropClose={false}
-      size="md"
-      busy={pending}
-      footer={
-        <>
-          <ModalCancel onClick={onClose} />
-          <Button onClick={submit} disabled={pending || !!manualErr || !!instErr || !!acctBlock} tone="primary">
-            {pending ? "กำลังบันทึก…" : "บันทึก"}
-          </Button>
-        </>
-      }
-    >
-      <div>
-        <div className="space-y-3 text-sm">
-          {acctBlock && <div className="rounded bg-warn-bg p-2 text-warn" role="alert">{acctBlock}</div>}
-          <div className="rounded bg-raised p-2 text-muted">
-            {order.quNo} · {order.customerName}
-            <br />
-            {isInstallment && installment ? (
-              <>{installment.label} · ยอดงวด <b className="text-brand">฿{fmt(installment.amount)}</b> · ค้างทั้งหมด ฿{fmt(order.outstandingBalance)}</>
-            ) : action === "SHIP_PLAN" ? (
-              <>ส่งคลังก่อนรับเงินครบ · ค้าง <b className="text-brand">฿{fmt(order.outstandingBalance)}</b> — รับงวดที่เหลือได้หลังส่งของ</>
-            ) : action === "PAY_BALANCE" || action === "FULL_PAYMENT_LATER" ? (
-              <>ยอดที่ต้องชำระ (Net): <b className="text-brand">฿{fmt(order.outstandingBalance)}</b></>
-            ) : (
-              <>ยอดสุทธิทั้งบิล (Net): <b className="text-brand">฿{fmt(target)}</b></>
-            )}
-          </div>
-
-          {needsAmount && (
-            <label className="block">
-              <span className="mb-1 block font-bold text-muted">
-                {isDepositInvoice ? `ยอดมัดจำที่เรียกเก็บ${order.isDeposit && order.depositPercent > 0 ? ` (${order.depositPercent}% ตามใบเสนอราคา)` : ""}` : isInstallment ? "ยอดที่รับจริง (ไม่เท่ายอดงวดได้ — ส่วนต่างไปงวดสุดท้าย)" : "ยอดเงินมัดจำที่รับ"}
-              </span>
-              <NumInput step="0.01" min={0.01} max={target} value={amount} onChange={(e) => setAmount(Number(e.target.value) || 0)} />
-              {instErr && <span className="mt-1 block text-xs text-warn">{instErr}</span>}
-            </label>
-          )}
-
-          {isDepositInvoice && (
-            <>
-              <label className="block">
-                <span className="mb-1 block font-bold text-muted">ครบกำหนดชำระมัดจำภายใน (วัน)</span>
-                <NumInput min={0} value={depositDays} onChange={(e) => setDepositDays(Number(e.target.value) || 0)} />
-              </label>
-              <div className="rounded border border-line bg-raised p-2 text-xs text-muted">
-                ใบนี้เป็น<b>ใบแจ้งหนี้</b> ยังไม่ลงบัญชีรับเงิน — เมื่อลูกค้าโอนแล้วให้กด &ldquo;รับมัดจำ &amp; ส่งคลัง&rdquo; ระบบจะออก<b>ใบกำกับภาษี/ใบเสร็จค่ามัดจำ</b>และลงบัญชีให้
-              </div>
-            </>
-          )}
-
-          {needsMethod && (
-            <label className="block">
-              <span className="mb-1 block font-bold text-muted">ช่องทางการชำระ</span>
-              <Select value={method} onChange={(e) => setMethod(e.target.value)}>
-                {PAY_METHODS.map((m) => <option key={m}>{m}</option>)}
-              </Select>
-            </label>
-          )}
-          {needsMethod && method === "เช็ค" && (
-            <div className="space-y-2 rounded border border-line bg-raised p-2">
-              <TextInput placeholder="ธนาคาร (เช่น กสิกรไทย)" value={chequeBank} onChange={(e) => setChequeBank(e.target.value)} />
-              <TextInput placeholder="เลขที่เช็ค" value={chequeNo} onChange={(e) => setChequeNo(e.target.value)} />
-              <TextInput type="date" value={chequeDate} onChange={(e) => setChequeDate(e.target.value)} />
-            </div>
-          )}
-
-          {(action === "SEND_TO_WH" || action === "DEPOSIT_AND_SEND") && <div className="text-xs text-faint">เครดิตเทอมลูกค้า: {creditDays} วัน</div>}
-
-          <label className="block">
-            <span className="mb-1 block font-bold text-muted">วันที่ออกเอกสาร / วันที่รับเงิน</span>
-            <TextInput type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} />
-            {dateNote && <span className="mt-1 block text-xs text-warn">{dateNote}</span>}
-          </label>
-
-          {/* D100 เฟส 3 — ใบกระดาษที่ออกไปแล้วช่วงระบบล่ม · 🪤 ไม่ซ่อนทั้งก้อนสำหรับคนที่ไม่มีสิทธิ์ — บอกว่าใครทำได้ (D86) */}
-          {(manualFields.inv || manualFields.pay) && (
-            <div className="rounded border border-line p-2">
-              <label className="flex items-center gap-2 text-muted">
-                <input type="checkbox" checked={manualOpen} disabled={!canManual} onChange={(e) => setManualOpen(e.target.checked)} />
-                ออกใบกระดาษไปแล้ว — กรอกเลขตามใบจริง
-              </label>
-              {!canManual && <p className="mt-1 text-xs text-faint">กรอกเลขเอกสารเองได้เฉพาะหัวหน้าฝ่ายขาย</p>}
-              {manualOpen && (
-                <div className="mt-2 space-y-2">
-                  {manualFields.inv && (
-                    <TextInput placeholder="เลขใบแจ้งหนี้ (ว่าง = ให้ระบบออก)" value={manualInv} onChange={(e) => setManualInv(e.target.value)} />
-                  )}
-                  {manualFields.pay && (
-                    <TextInput placeholder="เลขใบกำกับภาษี / ใบเสร็จ (ว่าง = ให้ระบบออก)" value={manualPay} onChange={(e) => setManualPay(e.target.value)} />
-                  )}
-                  <p className="text-xs text-faint">
-                    ระบบตรวจว่าเลขนี้ยังไม่มีเอกสารใช้ · เลขอัตโนมัติใบถัดไปจะต่อจากเลขที่มากที่สุดเอง
-                  </p>
-                  {manualErr && <p className="text-xs text-crit">{manualErr}</p>}
-                </div>
-              )}
-            </div>
-          )}
-
-        </div>
-      </div>
-    </Modal>
   );
 }

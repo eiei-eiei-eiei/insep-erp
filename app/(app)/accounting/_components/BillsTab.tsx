@@ -5,15 +5,17 @@ import { useConfirm, SearchInput, SuggestInput, TextBtn } from "@/lib/shared/ui"
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { searchBillsAction, getBillDetailAction, voidTransactionAction, updateTransactionAction, getItemHistoryAction, updateLockedTxMetaAction } from "../actions";
-import { entryCalc, itemTotal, detectVatMode, unitPriceHeader, lineTotalHeader, itemsHintText, missingInvoiceWarn } from "@/lib/accounting/calc";
+import { itemTotal, unitPriceHeader, lineTotalHeader, itemsHintText, missingInvoiceWarn } from "@/lib/accounting/calc";
 import { taxDateOnNoChange, taxDateOnTxDateChange } from "@/lib/accounting/entryForm";
+import { billAgainForm, billFormOf, type BillForm } from "@/lib/accounting/billForm";
 import { qn, emptyItem, makeItemHandlers, buildItemInputs, useBillAmounts, hasContent, type BillItem } from "./billItems";
 import { WhtBaseField } from "./WhtBaseField";
 import { VatModeCard } from "./VatModeCard";
 import { accountsFor } from "@/lib/accounting/bankAccounts";
 import { MissingInvoiceWarn } from "./MissingInvoiceWarn";
-import { BillDetailBody, BillDetailModal, type BillDetailData } from "./BillDetail";
-import { billCardText } from "@/lib/accounting/billInfo";
+import { BillDetailBody, BillSheet, type BillDetailData } from "./BillDetail";
+import { BillsPhone } from "./BillsPhone";
+import { EditBillPhone } from "./EditBillPhone";
 import type { Bootstrap } from "./types";
 import { Card, Combobox, Field, NumBox, SaveButton, Select, TextInput, fmt, useSaver, useRead, LoadError } from "./ui";
 import { Modal, ModalCancel } from "@/lib/shared/ui";
@@ -24,10 +26,9 @@ import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { bangkokDateISO } from "@/lib/shared/datetime";
 import { can, toRole } from "@/lib/shared/roles";
 import { ADVANCE_TYPE, ADVANCE_REFUND_TYPE, advanceStatusLabel } from "@/lib/accounting/advance";
-import { AMOUNT_DIR_CLASS, billAmount, billCardStatus, billRowActions, voidConfirm, type BillActionKey } from "@/lib/accounting/rowActions";
-import { ListCard } from "@/lib/shared/listCard";
+import { billAgainAction, billCardStatus, billRowActions, voidConfirm, type BillActionKey } from "@/lib/accounting/rowActions";
 import { usePhone } from "@/lib/shared/usePhone";
-import { IconClose, IconEdit, IconLedger } from "@/lib/shared/icons";
+import { IconClose, IconEdit, IconLedger, IconPlus } from "@/lib/shared/icons";
 import { PRICE_CHECK_TYPE, PRICE_CHECK_NOTE, isPriceCheck, priceCheckHeader, priceCheckItems, priceCheckHint } from "@/lib/accounting/priceCheck";
 import { systemTxLock, LOCKED_META_BUTTON, LOCKED_META_ACCOUNT_OPEN } from "@/lib/accounting/txLock";
 import { entityMoveBlock, entityMoveError, entityMoveWarnings, entityMoveSavedText, type MoveTx } from "@/lib/accounting/entityMove";
@@ -36,12 +37,15 @@ import { SkeletonTable, SkeletonText, Button } from "@/lib/shared/page";
 
 type Bills = Awaited<ReturnType<typeof searchBillsAction>>;
 // searchBills คืน Tx[] แต่ raw มีคอลัมน์เพิ่ม (po_group_id/transfer_id ฯลฯ) — cast เพื่ออ่านตอนคุมสิทธิ์แก้
-type BillRow = Bills["rows"][number] & {
+export type BillRow = Bills["rows"][number] & {
   po_group_id?: string | null; transfer_id?: string | null; installment_no?: number | null;
   advance_status?: string | null; advance_for_entity?: string | null; advance_clear_id?: string | null;
   /** D224/D230 — ระบบที่สร้างบิล (TX_COLS อ่านมาแล้ว) · bar/sales/payroll/tax = ล็อกที่ DB */
   source?: string | null;
 };
+
+/** ทำบิลแบบนี้อีก — ฟอร์มที่เติมไว้ + บรรทัดบอกว่าเติมจากบิลไหน */
+export type BillAgain = { form: BillForm; text: string };
 
 /** ไอคอนหลังการปัด/ใน ⋮ — Record ตาม key (D84) · ใครกดอะไรได้ ตัดสินที่ lib/accounting/rowActions (D244) */
 const ACTION_ICON: Record<BillActionKey, React.ReactNode> = {
@@ -56,7 +60,7 @@ function statusExtra(r: BillRow): string {
   return "";
 }
 
-export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId: string; active: boolean }) {
+export function BillsTab({ boot, entityId, active, onAgain }: { boot: Bootstrap; entityId: string; active: boolean; /** "ทำบิลแบบนี้อีก" (มือถือ) — ไปหน้าบันทึกที่เติมจากบิลนี้ */ onAgain: (a: BillAgain) => void }) {
   const [text, setText] = useState("");
   // ★ D201 — ข้อความค้นฝั่ง server (ทั้งช่วง ไม่ใช่แค่ 500 แถวที่โหลด) · หน่วงให้พิมพ์จบก่อนค่อยค้น
   const [textQ, setTextQ] = useState("");
@@ -70,10 +74,13 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
   // D201 — ตัวเลือกช่วงเวลาตัวกลาง (ค่าเริ่มต้นเดือนนี้) แทนติ๊ก "เฉพาะเดือน X"
   const period = usePeriod(bangkokDateISO());
   const [includeVoid, setIncludeVoid] = useState(false);
+  // D251 — ชิป "ยังค้าง" ของมือถือ · จอคอมไม่มีตัวกรองนี้ จึงมีผลเฉพาะตอนอยู่จอมือถือ (ไม่กรองลับหลัง)
+  const [pendingOnly, setPendingOnly] = useState(false);
   const [detail, setDetail] = useState<BillDetailData | null>(null);
-  // D244 — มือถือ: แตะการ์ด = รายละเอียดเป็นแผ่นล่าง (จอคอมยังเป็นการ์ดท้ายหน้าเหมือนเดิม)
+  // D244 — มือถือ: แตะการ์ด = รายละเอียดเป็นแผ่นล่าง (จอคอมยังเป็นการ์ดท้ายหน้าเหมือนเดิม) · หน้าตามือถืออยู่ BillsPhone (D251)
   const phone = usePhone();
-  const [viewTx, setViewTx] = useState<string | null>(null);
+  const unpaid = phone && pendingOnly;
+  const [viewTx, setViewTx] = useState<BillRow | null>(null);
   // ออกจากแท็บ = ปิดแผ่น ไม่งั้นแผ่นซ่อนไปกับแท็บแต่หน้ายังล็อกเลื่อนอยู่ (D243)
   useEffect(() => { if (!active) setViewTx(null); }, [active]);
   const [editId, setEditId] = useState<string | null>(null);
@@ -88,13 +95,13 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
   // ดึงข้อมูลใหม่เมื่อฟิลเตอร์เปลี่ยน/กลับเข้าแท็บ — โชว์ผลเดิมค้างระหว่างโหลด (loading เฉพาะครั้งแรก)
   // 🚨 D89 — ผ่าน useRead เพื่อให้ query ที่พังกลายเป็น "แถบแดง" ไม่ใช่ตารางว่างที่อ่านว่า "ไม่มีบิล"
   // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 500 · เปลี่ยนตัวกรอง = กลับไปเริ่ม 500
-  const page = useLoadMore(BILL_LIST_CAP, [entityId, period.range.from, period.range.to, type, contact, textQ, includeVoid].join("|"));
+  const page = useLoadMore(BILL_LIST_CAP, [entityId, period.range.from, period.range.to, type, contact, textQ, includeVoid, unpaid].join("|"));
   const { data, loading, refreshing, err, reload } = useRead(
     () => searchBillsAction({
       entityId, from: period.range.from, to: period.range.to,
-      type: type || undefined, contact: contact || undefined, text: textQ || undefined, includeVoid, limit: page.limit,
+      type: type || undefined, contact: contact || undefined, text: textQ || undefined, includeVoid, unpaid, limit: page.limit,
     }),
-    [entityId, period.range.from, period.range.to, type, contact, textQ, includeVoid, reloadKey, page.limit],
+    [entityId, period.range.from, period.range.to, type, contact, textQ, includeVoid, unpaid, reloadKey, page.limit],
     { skip: !active || !!period.error },
   );
   const rows: Bills["rows"] = useMemo(() => data?.rows ?? [], [data]);
@@ -131,6 +138,22 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
     };
     return billRowActions(r as BillRow, !readOnly).map((a) => ({ ...a, onClick: go[a.key], icon: ACTION_ICON[a.key], disabled: pending }));
   };
+  // D251 — ทำบิลแบบนี้อีก (มือถือ): อ่านบิลเต็มใบก่อน แล้วพาไปหน้าบันทึกที่เติมไว้ — ยังไม่บันทึกอะไร
+  const [copying, setCopying] = useState(false);
+  async function doAgain(r: BillRow) {
+    setCopying(true);
+    try {
+      const b = await getBillDetailAction(r.tx_id);
+      if (!b.tx) { setMsg({ ok: false, text: "ไม่พบบิลนี้ — โหลดหน้าใหม่แล้วลองอีกครั้ง" }); return; }
+      setViewTx(null);
+      onAgain(billAgainForm(b.tx as unknown as Record<string, unknown>, b.items as Record<string, unknown>[], bangkokDateISO(), d.date(r.transaction_date)));
+    } catch (e) { setMsg({ ok: false, text: thrownText(e, "โหลดบิลเดิมไม่สำเร็จ — ลองกดอีกครั้ง") }); }
+    finally { setCopying(false); }
+  }
+  const phoneActions = (r: BillRow) => {
+    const again = billAgainAction(r, !readOnly);
+    return [...(again ? [{ ...again, icon: <IconPlus size={18} />, disabled: copying, onClick: () => void doAgain(r) }] : []), ...actionsOf(r)];
+  };
   /** จอคอม: ปุ่มในแถว · เว้น "ยกเลิก" ออกจาก "แก้ไข" (กดพลาดแล้วบิลถูก void) */
   const billButtons = (r: Bills["rows"][number]) => {
     const acts = actionsOf(r);
@@ -147,8 +170,21 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
   };
 
   return (
-    <div className="space-y-4">
+    <>
       {confirmNode}
+      {phone && (
+        <BillsPhone
+          period={period} text={text} setText={setText} type={type} setType={setType} unpaid={pendingOnly} setUnpaid={setPendingOnly}
+          contact={contact} setContact={setContact} contactOptions={contactOptions} includeVoid={includeVoid} setIncludeVoid={setIncludeVoid}
+          rows={rows as BillRow[]} total={total} totals={totals} totalsNote={totalsNote} capNote={capNote} loading={loading} err={err} reload={reload}
+          actionsOf={phoneActions} statusOf={(r) => `${billCardStatus(r)}${statusExtra(r)}`} onOpen={setViewTx}
+          more={<LoadMore shown={rows.length} total={total} hasMore={total > rows.length} step={page.step} onMore={page.more} pending={refreshing} unit="บิล" />}
+        />
+      )}
+      {!phone && (<>
+      {/* ก่อนรู้ว่าเป็นมือถือ (server วาดจอคอมมา) มือถือเห็นโครงร่าง ไม่ใช่ตารางแวบหนึ่ง */}
+      <div className="md:hidden"><SkeletonTable rows={6} cols={2} what="บิล" /></div>
+      <div className="max-md:hidden"><div className="space-y-4">
       <Card title="ค้นบิล">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {/* D238 — ป้ายสั้นบรรทัดเดียว (เดิมยาว 2 บรรทัด ช่องเหลื่อมกับช่องข้าง ๆ) · มือถือเต็มแถว */}
@@ -196,8 +232,7 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
               {totalsNote && <p className="mt-1 text-xs text-faint">{totalsNote}</p>}
             </div>
 
-            {/* จอคอม: ตาราง · มือถือ: การ์ด (วาดอย่างเดียว — usePhone) */}
-            {!phone && <div className="overflow-x-auto">
+            <div className="overflow-x-auto">
               <table className="tbl">
                 <thead><tr className="text-left text-faint"><th>วันที่</th><th>เลขที่</th><th>ประเภท</th><th>คู่ค้า</th><th>บัญชี</th><th>รายละเอียด</th><th className="num">สุทธิ</th><th>สถานะ</th><th></th></tr></thead>
                 <tbody>
@@ -211,44 +246,22 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
                   ))}
                 </tbody>
               </table>
-            </div>}
+            </div>
 
-            {phone && <div className="space-y-2">
-              {shown.map((r, i) => {
-                const card = billCardText(r);
-                const amt = billAmount(r, fmt);
-                return (
-                  <ListCard
-                    key={r.tx_id}
-                    hint={i === 0}
-                    title={card.title}
-                    amount={<span className={AMOUNT_DIR_CLASS[amt.dir ?? "none"]}>{amt.text}</span>}
-                    sub={<>
-                      <div>{[d.date(r.transaction_date), r.type, r.description].filter(Boolean).join(" · ")}</div>
-                      <div className="text-faint">{[r.tx_id, card.accountLine].filter(Boolean).join(" · ")}</div>
-                    </>}
-                    meta={`${billCardStatus(r)}${statusExtra(r as BillRow)}`}
-                    faded={r.status === "ยกเลิก"}
-                    onOpen={() => setViewTx(r.tx_id)}
-                    openLabel={`ดูบิล ${r.tx_id}`}
-                    menuTitle={`${card.title} · ${r.tx_id}`}
-                    actions={actionsOf(r)}
-                  />
-                );
-              })}
-            </div>}
             <LoadMore shown={rows.length} total={total} hasMore={total > rows.length} step={page.step} onMore={page.more} pending={refreshing} unit="บิล" />
           </>
         )}
       </Card>
-
-      {viewTx && <BillDetailModal key={viewTx} txId={viewTx} entities={boot.entities} onClose={() => setViewTx(null)} />}
 
       {detail?.tx && (
         <Card title={`รายละเอียดบิล ${detail.tx.tx_id}`}>
           <BillDetailBody detail={detail} entities={boot.entities} />
         </Card>
       )}
+      </div></div>
+      </>)}
+
+      {viewTx && <BillSheet key={viewTx.tx_id} txId={viewTx.tx_id} entities={boot.entities} actions={phoneActions(viewTx)} onClose={() => setViewTx(null)} />}
 
       {metaRow && (
         <LockedMetaModal
@@ -268,7 +281,7 @@ export function BillsTab({ boot, entityId, active }: { boot: Bootstrap; entityId
           onSaved={() => { setEditId(null); setDetail(null); setReloadKey((k) => k + 1); }}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -324,6 +337,7 @@ function LockedMetaModal({ row, cats, accounts, onClose, onSaved }: {
 // ── แก้ไขบิลเดี่ยว (โหลด detail → ฟอร์มแก้ไข → fn_edit_transaction) ────────────────
 // รายการสินค้า/ยอด ใช้ตรรกะชุดเดียวกับฟอร์มบันทึก (billItems.ts) — กันเลขตอนแก้ ≠ ตอนสร้าง
 function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: Bootstrap; onClose: () => void; onSaved: () => void }) {
+  const phone = usePhone();
   const { pending, run, setMsg } = useSaver();
   const [loading, setLoading] = useState(true);
   // D119 — บิลสำรองจ่ายแก้ได้ แต่เปลี่ยนประเภทไม่ได้ (DB บล็อกด้วย)
@@ -364,62 +378,22 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
     getBillDetailAction(txId).then((d) => {
       if (!alive || !d.tx) { if (alive) { setLoading(false); setMsg({ ok: false, text: "ไม่พบบิล" }); } return; }
       const tx = d.tx as unknown as Record<string, unknown>;
-      setType((tx.type as "รายรับ" | "รายจ่าย" | typeof ADVANCE_TYPE | typeof PRICE_CHECK_TYPE) ?? "รายจ่าย");
-      setCategory((tx.category as string) ?? "");
-      setAccountName((tx.account_name as string) ?? "");
-      setContactName((tx.contact_name as string) ?? "");
-      setContactId((tx.contact_id as string) ?? "");
-      setDescription((tx.description as string) ?? "");
-      setTxDate(((tx.transaction_date as string) ?? "").substring(0, 10));
-      setTaxInvoiceNo((tx.tax_invoice_no as string) ?? "");
-      setTaxInvoiceDate(((tx.tax_invoice_date as string) ?? "").substring(0, 10) || "");
-      setEntId((tx.entity_id as string) ?? "");
-      setOrigEnt((tx.entity_id as string) ?? "");
+      // D251 — แปลแถวใน DB เป็นช่องบนจอที่ lib/accounting/billForm ที่เดียว (ทำบิลแบบนี้อีก ใช้ตัวเดียวกัน)
+      const f = billFormOf(tx, (d.items ?? []) as Record<string, unknown>[]);
+      setType(f.type); setCategory(f.category); setAccountName(f.accountName); setContactName(f.contactName); setContactId(f.contactId);
+      setDescription(f.description); setTxDate(f.txDate); setTaxInvoiceNo(f.taxInvoiceNo); setTaxInvoiceDate(f.taxInvoiceDate);
+      setEntId(f.entityId); setOrigEnt(f.entityId);
       setMoveTx({
         source: tx.source as string | null, type: tx.type as string | null, advance_for_entity: tx.advance_for_entity as string | null,
         advance_clear_id: tx.advance_clear_id as string | null, advance_src_tx: tx.advance_src_tx as string | null,
         po_group_id: tx.po_group_id as string | null, transfer_id: tx.transfer_id as string | null,
       });
       setWhtDocNos(d.whtDocNos ?? []);
-      setDiscount(Number(tx.discount) || 0);
-      setHasVat((Number(tx.vat_amount) || 0) > 0);
-      setHasWht((Number(tx.wht_amount) || 0) > 0 || (Number(tx.wht_rate) || 0) > 0);
-      setWhtRate(Number(tx.wht_rate) || 0);
-      const loadedItems: BillItem[] = (d.items ?? []).map((it) => {
-        const r = it as Record<string, unknown>;
-        return {
-          itemName: (r.item_name as string) ?? "", itemCategory: (r.item_category as string) ?? "", itemJob: (r.item_job as string) ?? "",
-          quantity: Number(r.quantity) || 1, exVat: Number(r.ex_vat) || 0, inVat: Number(r.in_vat) || 0,
-          discPct: Number(r.discount_pct) || 0, discBaht: Number(r.discount_baht) || 0,
-        };
-      });
-      setItems(loadedItems);
-      // ยอดที่บันทึกไว้ (บิลเจ้าอื่นอาจมีทศนิยมไม่ตรงสูตร) — เก็บไว้เป็นค่าแก้เอง
-      const sAfter = Number(tx.amount_after_discount) || 0, sVat = Number(tx.vat_amount) || 0, sWht = Number(tx.wht_amount) || 0;
-      amtRef.current.setOvAfterDisc(sAfter); amtRef.current.setOvVat(sVat); amtRef.current.setOvWht(sWht);
-      // D179 — ยอดที่ใช้คิดหัก ณ ที่จ่าย (null = ตามยอดบิล) · ต้องเข้า calcIn ด้วย ไม่งั้นบิลที่ตั้งฐานเองถูกมองว่า "ยอดไม่ตรงสูตร"
-      const sBase = tx.wht_base == null || tx.wht_base === "" ? null : Number(tx.wht_base);
-      amtRef.current.setWhtBaseInput(sBase ?? "");
-      // D218 — ใบเช็คราคาไม่มียอดให้เดาโหมด (ยอด 0 ทุกช่อง) · ex_vat คือราคาที่เก็บ ⇒ เปิดเป็น "ไม่รวม VAT"
-      if (isPriceCheck(tx.type as string)) {
-        amtRef.current.setVatMode("ex");
-        amtRef.current.setManualAmt(false);
-        setLoading(false);
-        return;
-      }
-      /**
-       * D98 — บิลนี้ถูกกรอกด้วยโหมดไหน: ถามว่า "โหมดไหนคำนวณแล้วได้ยอดที่บันทึกไว้"
-       * 🚨 ไม่เดาและไม่ต้องมีคอลัมน์ใหม่ · เสมอกัน/ไม่เข้าเลย → "ex" (พฤติกรรมเดิม)
-       * 🪤 ต้องตัดสินโหมด **ก่อน** เช็ค odd ไม่งั้นบิลที่กรอกแบบรวม VAT จะถูกมองว่า
-       *    "ยอดไม่ตรงสูตร" แล้วเด้งเข้าโหมดแก้ยอดเองทุกครั้งที่เปิดมาแก้
-       */
-      const calcIn = { items: loadedItems.map((it) => ({ quantity: qn(it.quantity), exVat: it.exVat, inVat: it.inVat, discBaht: it.discBaht })), discount: Number(tx.discount) || 0, hasVat: sVat > 0, hasWht: sWht > 0 || (Number(tx.wht_rate) || 0) > 0, whtRate: Number(tx.wht_rate) || 0, whtBase: sBase };
-      const mode = detectVatMode(calcIn, { amountAfterDiscount: sAfter, vatAmount: sVat, whtAmount: sWht });
-      amtRef.current.setVatMode(mode);
-      // ถ้ายอดที่บันทึกต่างจากสูตร (ปัดทศนิยม) → เปิดโหมดแก้เองไว้เลย เพื่อคงเลขเดิม
-      const computed = entryCalc({ ...calcIn, vatMode: mode });
-      const odd = Math.abs(computed.amountAfterDiscount - sAfter) > 0.005 || Math.abs(computed.vatAmount - sVat) > 0.005 || Math.abs(computed.whtAmount - sWht) > 0.005;
-      amtRef.current.setManualAmt(odd);
+      setDiscount(f.discount); setHasVat(f.hasVat); setHasWht(f.hasWht); setWhtRate(f.whtRate); setItems(f.items);
+      amtRef.current.setOvAfterDisc(f.ovAfterDisc); amtRef.current.setOvVat(f.ovVat); amtRef.current.setOvWht(f.ovWht);
+      amtRef.current.setWhtBaseInput(f.whtBaseInput);
+      amtRef.current.setVatMode(f.vatMode);
+      amtRef.current.setManualAmt(f.manualAmt);
       setLoading(false);
     }).catch((e: unknown) => {
       // อ่านไม่ได้ต้องฟ้อง ไม่ใช่ค้างที่ "กำลังโหลด…" ตลอดกาล (D89)
@@ -464,6 +438,9 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
   const { setItem, priceOf, onPrice, onQty, onDiscPct, onDiscBaht, removeItem, changeVatMode } = makeItemHandlers(items, setItems, effVatMode, setVatMode, vatMode);
   // แถวใหม่ก๊อปหมวด/งานจากแถวสุดท้าย (บิลเดียวกันมักเป็นงานเดียวกัน) — เหมือน EntryTab
   function addItem() { const last = items[items.length - 1]; setItems((p) => [...p, emptyItem(last?.itemCategory ?? "", last?.itemJob ?? "")]); }
+  function changeTxDate(v: string) { setTaxInvoiceDate(taxDateOnTxDateChange(taxInvoiceNo, taxInvoiceDate, txDate, v)); setTxDate(v); }
+  /** กรอกเลขใบกำกับ = ติ๊ก VAT ให้ (ลบเลข = เอาออก) */
+  function changeInvoiceNo(v: string) { setTaxInvoiceNo(v); setHasVat(v.trim() !== ""); setTaxInvoiceDate(taxDateOnNoChange(v, taxInvoiceDate, txDate)); }
   function fillAll(patch: Partial<BillItem>) { setItems((p) => p.map((it) => ({ ...it, ...patch }))); }
 
   function save() {
@@ -489,6 +466,22 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
     }, itemInputs), entityMoveSavedText(entId !== origEnt, entName(entId)), onSaved);
   }
 
+  if (phone) {
+    return (
+      <EditBillPhone
+        txId={txId} loading={loading} pending={pending} save={save} onClose={onClose}
+        e={{
+          boot, type, setType, isPC, category, setCategory, cats: type === "รายจ่าย" ? [...cats, ...boot.forwardCats.filter((c) => !cats.includes(c))] : cats,
+          accountName, setAccountName, accountOptions, contactName, setContactName, contactId, setContactId, nameMatches, multiBranch, effBranchId,
+          description, setDescription, entId, setEntId, moveBlock, moveErr, moveWarns,
+          txDate, changeTxDate, taxInvoiceNo, changeInvoiceNo, taxInvoiceDate, setTaxInvoiceDate,
+          discount, setDiscount, hasVat, effHasVat: hasVat, setHasVat, entityIsVat: true, noTaxSeller: false, hasWht, setHasWht, whtRate, setWhtRate,
+          items, itemHist, itemCatOptions, itemJobOptions, isCost: false, setItem, priceOf, onPrice, onQty, onDiscPct, onDiscBaht, removeItem, addItem, fillAll, changeVatMode,
+          ...amt, whtNote: whtIssuedEditNote(whtDocNos),
+        }}
+      />
+    );
+  }
   return (
     <Modal
       title={`แก้ไขบิล ${txId}`}
@@ -538,8 +531,8 @@ function EditBillModal({ txId, boot, onClose, onSaved }: { txId: string; boot: B
                   </Select>
                 )}
               </Field>
-              <Field label="วันที่รายการ"><TextInput type="date" value={txDate} onChange={(e) => { setTaxInvoiceDate(taxDateOnTxDateChange(taxInvoiceNo, taxInvoiceDate, txDate, e.target.value)); setTxDate(e.target.value); }} /></Field>
-              {!isPC && <Field label="เลขที่ใบกำกับภาษี"><TextInput value={taxInvoiceNo} onChange={(e) => { setTaxInvoiceNo(e.target.value); setHasVat(e.target.value.trim() !== ""); setTaxInvoiceDate(taxDateOnNoChange(e.target.value, taxInvoiceDate, txDate)); }} /></Field>}
+              <Field label="วันที่รายการ"><TextInput type="date" value={txDate} onChange={(e) => changeTxDate(e.target.value)} /></Field>
+              {!isPC && <Field label="เลขที่ใบกำกับภาษี"><TextInput value={taxInvoiceNo} onChange={(e) => changeInvoiceNo(e.target.value)} /></Field>}
               {!isPC && <Field label="วันที่ใบกำกับ"><TextInput type="date" value={taxInvoiceDate} onChange={(e) => setTaxInvoiceDate(e.target.value)} /></Field>}
               <div className="col-span-2 md:col-span-3"><Field label={isPC ? "หมายเหตุ" : "รายละเอียด"}><TextInput value={description} onChange={(e) => setDescription(e.target.value)} /></Field></div>
             </div>

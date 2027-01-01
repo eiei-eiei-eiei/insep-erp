@@ -44,7 +44,7 @@ describe("D207 — buildItemInputs", () => {
 
   it("🚨 ทุกที่ที่เรียกต้องส่ง hasVat (อ่านซอร์ส — ไม่มีค่าปริยาย)", () => {
     const code = (f: string) => readFileSync(f, "utf8").split(/\r?\n/).filter((l) => !l.trim().startsWith("//")).join("\n");
-    for (const f of ["app/(app)/accounting/_components/EntryTab.tsx", "app/(app)/accounting/_components/BillsTab.tsx"]) {
+    for (const f of ["app/(app)/accounting/_components/useEntry.tsx", "app/(app)/accounting/_components/BillsTab.tsx"]) {
       expect(code(f)).toContain("buildItemInputs(amt.calcItems, effVatMode, calc.baseAmount, hasVat && effVat > 0)");
     }
     expect(code("lib/connector/bill.ts")).toMatch(/buildItemInputs\(billItems, mode, c\.baseAmount, hasVat && computed\.vat_amount > 0\)/);

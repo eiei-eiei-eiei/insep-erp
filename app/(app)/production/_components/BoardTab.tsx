@@ -3,43 +3,29 @@
 import { LoadMore } from "@/lib/shared/loadMoreButton";
 import { LIST_STEP } from "@/lib/shared/loadMore";
 import { useCallback, useEffect, useState } from "react";
-import { getBatchBoardAction } from "../actions";
+import { getBatchBoardAction, getOpenBatchCardsAction } from "../actions";
 import type { BatchCard } from "../data";
 import { Card } from "./ui";
 import { IconCheck, IconFlame, IconFlask, IconRefresh } from "@/lib/shared/icons";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { SkeletonStats, Button } from "@/lib/shared/page";
-import { LoadError, SearchInput } from "@/lib/shared/ui";
+import { LoadError, SearchInput, useRead } from "@/lib/shared/ui";
+import { nextStep, sideStep } from "@/lib/production/batchStep";
+import { useDataVersion } from "@/lib/shared/dataChanged";
+import { usePhone } from "@/lib/shared/usePhone";
+import { BoardPhone } from "./BoardPhone";
+import { Faces, STAGE_STYLE } from "./ProdBits";
+import { useSaveReading } from "./useMonitor";
 
-const STAGE_STYLE: Record<BatchCard["stage"], string> = {
-  "ลงหมัก": "bg-raised text-muted",
-  "ติดตามหมัก": "bg-brand-soft text-brand",
-  "กำลังกลั่น": "bg-warn-bg text-warn",
-  "ปิด batch แล้ว": "bg-ok-bg text-ok",
-  "รินน้ำสุราแล้ว": "bg-ok-bg text-ok",
-};
-
-/** ขั้นถัดไปที่ควรทำ → ปุ่มกระโดดไปแท็บที่ถูกต้อง (พร้อมเลือก batch ให้เลย) */
-const NEXT_STEP: Record<BatchCard["stage"], { label: string; tab: string }> = {
-  "ลงหมัก": { label: "บันทึกค่าติดตามหมัก", tab: "ติดตามหมัก" },
-  "ติดตามหมัก": { label: "บันทึกค่าติดตามหมัก", tab: "ติดตามหมัก" },
-  "กำลังกลั่น": { label: "ไปหน้ากลั่น (ต่อจากเดิม)", tab: "กลั่น" },
-  "ปิด batch แล้ว": { label: "ดูประวัติ/เทียบ", tab: "ประวัติ/เทียบ" },
-  // D78 สุราแช่: รินแล้วขั้นถัดไปคือบรรจุ (ไม่มีขั้นกลั่น/ปรุงแยก)
-  "รินน้ำสุราแล้ว": { label: "ไปบรรจุ/จ่าย", tab: "บรรจุ/จ่าย" },
-};
-
-export function BoardTab({
-  active,
-  onOpen,
-  canWrite,
-}: {
+type Props = {
   active: boolean;
   onOpen: (batch: string, tab: string) => void;
   /** ดูอย่างเดียว = ปุ่มพาไปดูที่แท็บนั้น ไม่ใช่ "บันทึก…" (D244) */
   canWrite: boolean;
-}) {
-  const d = useDateFmt();
+};
+
+/** ข้อมูลของกระดาน (จอคอม + มือถือ ใช้ตัวเดียวกัน) */
+function useBoard({ active }: Props) {
   const [rows, setRows] = useState<BatchCard[]>([]);
   const [loading, setLoading] = useState(true);
   // D202 — ปุ่ม "โหลดเพิ่ม" ทีละ 400 แถวหมัก (batch เก่ากว่านั้นเดิมหายจากกระดานเงียบ ๆ) · รีโหลด = คงจำนวนเดิม
@@ -59,6 +45,25 @@ export function BoardTab({
       .catch(() => { setErr(true); setLoading(false); setMore(false); });
   }, []);
   useEffect(() => { if (active) load(); }, [active, load]);
+
+  // D251 — มือถือจดค่าได้จากกระดานเลย: บันทึกแล้วอ่านใหม่ (จำนวนที่โหลดไว้เท่าเดิม)
+  const phone = usePhone();
+  const v = useDataVersion("production");
+  const saver = useSaveReading();
+  useEffect(() => { if (v > 0 && active && phone) load(limitRows); }, [v]); // eslint-disable-line react-hooks/exhaustive-deps
+  // กระดานโหลดไม่ครบทุก batch ⇒ "วันนี้ยังไม่ได้จด" ต้องนับจากทุก batch ที่ยังไม่จบ (เลขเดียวกับแถบล่าง)
+  const open = useRead(getOpenBatchCardsAction, [v, active], { skip: !phone || !active || !hasMore });
+  return { rows, loading, limitRows, hasMore, more, err, load, showClosed, setShowClosed, q, setQ, saver, open: hasMore ? open.data : rows };
+}
+export type Board = ReturnType<typeof useBoard>;
+
+export function BoardTab(p: Props) {
+  const b = useBoard(p);
+  return <Faces phone={<BoardPhone {...p} b={b} />} desk={<BoardDesk {...p} b={b} />} />;
+}
+
+function BoardDesk({ onOpen, canWrite, b: { rows, loading, limitRows, hasMore, more, err, load, showClosed, setShowClosed, q, setQ } }: Props & { b: Board }) {
+  const d = useDateFmt();
 
   const filtered = rows
     .filter((r) => (showClosed ? true : r.stage !== "ปิด batch แล้ว" && r.stage !== "รินน้ำสุราแล้ว"))
@@ -88,11 +93,8 @@ export function BoardTab({
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {filtered.map((b) => {
-            const next = NEXT_STEP[b.stage];
-            const side = b.fermented ? { tab: "รินน้ำสุราแช่", label: "ไปรินน้ำสุรา" }
-              : b.stage === "กำลังกลั่น" ? { tab: "ติดตามหมัก", label: "ค่าหมัก" }
-              : { tab: "กลั่น", label: "ไปกลั่น" };
-            const labelOf = (t: { tab: string; label: string }) => (canWrite ? t.label : `ดูแท็บ ${t.tab}`);
+            const next = nextStep(b, canWrite);
+            const side = sideStep(b, canWrite);
             return (
               <div key={b.batch} className="rounded-lg border border-line p-3">
                 <div className="flex items-start justify-between gap-2">
@@ -134,12 +136,12 @@ export function BoardTab({
                   <Button tone="primary"
                     onClick={() => onOpen(b.batch, next.tab)}
                     className="flex-1">
-                    {labelOf(next)}
+                    {next.label}
                   </Button>
-                  {!b.closed && !b.drawn && b.stage !== "ลงหมัก" && (
+                  {side && (
                     <Button tone="secondary"
                       onClick={() => onOpen(b.batch, side.tab)}>
-                      {labelOf(side)}
+                      {side.label}
                     </Button>
                   )}
                 </div>

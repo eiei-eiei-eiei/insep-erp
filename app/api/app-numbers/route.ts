@@ -13,8 +13,7 @@ import {
 } from "@/lib/shared/appNumbers";
 import { businessDate, hasSaleWindow } from "@/lib/bar/businessDate";
 import { dashboardData, type Tx } from "@/lib/accounting/calc";
-import { fetchAllTransactions } from "@/lib/accounting/reportLoaders";
-import { issuedTxIdsOf } from "@/lib/accounting/whtCancel";
+import { fetchAllTransactions, loadIssuedTxIds } from "@/lib/accounting/reportLoaders";
 
 /**
  * D246 — ตัวเลขบนวิดเจ็ตของหน้ารวมแอป
@@ -47,12 +46,11 @@ const READ: Record<ModuleKey, (db: Db, entityId: string) => Promise<AppNumber>> 
 
   // นิยามเดียวกับคิวบนแดชบอร์ดบัญชี (D175) — อ่านเฉพาะแถวที่มีหัก ณ ที่จ่าย ไม่ใช่ทั้งสมุด
   async accounting(db, entityId) {
-    const [txs, certs] = await Promise.all([
+    const [txs, issued] = await Promise.all([
       fetchAllTransactions(db, (q) => q.eq("type", "รายจ่าย").gt("wht_amount", 0)),
-      all<{ tx_ids: string[] | null; status: string | null }>("ประวัติใบ 50 ทวิ", (f, t) =>
-        db.from("wht_certificates").select("tx_ids, status").order("doc_no").range(f, t)),
+      loadIssuedTxIds(db),
     ]);
-    return accountingNumber(dashboardData(bangkokDateISO().slice(0, 7), entityId, txs as unknown as Tx[], issuedTxIdsOf(certs)).whtPending.length);
+    return accountingNumber(dashboardData(bangkokDateISO().slice(0, 7), entityId, txs as unknown as Tx[], issued).whtPending.length);
   },
 
   async sales(db, entityId) {

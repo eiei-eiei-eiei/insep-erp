@@ -144,7 +144,7 @@ describe("หน้าบาร์ที่เหลือบนมือถื�
     expect(readFileSync("app/(app)/bar/_components/DashPhone.tsx", "utf8")).not.toMatch(/\slead=/);
   });
   it("ไฟล์หน้าตามือถือไม่เรียก action เอง (สมองเดียวอยู่ในแท็บ)", () => {
-    for (const f of ["MenuPhone", "CustomerPhone", "LabPhone", "DashPhone", "PhoneBits"]) {
+    for (const f of ["MenuPhone", "CustomerPhone", "LabPhone", "DashPhone"]) {
       expect(readFileSync(`app/(app)/bar/_components/${f}.tsx`, "utf8"), f).not.toMatch(/from "\.\.\/actions"/);
     }
   });

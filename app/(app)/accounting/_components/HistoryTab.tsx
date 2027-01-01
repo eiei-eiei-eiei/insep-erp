@@ -14,11 +14,14 @@ import { priceHistoryTotals, singleItemSummary, priceHistoryCapNote, priceHistor
 import { SkeletonTable } from "@/lib/shared/page";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { LoadMore, useLoadMore } from "@/lib/shared/loadMoreButton";
+import { usePhone } from "@/lib/shared/usePhone";
+import { PricePhone } from "./PricePhone";
 
 /** D202 — ประวัติราคาโหลดทีละเท่านี้ (= PRICE_HISTORY_MAX ฝั่ง server) */
 const PRICE_STEP = 10000;
 import { bangkokDateISO } from "@/lib/shared/datetime";
 
+export type HistRow = Awaited<ReturnType<typeof searchPriceHistoryAction>>["rows"][number];
 type Hist = Awaited<ReturnType<typeof searchPriceHistoryAction>>;
 type ItemHist = Awaited<ReturnType<typeof getItemHistoryAction>>;
 
@@ -29,13 +32,15 @@ function withAll(values: string[]) {
 
 export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entityId: string; active: boolean }) {
   const d = useDateFmt();
+  const phone = usePhone();
   const [itemName, setItemName] = useState("");
   const [contact, setContact] = useState("");
   const [job, setJob] = useState("");
   const [category, setCategory] = useState("");
   const [includePriceCheck, setIncludePriceCheck] = useState(true);
   // D201 — ตัวเลือกช่วงเวลาตัวกลาง · ค่าเริ่มต้นเดือนนี้ (D140 เคยตั้งต้น "ทั้งหมด" — ผู้ใช้สั่งให้ทุกหน้าเริ่มเดือนนี้)
-  const period = usePeriod(bangkokDateISO());
+  //   มือถือเริ่มที่ปีนี้ (เจ้าของสั่ง 2026-12-30 · D251) — ของส่วนใหญ่ซื้อเดือนละครั้ง เดือนเดียวไม่มีอะไรให้เทียบ
+  const period = usePeriod(bangkokDateISO(), { initial: phone ? "year" : "month" });
   const range = period.range;
   const rangeErr = period.error;
 
@@ -107,6 +112,19 @@ export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entity
   const contactOptions = useMemo(() => withAll(boot.contacts.map((c) => c.name)), [boot.contacts]);
   const jobOptions = useMemo(() => withAll(hist?.itemJobs ?? []), [hist]);
   const categoryOptions = useMemo(() => withAll(hist?.itemCategories ?? []), [hist]);
+
+  const more = data && <LoadMore shown={data.loaded} total={data.total} hasMore={(data.total ?? 0) > data.loaded} step={PRICE_STEP} onMore={page.more} pending={refreshing} />;
+  if (phone) return (
+    <PricePhone
+      active={active} entities={boot.entities} period={period} text={itemName} setText={setItemName}
+      contact={{ value: contact, set: setContact, options: contactOptions }} job={{ value: job, set: setJob, options: jobOptions }} category={{ value: category, set: setCategory, options: categoryOptions }}
+      includeCheck={includePriceCheck} setIncludeCheck={setIncludePriceCheck}
+      rows={shown} loading={loading} refreshing={refreshing} err={!!err} reload={reload} capNote={capNote} more={more}
+      totals={totals} totalsNote={totalsNote} single={single} anyBillDisc={anyBillDisc}
+      picked={picked} togglePick={togglePick} clearPick={() => setPicked(new Set())} pickedCount={pickedShown.length} pickedNet={pickedNet} allPicked={allPicked} toggleAll={toggleAll}
+      exportWhat={exportWhat} exporting={exporting} doExcel={() => void doExcel()} doCopy={() => void doCopy()}
+    />
+  );
 
   // ล้าง (× ในช่อง) = ทุกคู่ค้า/งาน/หมวด
   const pick = (value: string, set: (v: string) => void, options: { value: string; label: string }[], what: string) => (
@@ -204,7 +222,7 @@ export function HistoryTab({ boot, entityId, active }: { boot: Bootstrap; entity
                 </tbody>
               </table>
             </div>
-            {data && <LoadMore shown={data.loaded} total={data.total} hasMore={(data.total ?? 0) > data.loaded} step={PRICE_STEP} onMore={page.more} pending={refreshing} />}
+            {more}
             <p className="mt-2 text-xs text-faint">
               ราคา/หน่วยสุทธิ = ยอดก่อน VAT หลังหักส่วนลดทุกชั้น ÷ จำนวน · ใบเช็คราคา = ราคาที่กรอก
               {anyBillDisc && <> · <span className="text-warn">†</span> บิลที่มีส่วนลดท้ายบิล — เกลี่ยส่วนลดนั้นลงแต่ละรายการตามสัดส่วนยอดเงินแล้ว (คอลัมน์ &quot;รวม&quot; ยังไม่หักส่วนลดท้ายบิล)</>}

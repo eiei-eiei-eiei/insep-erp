@@ -9,7 +9,7 @@ import { EntryTab } from "./EntryTab";
 import { DashboardTab } from "./DashboardTab";
 import { AccountsTab } from "./AccountsTab";
 import { ApArTab } from "./ApArTab";
-import { BillsTab } from "./BillsTab";
+import { BillsTab, type BillAgain } from "./BillsTab";
 import { HistoryTab } from "./HistoryTab";
 import { PRICE_CHECK_LEGACY_SLUG } from "@/lib/accounting/priceCheck";
 import { InstallmentsTab } from "./InstallmentsTab";
@@ -23,6 +23,7 @@ import { can, toRole, ROLE_LABEL } from "@/lib/shared/roles";
 import type { ScreenEntity } from "@/lib/shared/screenEntity";
 import { ALL_ENTITIES, accountingDefaultEntity, accountingEntryEntity, accountingScopeNote } from "@/lib/accounting/entityDefault";
 import { SegmentedToggle } from "@/lib/shared/ui";
+import type { TodoGo } from "@/lib/accounting/todoRows";
 
 type Tab = string;
 
@@ -68,6 +69,18 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
   //    (max_entities เป็นโควตาตอน "สร้าง" กิจการ — บังคับในสคริปต์ฝั่ง service role)
   const multiEntity = boot.entities.length > 1;
 
+  // D251 — "ทำบิลแบบนี้อีก" จากค้นบิล → หน้าบันทึกที่เติมไว้ (n = กดครั้งที่เท่าไร กดใบเดิมซ้ำก็เติมใหม่)
+  const [again, setAgain] = useState<(BillAgain & { n: number }) | null>(null);
+  const startAgain = (a: BillAgain) => { setAgain((p) => ({ ...a, n: (p?.n ?? 0) + 1 })); setTab("บันทึก"); };
+
+  // D251 — แตะงานบนแดชบอร์ด (มือถือ) → หน้าที่ต้องไปทำ
+  const [goTo, setGoTo] = useState<{ side: "ap" | "ar" | "adv"; n: number } | null>(null);
+  const goTodo = (go: TodoGo) => {
+    if (go === "wht") { setMonth(nowMonth()); setTab("เอกสารสรรพากร"); return; }
+    setGoTo((p) => ({ side: go, n: (p?.n ?? 0) + 1 }));
+    setTab("ลูกหนี้-เจ้าหนี้");
+  };
+
   // เก็บแท็บที่เคยเปิดไว้ (mount ครั้งเดียว แล้วคงไว้ ซ่อนด้วย CSS) → สลับแท็บลื่น ไม่ refetch ซ้ำ
   const [visited, setVisited] = useState<Set<Tab>>(() => new Set<Tab>([tab]));
   useEffect(() => { setVisited((v) => (v.has(tab) ? v : new Set(v).add(tab))); }, [tab]);
@@ -104,12 +117,12 @@ export function AccountingApp({ boot, screenEntity = null }: { boot: Bootstrap; 
 
       <ModuleTabs tabs={TABS} active={tab} onPick={setTab} label="แท็บของบัญชี" />
 
-      {visited.has("บันทึก") && <div className={show("บันทึก")}><EntryTab boot={boot} entityId={entryEntity} ambiguous={entityId === ALL_ENTITIES} screenEntityId={topEntity} startPriceCheck={legacyPriceCheck} /></div>}
-      {visited.has("แดชบอร์ด") && <div className={show("แดชบอร์ด")}><DashboardTab entityId={entityId} active={tab === "แดชบอร์ด"} /></div>}
+      {visited.has("บันทึก") && <div className={show("บันทึก")}><EntryTab boot={boot} entityId={entryEntity} ambiguous={entityId === ALL_ENTITIES} screenEntityId={topEntity} startPriceCheck={legacyPriceCheck} active={tab === "บันทึก"} readOnly={readOnly} again={again} /></div>}
+      {visited.has("แดชบอร์ด") && <div className={show("แดชบอร์ด")}><DashboardTab entityId={entityId} active={tab === "แดชบอร์ด"} onGo={goTodo} /></div>}
       {visited.has("บัญชี & เงินสด") && <div className={show("บัญชี & เงินสด")}><AccountsTab boot={boot} entityId={entityId} active={tab === "บัญชี & เงินสด"} /></div>}
-      {visited.has("ลูกหนี้-เจ้าหนี้") && <div className={show("ลูกหนี้-เจ้าหนี้")}><ApArTab boot={boot} entityId={entityId} active={tab === "ลูกหนี้-เจ้าหนี้"} /></div>}
-      {visited.has("ค้นบิล") && <div className={show("ค้นบิล")}><BillsTab boot={boot} entityId={entityId} active={tab === "ค้นบิล"} /></div>}
-      {visited.has("แบ่งงวด") && <div className={show("แบ่งงวด")}><InstallmentsTab canWrite={!readOnly} /></div>}
+      {visited.has("ลูกหนี้-เจ้าหนี้") && <div className={show("ลูกหนี้-เจ้าหนี้")}><ApArTab boot={boot} entityId={entityId} active={tab === "ลูกหนี้-เจ้าหนี้"} goTo={goTo} /></div>}
+      {visited.has("ค้นบิล") && <div className={show("ค้นบิล")}><BillsTab boot={boot} entityId={entityId} active={tab === "ค้นบิล"} onAgain={startAgain} /></div>}
+      {visited.has("แบ่งงวด") && <div className={show("แบ่งงวด")}><InstallmentsTab canWrite={!readOnly} active={tab === "แบ่งงวด"} /></div>}
       {visited.has("ประวัติราคา") && <div className={show("ประวัติราคา")}><HistoryTab boot={boot} entityId={entityId} active={tab === "ประวัติราคา"} /></div>}
       {visited.has("เอกสารสรรพากร") && <div className={show("เอกสารสรรพากร")}><TaxDocsTab period={month} onPeriodChange={setMonth} entityId={entityId} active={tab === "เอกสารสรรพากร"} isVat={(boot.entities.find((e) => e.entity_id === entityId)?.is_vat ?? true) !== false} accounts={boot.accounts} expenseCats={boot.expenseCats} contacts={boot.contacts} canConfig={can(role, "acct.config")} canWrite={!readOnly} /></div>}
       {visited.has("ตั้งค่า") && <div className={show("ตั้งค่า")}><SettingsTab boot={boot} /></div>}

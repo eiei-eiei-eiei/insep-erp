@@ -21,6 +21,8 @@ import { ListEmpty, ListRow, SettingsCard, SettingsList, SettingsShell, type She
 import { IconEdit, IconPlus, IconTrash } from "@/lib/shared/icons";
 import { BankAccountsCard } from "./BankAccountsCard";
 import { Button } from "@/lib/shared/page";
+import { ListCard } from "@/lib/shared/listCard";
+import { usePhone } from "@/lib/shared/usePhone";
 
 /**
  * ตั้งค่าที่เป็น "ข้อมูลของโดเมนบัญชี" เท่านั้น
@@ -98,7 +100,7 @@ export function SettingsTab({ boot }: { boot: Bootstrap }) {
       intro={
         <p className="rounded-lg bg-raised px-3 py-2 text-sm text-muted">
           หน้าตาแอป · ข้อมูลกิจการบนเอกสาร · โลโก้ · แจ้งเตือน LINE ย้ายไปที่เมนู{" "}
-          <Link href="/settings" className="font-medium text-brand hover:underline">ตั้งค่า</Link>{" "}
+          <Link href="/settings" className="font-medium text-brand hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-[44px] pointer-coarse:min-w-[44px] pointer-coarse:items-center pointer-coarse:justify-center">ตั้งค่า</Link>{" "}
           แล้ว (ใช้ได้ทุกแพ็กเกจ ไม่ต้องมีโมดูลบัญชี)
         </p>
       }
@@ -155,6 +157,7 @@ function CatList({ kind, title, initial, placeholder, emptyHint, help, suffix, o
 /** คู่ค้า — ฟอร์มอยู่ที่ ContactFields (ชุดเดียวกับป๊อปอัพเพิ่มคู่ค้าในหน้าบันทึก) */
 function Contacts({ initial, onCount }: { initial: Contact[]; onCount: (n: number) => void }) {
   const router = useRouter();
+  const phone = usePhone();
   const { pending, run, setMsg } = useSaver();
   const { ask, confirmNode } = useConfirm();
   const [rows, setRows] = useState<Contact[]>(initial);
@@ -212,6 +215,7 @@ function Contacts({ initial, onCount }: { initial: Contact[]; onCount: (n: numbe
     run(() => deleteContactAction(c.contact_id), "ลบแล้ว", () => { setRows((p) => p.filter((x) => x.contact_id !== c.contact_id)); router.refresh(); });
   }
 
+  const subOf = (c: Contact) => [c.tax_id ? `เลขภาษี ${c.tax_id}` : "ไม่มีเลขภาษี", c.tax_id ? c.branch || null : null, c.contact_type].filter(Boolean).join(" · ");
   return (
     <SettingsCard
       title="คู่ค้า"
@@ -232,12 +236,27 @@ function Contacts({ initial, onCount }: { initial: Contact[]; onCount: (n: numbe
       )}
       {rows.length === 0 && <ListEmpty>ยังไม่มีคู่ค้า — กด เพิ่มคู่ค้า หรือเพิ่มได้จากหน้าบันทึกตอนลงบิล</ListEmpty>}
       {rows.length > 0 && filtered.length === 0 && <ListEmpty>ไม่พบคู่ค้าที่ตรงกับ “{q}”</ListEmpty>}
-      <div className={rows.length > 12 ? "max-h-[32rem] overflow-y-auto" : ""}>
+      {/* D251 — มือถือเลื่อนทั้งหน้า (กรอบเลื่อนซ้อนในหน้า = นิ้วติดอยู่ในกรอบ) */}
+      {phone && filtered.map((c) => (
+        <ListCard
+          key={c.contact_id}
+          flat
+          title={c.name}
+          sub={subOf(c)}
+          menuTitle={c.name}
+          actions={[
+            { key: "edit", label: "แก้ไข", onClick: () => openEdit(c) },
+            { key: "del", label: "ลบ", tone: "danger", disabled: pending || checking != null, onClick: () => void del(c) },
+          ]}
+          swipe={["edit", "del"]}
+        />
+      ))}
+      {!phone && <div className={rows.length > 12 ? "max-h-[32rem] overflow-y-auto" : ""}>
         {filtered.map((c) => (
           <ListRow
             key={c.contact_id}
             title={c.name}
-            sub={[c.tax_id ? `เลขภาษี ${c.tax_id}` : "ไม่มีเลขภาษี", c.tax_id ? c.branch || null : null, c.contact_type].filter(Boolean).join(" · ")}
+            sub={subOf(c)}
             actions={
               <>
                 <IconBtn onClick={() => openEdit(c)} aria-label={`แก้ไข ${c.name}`} title="แก้ไข"><IconEdit size={16} /></IconBtn>
@@ -246,7 +265,7 @@ function Contacts({ initial, onCount }: { initial: Contact[]; onCount: (n: numbe
             }
           />
         ))}
-      </div>
+      </div>}
       {edit && (
         <Modal
           title={edit.contactId ? "แก้ไขคู่ค้า" : "เพิ่มคู่ค้า"}

@@ -3,12 +3,13 @@
 import { useScreenEntity } from "@/lib/shared/screenEntityContext";
 import { showToast } from "@/lib/shared/toast";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { Card, Field, NumBox, SaveButton, Select, TextInput, useSaver, Empty, LoadError, fmt, useConfirm, TextBtn } from "@/lib/shared/ui";
 import { calcPayrollLine } from "@/lib/payroll/calc";
 import { ratesOn } from "@/lib/payroll/sso";
 import { printSlips, slipCompany, type SlipCompany, type SlipData } from "@/lib/payroll/slip";
 import type { FilingEntity } from "@/lib/payroll/filingHtml";
+import { filedBeforeUnpost, type DocFiling } from "@/lib/payroll/filingTasks";
 import { legCoverage, legTotal, suggestLegDate } from "@/lib/payroll/legs";
 import { shownLine, differsFromStored, employeeForCalc, tableCaption, overStdEmpIds, rebaseNotice, periodDraftDirty, lockedBannerText } from "@/lib/payroll/periodView";
 import { useUnsaved } from "@/lib/shared/pageGuardHost";
@@ -24,12 +25,18 @@ import {
   unpostPayrollAction,
   removePeriodLineAction,
   type LineInput,
+  type SaveResult,
 } from "../actions";
 import { getPeriodDetailAction } from "../read-actions";
 import type { EmployeeRow, ItemRow, PeriodRow } from "../data";
 import type { PayrollConfig } from "./PayrollApp";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
-import { SkeletonTable, Button } from "@/lib/shared/page";
+import { SkeletonCard, SkeletonTable, Button } from "@/lib/shared/page";
+import { usePhone } from "@/lib/shared/usePhone";
+import { emitDataChanged } from "@/lib/shared/dataChanged";
+import { NO_REPLY_TEXT, thrownText } from "@/lib/shared/dbError";
+import { coverageNote, frozenNets, legsResult, periodSaved, type PrevNets } from "@/lib/payroll/periodSteps";
+import { PeriodPhone } from "./PeriodPhone";
 
 /**
  * แท็บงวดจ่าย
@@ -53,13 +60,19 @@ export function PeriodTab({
   config,
   employees,
   periods,
+  filings,
   active,
+  onFiling,
 }: {
   config: PayrollConfig;
   employees: EmployeeRow[];
   periods: PeriodRow[];
+  filings: DocFiling[];
   active: boolean;
+  /** ไปแท็บเอกสารยื่น (ปุ่มขั้นถัดไปของงวดที่ลงบัญชีครบ · มือถือ) */
+  onFiling?: () => void;
 }) {
+  const phone = usePhone();
   const df = useDateFmt();
   const router = useRouter();
   const { pending, run, setMsg } = useSaver();
@@ -94,6 +107,8 @@ export function PeriodTab({
   const [workDaysStd, setWorkDaysStd] = useState(periods[0]?.workDaysStd ?? 30);
   const [payDate, setPayDate] = useState(periods[0]?.payDate ?? "");
   const [postDate, setPostDate] = useState("");
+  /** สุทธิที่แช่ไว้ของ ธ.ค. ปีก่อน — งวด ม.ค. ไม่มีเดือนก่อนอยู่ใน `taxPrior` (ปีเดียวกันเท่านั้น) */
+  const [lastDec, setLastDec] = useState<PrevNets & { of: string }>({ of: "", state: "loading", nets: {} });
 
   const load = useCallback((id: string) => {
     if (!id) return;
@@ -142,6 +157,18 @@ export function PeriodTab({
   }, [entityId]);
 
   useEffect(() => { if (active && periodId) load(periodId); }, [active, periodId, load]);
+
+  // D251 — มือถือเทียบยอดกับเดือนก่อน: งวด ม.ค. ต้องอ่าน ธ.ค. ปีก่อนเอง (จอคอมไม่ได้ใช้ จึงไม่อ่าน)
+  const janId = phone && period?.month === 1 ? `PR-${period.year - 1}-12` : "";
+  const janSaved = janId !== "" && periods.some((p) => p.periodId === janId);
+  useEffect(() => {
+    if (!janSaved) return;
+    let live = true;
+    getPeriodDetailAction(entityId, janId)
+      .then((d) => { if (live) setLastDec({ of: janId, state: "ok", nets: frozenNets(d.items) }); })
+      .catch(() => { if (live) setLastDec({ of: janId, state: "fail", nets: {} }); });
+    return () => { live = false; };
+  }, [entityId, janId, janSaved]);
 
   const locked = period != null && period.status !== "draft";
   // D173 — เตือนก่อนออกจากหน้าเมื่อแก้ตัวเลขในตารางแล้วยังไม่กด "คำนวณและบันทึก" · หลังบันทึก load() ตั้ง baseline ใหม่ = หายเอง
@@ -257,37 +284,92 @@ export function PeriodTab({
     setDraft((p) => ({ ...p, [empId]: { ...p[empId], ...patch } }));
   }
 
+  /** หลังเขียนสำเร็จ — โหลดงวดใหม่ + รายชื่องวด + เลขแดงบนแถบล่าง */
+  function reload(id = periodId) {
+    load(id);
+    router.refresh();
+    emitDataChanged("payroll");
+  }
+
   function doSave() {
-    run(() => savePeriodLinesAction(entityId, periodId, Object.values(draft)), "คำนวณและบันทึกแล้ว", () => {
-      load(periodId);
-      router.refresh();
-    });
+    run(() => savePeriodLinesAction(entityId, periodId, Object.values(draft)), "คำนวณและบันทึกแล้ว", () => reload());
   }
 
   function doPost(legCode: string, name: string, date: string) {
     if (!date) { showToast({ ok: false, text: "เลือกวันที่ลงบัญชีก่อน" }); return; }
-    run(() => postPayrollAction(entityId, periodId, legCode, date), `ลงบัญชี${name}แล้ว`, () => {
-      load(periodId);
-      router.refresh();
+    run(() => postPayrollAction(entityId, periodId, legCode, date), `ลงบัญชี${name}แล้ว`, () => reload());
+  }
+
+  /** ถอนงวดที่ยื่นแบบไปแล้ว = เตือน ไม่บล็อก */
+  const filedText = filedBeforeUnpost(filings, periodId);
+  const filedNote = filedText ? `\n\n⚠ ${filedText}` : "";
+
+  async function doUnpost(legCode: string, name: string) {
+    if (!(await ask({ title: `ถอนการลงบัญชี${name}?`, detail: `รายการในบัญชีจะถูกเปลี่ยนเป็น "ยกเลิก" (ไม่ได้ลบทิ้ง)${filedNote}`, confirmText: "ถอนการลงบัญชี", cancelText: "กลับ", danger: true }))) return;
+    run(() => unpostPayrollAction(entityId, periodId, legCode), "ถอนแล้ว", () => reload());
+  }
+
+  /**
+   * ลง/ถอนหลายขาในปุ่มเดียว (มือถือ · D251) — ทีละขาด้วย action ตัวเดิม · ขาไหนพลาดหยุดแล้วบอก
+   * ★ ไม่ได้คำตอบ ≠ ไม่สำเร็จ — โหลดงวดใหม่เสมอ ให้เห็นว่าขาไหนลงไปแล้วจริง (กดซ้ำ server ปฏิเสธขาที่ลงแล้ว)
+   */
+  function eachLeg(verb: "ลงบัญชี" | "ถอน", legs: { name: string; act: () => Promise<SaveResult> }[], then?: () => void) {
+    const done: string[] = [];
+    let stop: { name: string; error: string } | null = null;
+    run(async () => {
+      for (const l of legs) {
+        let r: SaveResult;
+        try {
+          r = await l.act();
+        } catch (e) {
+          unstable_rethrow(e);
+          r = { ok: false, error: thrownText(e, NO_REPLY_TEXT) };
+        }
+        if (!r.ok) { stop = { name: l.name, error: r.error ?? "ทำไม่สำเร็จ" }; break; }
+        done.push(l.name);
+      }
+      return { ok: true };
+    }, "", () => {
+      setMsg(legsResult(verb, done, stop));
+      reload();
+      then?.();
+    });
+  }
+  function doPostMany(legs: { code: string; name: string; date: string }[], then?: () => void) {
+    eachLeg("ลงบัญชี", legs.map((l) => ({ name: l.name, act: () => postPayrollAction(entityId, periodId, l.code, l.date) })), then);
+  }
+  async function doUnpostMany(legs: { code: string; name: string }[]) {
+    if (!(await ask({ title: "ถอนการลงบัญชีทั้งงวด?", detail: `${legs.map((l) => l.name).join(" · ")} ในบัญชีจะถูกเปลี่ยนเป็น "ยกเลิก" (ไม่ได้ลบทิ้ง) แล้วกลับมาแก้ตัวเลขได้${filedNote}`, confirmText: "ถอนการลงบัญชี", cancelText: "กลับ", danger: true }))) return;
+    eachLeg("ถอน", legs.map((l) => ({ name: l.name, act: () => unpostPayrollAction(entityId, periodId, l.code) })));
+  }
+
+  async function removeLine(it: ItemRow, extra = "") {
+    if (await ask({ title: `เอา ${nameOf(it, employees)} ออกจากงวดนี้?`, detail: `ค่าที่กรอกไว้ของคนนี้ในงวดจะหายไปด้วย${extra}`, confirmText: "เอาออก" })) {
+      run(() => removePeriodLineAction(entityId, periodId, it.empId), "เอาออกจากงวดแล้ว", () => { load(periodId); emitDataChanged("payroll"); });
+    }
+  }
+
+  /** สร้างงวด / แก้วันมาตรฐาน-วันจ่าย / เติมพนักงาน จากค่าในฟอร์ม */
+  function savePeriodForm(then?: () => void) {
+    run(() => createPeriodAction(entityId, { year, month, workDaysStd, payDate }), "สร้าง/อัปเดตงวดแล้ว", (d) => {
+      const r = d as { periodId: string; rebased: number; kept: number };
+      setPeriodId(r.periodId);
+      reload(r.periodId);
+      const text = rebaseNotice(r.rebased, r.kept, workDaysStd);
+      if (text) setMsg({ ok: true, warn: r.kept > 0, text });
+      then?.();
     });
   }
 
-  async function doUnpost(legCode: string, name: string) {
-    if (!(await ask({ title: `ถอนการลงบัญชี${name}?`, detail: `รายการในบัญชีจะถูกเปลี่ยนเป็น "ยกเลิก" (ไม่ได้ลบทิ้ง)`, confirmText: "ถอนการลงบัญชี", cancelText: "กลับ", danger: true }))) return;
-    run(() => unpostPayrollAction(entityId, periodId, legCode), "ถอนแล้ว", () => {
-      load(periodId);
-      router.refresh();
-    });
+  /** หัวบรรทัดค่าจ้างฐาน — สลิปกับแผ่นรายคนบนมือถือใช้คำเดียวกัน */
+  function baseLabelOf(it: ItemRow): string {
+    const wage = empOf(it, employees)?.wageType;
+    return wage === "monthly" ? "เงินเดือน" : `${wage === "daily" ? "ค่าแรง" : "เงินเดือน"} (${days[it.empId] ?? 0} วัน)`;
   }
 
   /** สลิป 1 ใบ — ตัวเลขชุดเดียวกับที่ตารางแสดง (`shown`: ลงบัญชีแล้ว = ค่าที่แช่ไว้ · ร่าง = คิดสด) */
   function slipOf(it: ItemRow, company: SlipCompany): SlipData {
     const l = shown[it.empId];
-    const emp = empOf(it, employees);
-    const baseLabel =
-      emp?.wageType === "monthly"
-        ? "เงินเดือน"
-        : `${emp?.wageType === "daily" ? "ค่าแรง" : "เงินเดือน"} (${days[it.empId] ?? 0} วัน)`;
     return {
       ...company,
       // D161 เฟส 3 — รูปแบบเอกสารของกิจการ · เดิม `11/2026` (ค.ศ.) + วันจ่ายเป็น ISO ดิบ `2026-11-25`
@@ -296,7 +378,7 @@ export function PeriodTab({
       empName: nameOf(it, employees),
       empId: it.empId,
       groupLabel: it.groupCode ?? undefined,
-      baseLabel,
+      baseLabel: baseLabelOf(it),
       baseAmount: l?.baseAmount ?? it.baseAmount,
       items: l?.items ?? [],
       sso: l?.sso ?? it.sso,
@@ -366,12 +448,52 @@ export function PeriodTab({
   });
   const coverage = legCoverage(config.legs, legLines);
 
+  const taxModal = taxItem && taxLine?.tax && (
+    <TaxDetailModal name={nameOf(taxItem, employees)} tax={taxLine.tax} charged={taxLine.wht} onClose={() => setTaxOf(null)} />
+  );
+
+  let phoneView: React.ReactNode = null;
+  if (phone) {
+    const dirty = periodDraftDirty(locked, draft, baseline);
+    const wageOf = (id: string) => employees.find((e) => e.empId === id)?.wageType;
+    const prevRows = period ? taxPrior.filter((r) => r.month === period.month - 1) : [];
+    const prev: PrevNets = period?.month !== 1
+      ? { state: prevRows.length > 0 ? "ok" : "none", nets: frozenNets(prevRows) }
+      : !janSaved ? { state: "none", nets: {} } : lastDec.of === janId ? lastDec : { state: "loading", nets: {} };
+    phoneView = (
+        <PeriodPhone
+          p={{
+            active, pending, ask, periods, periodId, setPeriodId, period, locked, dirty, loading, loadErr, noRates: !rates, prev,
+            saved: periodSaved(items.map((it) => ({ stored: storedLine(it) !== null, differs: Boolean(storedDiff[it.empId]) })), dirty),
+            retry: () => load(periodId),
+            rows: items.filter((it) => draft[it.empId]).map((it) => {
+              const wage = wageOf(it.empId);
+              return {
+                it, empId: it.empId, name: nameOf(it, employees), wage, days: days[it.empId] ?? 0, draft: draft[it.empId], line: shown[it.empId],
+                formula: wage && period ? formulaWorkDays(ruleOf(config.workDayRules, wage), period.workDaysStd, draft[it.empId].values) : period?.workDaysStd ?? 0,
+                savedNet: storedDiff[it.empId]?.net, out: outOfPeriod(it, employees, period, df.date), baseLabel: baseLabelOf(it), overStd: overStd.includes(it.empId),
+              };
+            }),
+            totals, drifted, taxNotes, overStdEdited, inputs: config.inputs, manualComps, setVal, setRow, backToFormula, openTax: setTaxOf,
+            save: doSave, print: doPrint, removeLine,
+            legs: !period ? [] : config.legs.filter((l) => l.active !== false).map((l) => ({
+              code: l.code, name: l.name, split: l.splitByEmployee === true, amount: legTotal(l, legLines), posted: posted(l.code),
+              date: posted(l.code) ? period.postState[l.code]?.date ?? "" : postDate || suggestLegDate(l, period),
+            })),
+            coverage, postDate, setPostDate, postMany: doPostMany, unpost: doUnpost, unpostMany: doUnpostMany,
+            form: { year, month, workDaysStd, payDate, setYear, setMonth, setWorkDaysStd, setPayDate, existing: formPeriod, stdChanging, save: savePeriodForm },
+            onFiling,
+          }}
+        />
+    );
+  }
+
   return (
-    <div className="space-y-4">
-      {confirmNode}
-      {taxItem && taxLine?.tax && (
-        <TaxDetailModal name={nameOf(taxItem, employees)} tax={taxLine.tax} charged={taxLine.wht} onClose={() => setTaxOf(null)} />
-      )}
+    <>
+    {phoneView ?? (<>
+    {/* ก่อนรู้ว่าเป็นมือถือ (วาดจาก server) — โครงร่างแทนตารางจอคอม */}
+    <div className="md:hidden"><SkeletonCard /></div>
+    <div className="space-y-4 max-md:hidden">
       <Card title="เลือก / สร้างงวด">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-5">
           <Field label="งวดที่มีอยู่">
@@ -404,16 +526,7 @@ export function PeriodTab({
         <div className="mt-3">
           <SaveButton
             pending={pending}
-            onClick={() =>
-              run(() => createPeriodAction(entityId, { year, month, workDaysStd, payDate }), "สร้าง/อัปเดตงวดแล้ว", (d) => {
-                const r = d as { periodId: string; rebased: number; kept: number };
-                setPeriodId(r.periodId);
-                load(r.periodId);
-                router.refresh();
-                const text = rebaseNotice(r.rebased, r.kept, workDaysStd);
-                if (text) setMsg({ ok: true, warn: r.kept > 0, text });
-              })
-            }
+            onClick={() => savePeriodForm()}
           >
             {formPeriod ? "บันทึกงวด / เติมพนักงานที่ยังไม่มี" : "สร้างงวดใหม่"}
           </SaveButton>
@@ -592,11 +705,7 @@ export function PeriodTab({
                             {!locked && (
                               <TextBtn
                                 disabled={pending}
-                                onClick={async () => {
-                                  if (await ask({ title: `เอา ${nameOf(it, employees)} ออกจากงวดนี้?`, detail: "ค่าที่กรอกไว้ของคนนี้ในงวดจะหายไปด้วย", confirmText: "เอาออก" })) {
-                                    run(() => removePeriodLineAction(entityId, periodId, it.empId), "เอาออกจากงวดแล้ว", () => load(periodId));
-                                  }
-                                }}
+                                onClick={() => void removeLine(it)}
                                 tone="crit"
                                 className="text-xs hover:underline"
                               >เอาออก</TextBtn>
@@ -634,11 +743,7 @@ export function PeriodTab({
             <div className={`mb-3 rounded-lg px-3 py-2 text-sm ${coverage.ok ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn"}`}>
               ยอดรวมของขาที่ตั้งไว้ <b>{fmt(coverage.legsTotal)}</b> ·
               ยอดที่ควรลงทั้งหมด (รวมเงินได้ + สมทบนายจ้าง) <b>{fmt(coverage.shouldBe)}</b>
-              {coverage.ok
-                ? " — ตรงกันพอดี"
-                : coverage.diff > 0
-                  ? ` — เกิน ${fmt(coverage.diff)} มีขาที่ยอดซ้อนกันอยู่ (จะลงรายจ่ายซ้ำ)`
-                  : ` — ขาด ${fmt(Math.abs(coverage.diff))} ยังมีส่วนที่ไม่ได้ลงบัญชี`}
+              {coverageNote(coverage, fmt)}
             </div>
 
             {config.legs.length === 0 ? (
@@ -688,6 +793,11 @@ export function PeriodTab({
         </>
       )}
     </div>
+    </>)}
+    {/* วางท้ายสุดเสมอ — บนมือถือกล่องถาม/ที่มาภาษีเปิดซ้อนบนแผ่นรายคน/แผ่นลงบัญชี วางก่อนหน้า = ไปอยู่ใต้แผ่น */}
+    {taxModal}
+    {confirmNode}
+    </>
   );
 }
 

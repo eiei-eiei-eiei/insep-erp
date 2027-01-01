@@ -19,7 +19,7 @@ import { IconAlert, IconEdit, IconPlus } from "@/lib/shared/icons";
 import { ListCard, type CardAction } from "@/lib/shared/listCard";
 import { Button } from "@/lib/shared/page";
 import { Badge, Empty, Modal, ModalCancel, TextBtn, fmt } from "@/lib/shared/ui";
-import { BIG, FilterStrip, Group, InfoLine, Stats } from "./PhoneBits";
+import { BIG, FilterStrip, Group, InfoLine, Stats } from "@/lib/shared/phoneBits";
 
 export function MenuPhone({ boot, unset, ownerOf, costOf, actionsOf, onNew, onEdit, onCats, onOrder }: {
   boot: BarBoot;

@@ -17,6 +17,8 @@ import {
   type MonthCloseView,
 } from "../excise-actions";
 import { ReportChecklist } from "../../_components/ReportChecklist";
+import { ExcisePhone } from "./ExcisePhone";
+import { Faces } from "./ProdBits";
 import { TextInput } from "./ui";
 import { LoadError, useConfirm, useRead } from "@/lib/shared/ui";
 import { thrownText } from "@/lib/shared/dbError";
@@ -43,7 +45,7 @@ const EXCISE_CHECKLIST: { key: string; label: string; needs?: "distilled" | "fer
   { key: "phor_so_07_02_2", label: "ภส.๐๗-๐๒/๑(๒) บัญชีสุราบรรจุขวด" },
   { key: "phor_so_07_04", label: "ภส.๐๗-๐๔ งบเดือน" },
 ];
-const RUN_KEY: Record<ExciseKind, string> = {
+export const RUN_KEY: Record<ExciseKind, string> = {
   "0701": "phor_so_07_01",
   "0702_1": "phor_so_07_02_1",
   "0702_1_chae": "phor_so_07_02_1_chae",
@@ -96,10 +98,12 @@ const EMPTY_OPT: Opt = {
  * ★ โหลดตัวเลือกตอนเปิดแท็บครั้งแรกเท่านั้น (prop active) ไม่ใช่ตอนเปิดแอปผลิต —
  *   คนส่วนใหญ่เข้าแอปผลิตมาลงหมัก/กลั่น ไม่ได้มาออกฟอร์มราชการทุกครั้ง
  */
-export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
+function useExcise(active: boolean, role: Role) {
   const df = useDateFmt();
   const [options, setOptions] = useState<Opt>(EMPTY_OPT);
   const [loaded, setLoaded] = useState(false);
+  const [optErr, setOptErr] = useState(false);
+  const [optTry, setOptTry] = useState(0);
   // ทาง Y (D189) — ฟอร์มเป็นของ "กิจการที่เลือกอยู่บนแถบบน" เท่านั้น (เลิกดร็อปดาวน์กิจการในแท็บ)
   //   เดิม D186 กรองตามดร็อปดาวน์ · ตอนนี้ RLS เห็นแค่กิจการที่เลือก ⇒ เลือกอย่างอื่นในแท็บ = ได้ฟอร์มว่าง
   const { entityId, name: entityName } = useScreenEntity();
@@ -118,6 +122,7 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
   useEffect(() => {
     if (!active || loaded) return;
     let alive = true;
+    setOptErr(false);
     getExciseOptionsAction(entityId).then((o) => {
       if (!alive) return;
       setOptions(o);
@@ -128,10 +133,12 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
       setLoaded(true);
     }).catch((e) => {
       // D89/D186 — อ่านทะเบียนไม่สำเร็จ (หรือได้ไม่ครบ) ต้องฟ้อง ไม่ใช่ค้างหน้าว่างเงียบ ๆ
-      if (alive) setMsg({ ok: false, text: thrownText(e, "โหลดรายการสำหรับฟอร์มไม่สำเร็จ") });
+      if (!alive) return;
+      setOptErr(true); // D251 — มือถือขึ้นแถบแดง + ลองใหม่ (ไม่ค้างโครงร่าง)
+      setMsg({ ok: false, text: thrownText(e, "โหลดรายการสำหรับฟอร์มไม่สำเร็จ") });
     });
     return () => { alive = false; };
-  }, [active, loaded, entityId]);
+  }, [active, loaded, entityId, optTry]);
 
   const selectedExcise = options.entities.find((e) => e.entity_id === entityId)?.excise_id;
 
@@ -228,6 +235,13 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
     }
   }
 
+  const close = () => runClose(() => closeExciseMonthAction(month, entityId, mcNote), "ปิดเดือนแล้ว");
+  const recompute = () => runClose(() => recomputeExciseHiddenAction(month, entityId), "คำนวณใหม่แล้ว");
+  const reopen = async () => {
+    if (!(await ask(reopenConfirm(df.month(month))))) return;
+    void runClose(() => reopenExciseMonthAction(month, entityId, mcNote), "ถอนปิดเดือนแล้ว");
+  };
+
   async function fetchAsset(path: string): Promise<Uint8Array> {
     if (assetCache.current[path]) return assetCache.current[path];
     const { url, error } = await getPdfAssetUrl(path);
@@ -249,16 +263,19 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
    * 🚨 ไบต์ที่ดาวน์โหลด/พิมพ์ = ตัวที่ fillExciseForm สร้าง (ชื่อไฟล์เดิม) — พรีวิวเป็นแค่ภาพดู
    * 🪤 เปิดหน้าต่างก่อน await ใด ๆ (popup blocker) · ตรวจสิ่งที่ไม่ต้องรอ server ก่อนเปิด (ไม่ทิ้งแท็บเปล่า)
    */
-  async function generate() {
+  async function generate() { return openForms(en); }
+
+  /** ฟอร์มที่จะเปิดในหน้าต่างเดียว — จอคอม = ที่ติ๊ก · มือถือ = ใบเดียว หรือทุกใบ (D251) */
+  async function openForms(on: Record<ExciseKind, boolean>) {
     if (!month) { setMsg({ ok: false, text: "เลือกเดือนก่อน" }); return; }
     if (!entityId) { setMsg({ ok: false, text: "เลือกกิจการก่อน" }); return; }
     // D226 (B5) — ฟอร์มที่ไม่มีรายการในทะเบียนเลย = ข้าม + บอกในผลลัพธ์ (เหลือง) แทนบล็อกทั้งชุด · กติกาอยู่ planExciseJobs
     const candidates: ExciseJobCandidate<ExciseKind>[] = [];
-    if (en["0701"]) candidates.push({ kind: "0701", ids: sel0701, available: options.materials.length, file: "ภส07-01_วัตถุดิบ", label: "ภส.07-01 วัตถุดิบ" });
-    if (en["0702_1"] && options.productNamesDistilled.length > 0) candidates.push({ kind: "0702_1", ids: sel0702_1, available: options.productNamesDistilled.length, file: "ภส07-02-1_ผลิตสุรากลั่น", label: "ภส.07-02/1 ผลิตสุรากลั่น" });
-    if (en["0702_1_chae"] && options.productNamesFermented.length > 0) candidates.push({ kind: "0702_1_chae", ids: sel0702_1_chae, available: options.productNamesFermented.length, file: "ภส07-02-1_ผลิตสุราแช่", label: "ภส.07-02/1 ผลิตสุราแช่" });
-    if (en["0702_2"]) candidates.push({ kind: "0702_2", ids: sel0702_2, available: options.products.length, file: "ภส07-02-2_สุราขวด", label: "ภส.07-02/2 สุราขวด" });
-    if (en["0704"]) candidates.push({ kind: "0704", ids: [""], available: null, file: "ภส07-04_งบเดือน", label: "ภส.07-04 งบเดือน" });
+    if (on["0701"]) candidates.push({ kind: "0701", ids: sel0701, available: options.materials.length, file: "ภส07-01_วัตถุดิบ", label: "ภส.07-01 วัตถุดิบ" });
+    if (on["0702_1"] && options.productNamesDistilled.length > 0) candidates.push({ kind: "0702_1", ids: sel0702_1, available: options.productNamesDistilled.length, file: "ภส07-02-1_ผลิตสุรากลั่น", label: "ภส.07-02/1 ผลิตสุรากลั่น" });
+    if (on["0702_1_chae"] && options.productNamesFermented.length > 0) candidates.push({ kind: "0702_1_chae", ids: sel0702_1_chae, available: options.productNamesFermented.length, file: "ภส07-02-1_ผลิตสุราแช่", label: "ภส.07-02/1 ผลิตสุราแช่" });
+    if (on["0702_2"]) candidates.push({ kind: "0702_2", ids: sel0702_2, available: options.products.length, file: "ภส07-02-2_สุราขวด", label: "ภส.07-02/2 สุราขวด" });
+    if (on["0704"]) candidates.push({ kind: "0704", ids: [""], available: null, file: "ภส07-04_งบเดือน", label: "ภส.07-04 งบเดือน" });
     const { jobs, skipped, error: planErr } = planExciseJobs(candidates);
     if (planErr) { setMsg({ ok: false, text: planErr }); return; }
 
@@ -314,9 +331,6 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
     }
   }
 
-  const box = "rounded-lg border border-line bg-card p-4";
-  const chk = "flex items-center gap-2 rounded px-1 py-0.5 text-sm hover:bg-raised cursor-pointer";
-
   const anyMaster = useMemo(
     () => options.materials.length + options.products.length,
     [options],
@@ -328,11 +342,26 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
     [options],
   );
 
-  if (!loaded) return <SkeletonCard rows={4} cols={5} what="รายงานสรรพสามิต" />;
+  return {
+    df, options, loaded, optErr, entityId, entityName, month, setMonth, busy, sel0701, setSel0701, sel0702_1, setSel0702_1, sel0702_1_chae, setSel0702_1Chae, sel0702_2, setSel0702_2, en, setEn, selectedExcise, runsRead, runs, lots, lotsErr, mcErr, mcBusy, mcNote, setMcNote, st, badge, mayClose, drift, checklist, doneRuns, pendingN, pending, hint, generate, openForms, close, recompute, reopen, toggle, anyMaster, bigBottles, confirmNode,
+    reloadClose: loadClose,
+    retryOptions: () => setOptTry((n) => n + 1),
+  };
+}
+export type Excise = ReturnType<typeof useExcise>;
 
+export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
+  const f = useExcise(active, role);
+  return (<>
+    {f.confirmNode}
+    <Faces phone={<ExcisePhone active={active} f={f} />} desk={<ExciseDesk f={f} />} />
+  </>);
+}
+
+/** คำเตือนทะเบียนที่กระทบฟอร์ม — จอคอม/มือถือใช้ร่วม */
+export function MasterWarnings({ f: { anyMaster, options, bigBottles } }: { f: Excise }) {
   return (
-    <div>
-      {confirmNode}
+    <>
       {anyMaster === 0 && (
         <div className="mb-4 rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn">
           ยังไม่มีข้อมูลวัตถุดิบ/สินค้า — เพิ่ม master (หรือรัน seed ทดสอบ) ก่อนออกรายงาน
@@ -367,6 +396,81 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
           ถ้าหน่วยผิด ปริมาณบนฟอร์มจะมากกว่าความจริงพันเท่า · แก้ที่แท็บ <b>จัดการข้อมูล → สินค้า / สุรา</b>
         </div>
       )}
+    </>
+  );
+}
+
+/** D94 — ล็อตกลั่นซ้ำที่ค้างระหว่างทาง ณ สิ้นเดือนนี้ */
+export function StuckLots({ f: { lots, lotsErr, month } }: { f: Excise }) {
+  if (lotsErr) {
+    return (
+      <div className="mb-3 rounded-lg border border-warn-line bg-warn-bg px-3 py-2 text-sm text-warn">
+        <p className="font-medium">ตรวจล็อตกลั่นซ้ำที่ค้างสิ้นเดือนไม่ได้ — อ่านข้อมูลไม่สำเร็จ</p>
+        <p className="mt-1 text-xs">
+          {lotsErr} · ยังไม่รู้ว่ามีล็อตที่กลั่นเสร็จแต่ยังไม่ปรับดีกรีหรือไม่ — ลองรีเฟรชหน้าก่อนกดปิดเดือน
+        </p>
+      </div>
+    );
+  }
+  if (!lots) return null;
+  const byLot: Record<string, RedistillRound[]> = {};
+  for (const r of lots.rounds) (byLot[r.lot_no] = byLot[r.lot_no] ?? []).push(r);
+  const stuck = lotsPendingAtMonthEnd(lots.lots, byLot, month);
+  if (stuck.length === 0) return null;
+  return (
+    <div className="mb-3 rounded-lg border border-warn-line bg-warn-bg px-3 py-2 text-sm text-warn">
+      <p className="font-medium">
+        มีล็อตกลั่นซ้ำที่กลั่นเสร็จแล้วแต่ยังไม่ได้ปรับดีกรี {stuck.length} ล็อต
+      </p>
+      <ul className="mt-1 space-y-0.5 text-xs">
+        {stuck.map((l) => (
+          <li key={l.lotNo}>
+            {l.lotNo} · {l.productName} — {l.vol.toFixed(2)} ล. {l.abv} ดีกรี
+          </li>
+        ))}
+      </ul>
+      <p className="mt-1 text-xs">
+        ยอดพวกนี้ออกจากถังสุรากลั่นไปแล้ว (ฟอร์มหักออกตั้งแต่วันยกออก) แต่ยังไม่เข้าช่องสุราปรุง
+        ⇒ <b>ยอดคงเหลือบนฟอร์มสิ้นเดือนนี้จะต่ำกว่าของที่มีอยู่จริงในโรง</b> ·
+        ถ้าปรับดีกรีทันในเดือนนี้ ให้ไปปิดล็อตที่แท็บ <b>กลั่นซ้ำ</b> ก่อนแล้วค่อยกดปิดเดือน
+      </p>
+    </div>
+  );
+}
+
+/** ข้อมูลตอนนี้ต่างจากค่าที่แช่ไว้ตอนปิดเดือน */
+export function Drift({ f: { drift } }: { f: Excise }) {
+  if (drift.length === 0) return null;
+  return (
+    <div className="mb-3 rounded-lg border border-warn-line bg-warn-bg px-3 py-2 text-sm text-warn">
+      <p className="font-medium">ข้อมูลปัจจุบันต่างจากตอนปิดเดือน {drift.length} รายการ</p>
+      <ul className="mt-1 space-y-0.5 text-xs">
+        {drift.slice(0, 8).map((d) => (
+          <li key={`${d.group}-${d.key}`}>
+            {d.group} · {d.key}: {d.before} → {d.after}
+          </li>
+        ))}
+      </ul>
+      {drift.length > 8 && <p className="mt-1 text-xs">…และอีก {drift.length - 8} รายการ</p>}
+      <p className="mt-1 text-xs">ถ้ายังไม่ได้ยื่นจริง ให้ถอนปิดเดือนแล้วออกฟอร์มใหม่</p>
+    </div>
+  );
+}
+
+function ExciseDesk({ f }: { f: Excise }) {
+  const {
+    df, options, loaded, optErr, retryOptions, entityId, entityName, month, setMonth, busy, sel0701, setSel0701, sel0702_1, setSel0702_1, sel0702_1_chae, setSel0702_1Chae, sel0702_2, setSel0702_2,
+    en, setEn, selectedExcise, runsRead, runs, mcErr, mcBusy, mcNote, setMcNote, st, badge, mayClose, checklist, doneRuns, pendingN, pending, hint, generate, close, recompute, reopen, toggle,
+  } = f;
+  const box = "rounded-lg border border-line bg-card p-4";
+  const chk = "flex items-center gap-2 rounded px-1 py-0.5 text-sm hover:bg-raised cursor-pointer";
+
+  // D251 — อ่านทะเบียนไม่ได้ ≠ กำลังโหลด (เดิมจอคอมค้างโครงร่างจนรีเฟรชเอง)
+  if (!loaded) return optErr ? <LoadError err onRetry={retryOptions} what="รายการสำหรับฟอร์ม" /> : <SkeletonCard rows={4} cols={5} what="รายงานสรรพสามิต" />;
+
+  return (
+    <div>
+      <MasterWarnings f={f} />
 
       <div className="mb-4 flex flex-wrap items-end gap-3">
         {/* D189 (ทาง Y) — กิจการของฟอร์ม = กิจการที่เลือกอยู่บนแถบบน (เปลี่ยนที่แถบบน ไม่ใช่ในแท็บนี้)
@@ -432,43 +536,7 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
             ปิดเดือนคือการบอกระบบว่า <b>ยื่นงบเดือนไปแล้ว</b> หลังจากนั้นการยกเลิกบิลจะไม่เปลี่ยนตัวเลขบนฟอร์มของเดือนนี้
           </p>
 
-          {/* D94 — ล็อตกลั่นซ้ำที่ค้างระหว่างทาง ณ สิ้นเดือนนี้ */}
-          {(() => {
-            if (lotsErr) {
-              return (
-                <div className="mb-3 rounded-lg border border-warn-line bg-warn-bg px-3 py-2 text-sm text-warn">
-                  <p className="font-medium">ตรวจล็อตกลั่นซ้ำที่ค้างสิ้นเดือนไม่ได้ — อ่านข้อมูลไม่สำเร็จ</p>
-                  <p className="mt-1 text-xs">
-                    {lotsErr} · ยังไม่รู้ว่ามีล็อตที่กลั่นเสร็จแต่ยังไม่ปรับดีกรีหรือไม่ — ลองรีเฟรชหน้าก่อนกดปิดเดือน
-                  </p>
-                </div>
-              );
-            }
-            if (!lots) return null;
-            const byLot: Record<string, RedistillRound[]> = {};
-            for (const r of lots.rounds) (byLot[r.lot_no] = byLot[r.lot_no] ?? []).push(r);
-            const stuck = lotsPendingAtMonthEnd(lots.lots, byLot, month);
-            if (stuck.length === 0) return null;
-            return (
-              <div className="mb-3 rounded-lg border border-warn-line bg-warn-bg px-3 py-2 text-sm text-warn">
-                <p className="font-medium">
-                  มีล็อตกลั่นซ้ำที่กลั่นเสร็จแล้วแต่ยังไม่ได้ปรับดีกรี {stuck.length} ล็อต
-                </p>
-                <ul className="mt-1 space-y-0.5 text-xs">
-                  {stuck.map((l) => (
-                    <li key={l.lotNo}>
-                      {l.lotNo} · {l.productName} — {l.vol.toFixed(2)} ล. {l.abv} ดีกรี
-                    </li>
-                  ))}
-                </ul>
-                <p className="mt-1 text-xs">
-                  ยอดพวกนี้ออกจากถังสุรากลั่นไปแล้ว (ฟอร์มหักออกตั้งแต่วันยกออก) แต่ยังไม่เข้าช่องสุราปรุง
-                  ⇒ <b>ยอดคงเหลือบนฟอร์มสิ้นเดือนนี้จะต่ำกว่าของที่มีอยู่จริงในโรง</b> ·
-                  ถ้าปรับดีกรีทันในเดือนนี้ ให้ไปปิดล็อตที่แท็บ <b>กลั่นซ้ำ</b> ก่อนแล้วค่อยกดปิดเดือน
-                </p>
-              </div>
-            );
-          })()}
+          <StuckLots f={f} />
 
           {st.closed && st.active ? (
             <>
@@ -477,20 +545,7 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
                 {st.active.closedBy ? ` โดย ${st.active.closedBy}` : ""}
                 {st.active.note ? ` — ${st.active.note}` : ""}
               </p>
-              {drift.length > 0 && (
-                <div className="mb-3 rounded-lg border border-warn-line bg-warn-bg px-3 py-2 text-sm text-warn">
-                  <p className="font-medium">ข้อมูลปัจจุบันต่างจากตอนปิดเดือน {drift.length} รายการ</p>
-                  <ul className="mt-1 space-y-0.5 text-xs">
-                    {drift.slice(0, 8).map((d) => (
-                      <li key={`${d.group}-${d.key}`}>
-                        {d.group} · {d.key}: {d.before} → {d.after}
-                      </li>
-                    ))}
-                  </ul>
-                  {drift.length > 8 && <p className="mt-1 text-xs">…และอีก {drift.length - 8} รายการ</p>}
-                  <p className="mt-1 text-xs">ถ้ายังไม่ได้ยื่นจริง ให้ถอนปิดเดือนแล้วออกฟอร์มใหม่</p>
-                </div>
-              )}
+              <Drift f={f} />
             </>
           ) : (
             <>
@@ -523,10 +578,7 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
               <Button tone="secondary"
                 type="button"
                 disabled={!mayClose || mcBusy}
-                onClick={async () => {
-                  if (!(await ask(reopenConfirm(df.month(month))))) return;
-                  void runClose(() => reopenExciseMonthAction(month, entityId, mcNote), "ถอนปิดเดือนแล้ว");
-                }}>
+                onClick={reopen}>
                 ถอนปิดเดือน
               </Button>
             ) : (
@@ -534,7 +586,7 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
                 <Button
                   type="button"
                   disabled={!mayClose || mcBusy}
-                  onClick={() => runClose(() => closeExciseMonthAction(month, entityId, mcNote), "ปิดเดือนแล้ว")}
+                  onClick={close}
                   tone="primary"
                 >
                   ปิดเดือน
@@ -542,7 +594,7 @@ export function ExciseTab({ active, role }: { active: boolean; role: Role }) {
                 <Button tone="secondary"
                   type="button"
                   disabled={!mayClose || mcBusy || pendingN === 0}
-                  onClick={() => runClose(() => recomputeExciseHiddenAction(month, entityId), "คำนวณใหม่แล้ว")}
+                  onClick={recompute}
                   
                   title={pendingN === 0 ? "ไม่มีคู่ จ่าย/รับ ที่ต้องปรับ" : undefined}>
                   คำนวณใหม่ตามจริง

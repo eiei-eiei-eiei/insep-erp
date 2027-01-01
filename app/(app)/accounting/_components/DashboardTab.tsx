@@ -1,24 +1,35 @@
 "use client";
 
-import { getDashboardRangeAction } from "../actions";
+import { getDashboardRangeAction, getTodoAction } from "../actions";
 import { Card, Stat, fmt, useRead, LoadError } from "./ui";
 import { useDateFmt } from "@/lib/shared/dateFormatContext";
 import { SkeletonCard, SkeletonStats } from "@/lib/shared/page";
 import { PeriodPicker, usePeriod } from "@/lib/shared/periodPicker";
 import { bangkokDateISO } from "@/lib/shared/datetime";
+import { useDataVersion } from "@/lib/shared/dataChanged";
+import { usePhone } from "@/lib/shared/usePhone";
+import type { TodoGo } from "@/lib/accounting/todoRows";
+import { DashPhone } from "./DashPhone";
 
-type Dash = Awaited<ReturnType<typeof getDashboardRangeAction>>;
+export type Dash = Awaited<ReturnType<typeof getDashboardRangeAction>>;
 
-export function DashboardTab({ entityId, active }: { entityId: string; active: boolean }) {
+export function DashboardTab({ entityId, active, onGo }: { entityId: string; active: boolean; onGo: (go: TodoGo) => void }) {
   // โหลดเมื่อแท็บถูกเปิด (active) + refetch ทุกครั้งที่กลับมา — โชว์ข้อมูลเดิมค้างไว้ระหว่างโหลด (ไม่กระพริบ)
   // 🚨 D89 — useRead รับ throw จากชั้นอ่าน · ไม่งั้นแดชบอร์ดค้างที่ "กำลังโหลด…" ตลอดกาล
   const d = useDateFmt();
   // D201 — ตัวเลือกช่วงเวลาตัวกลาง (ค่าเริ่มต้นเดือนนี้ · เดิมดูได้ทีละเดือนจากหัวหน้าบัญชี)
   const period = usePeriod(bangkokDateISO());
-  const { data, loading, err, reload } = useRead<Dash>(
+  const { data, loading, refreshing, err, reload } = useRead<Dash>(
     () => getDashboardRangeAction(period.range, entityId),
     [period.range.from, period.range.to, entityId],
     { skip: !active || !!period.error },
+  );
+  // D251 — งานที่รออยู่ (มือถือ) · บันทึกอะไรจากแท็บไหนก็นับใหม่
+  const phone = usePhone();
+  const changed = useDataVersion("accounting");
+  const todo = useRead(() => getTodoAction(entityId), [entityId, changed], { skip: !active || !phone });
+  if (phone) return (
+    <DashPhone active={active} period={period} data={data ?? null} loading={loading} refreshing={refreshing} err={!!err} reload={reload} todo={{ data: todo.data ?? null, err: !!todo.err, reload: todo.reload }} onGo={onGo} />
   );
   const picker = (
     <Card title="ช่วงเวลา">
